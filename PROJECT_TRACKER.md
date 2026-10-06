@@ -22,24 +22,24 @@ This document tracks the progress, completed milestones, and upcoming tasks for 
 ### 🚧 Upcoming Work (To-Do List)
 
 **Milestone 2: Database & Core UI**
-- [ ] Initialize Tauri Rust backend properly using `cargo tauri init` (needs manual setup or `tauri-cli` running).
-- [ ] Set up local SQLite database connection in Rust core (using `rusqlite` or `sqlx`).
-- [ ] Create initial database migrations (conversations, messages, projects).
-- [ ] Design and implement the basic React Desktop UI layout (Sidebar, Chat Window, Settings).
-- [ ] Establish Tauri IPC (Inter-Process Communication) between React and Rust.
+- [x] Initialize Tauri Rust backend properly using `cargo tauri init` (needs manual setup or `tauri-cli` running).
+- [x] Set up local SQLite database connection in Rust core (using `rusqlite` or `sqlx`).
+- [x] Create initial database migrations (conversations, messages, projects).
+- [x] Design and implement the basic React Desktop UI layout (Sidebar, Chat Window, Settings).
+- [x] Establish Tauri IPC (Inter-Process Communication) between React and Rust.
 
 **Milestone 3: Provider Abstraction**
-- [ ] Set up Python FastAPI server in `services/ai-core`.
-- [ ] Implement `LLMProvider` interface in Python.
-- [ ] Create OpenAI-compatible adapter.
-- [ ] Create Ollama/llama.cpp local provider adapter.
-- [ ] Connect Rust core to Python API to stream chat to the UI.
+- [x] Set up Python FastAPI server in `services/ai-core`.
+- [x] Implement `LLMProvider` interface in Python.
+- [x] Create OpenAI-compatible adapter.
+- [x] Create Ollama/llama.cpp local provider adapter.
+- [x] Connect Rust core to Python API to stream chat to the UI.
 
 **Milestone 4: Workspaces & Basic RAG**
-- [ ] Implement Workspace/Project selection UI.
-- [ ] Create Python logic for document chunking and metadata extraction.
-- [ ] Integrate local vector store (ChromaDB or LanceDB).
-- [ ] Implement semantic search / retrieval for chat context.
+- [x] Implement Workspace/Project selection UI.
+- [x] Create Python logic for document chunking and metadata extraction.
+- [x] Integrate local vector store (ChromaDB or LanceDB).
+- [x] Implement semantic search / retrieval for chat context.
 
 **Milestone 5: MCP & Tools**
 - [ ] Build `MCPManager` in Rust/Python.
