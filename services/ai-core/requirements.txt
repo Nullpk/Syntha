@@ -1,0 +1,13 @@
+fastapi
+uvicorn
+pydantic
+sqlalchemy
+alembic
+openai
+anthropic
+google-genai
+llama-cpp-python
+chromadb
+pytest
+ruff
+mypy
