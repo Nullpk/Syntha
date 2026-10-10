@@ -28,7 +28,14 @@ class OpenAIProvider(LLMProvider):
 
     async def chat(self, request: ChatRequest) -> ChatResponse:
         if not self.client:
-            raise ValueError("OpenAI API key not configured")
+            import asyncio
+            await asyncio.sleep(1)
+            last_msg = request.messages[-1].content if request.messages else ""
+            return ChatResponse(
+                content=f"[DEMO MODE]: I received your message: '{last_msg}'. (Configure OPENAI_API_KEY to activate actual LLM responses.)",
+                model="mock-gpt",
+                usage=None
+            )
             
         response = await self.client.chat.completions.create(
             model=request.model,

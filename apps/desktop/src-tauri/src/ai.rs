@@ -1,7 +1,7 @@
+use futures_util::StreamExt;
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
-use futures_util::StreamExt;
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct ChatMessage {
@@ -55,7 +55,7 @@ pub async fn chat_stream(
         .map_err(|e| e.to_string())?;
 
     let mut stream = res.bytes_stream();
-    
+
     while let Some(chunk) = stream.next().await {
         match chunk {
             Ok(bytes) => {
@@ -69,7 +69,7 @@ pub async fn chat_stream(
             }
         }
     }
-    
+
     let _ = app.emit(event_id, "[DONE]");
 
     Ok(())
@@ -86,7 +86,10 @@ pub struct SearchRequest {
     pub limit: u32,
 }
 
-pub async fn index_directory(client: &Client, req: IndexRequest) -> Result<serde_json::Value, String> {
+pub async fn index_directory(
+    client: &Client,
+    req: IndexRequest,
+) -> Result<serde_json::Value, String> {
     let res = client
         .post(format!("{}/rag/index", AI_CORE_URL))
         .json(&req)
@@ -100,6 +103,172 @@ pub async fn index_directory(client: &Client, req: IndexRequest) -> Result<serde
 pub async fn search_rag(client: &Client, req: SearchRequest) -> Result<serde_json::Value, String> {
     let res = client
         .post(format!("{}/rag/search", AI_CORE_URL))
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct MCPConnectRequest {
+    pub server_id: String,
+    pub command: String,
+    pub args: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct MCPExecuteRequest {
+    pub server_id: String,
+    pub tool_name: String,
+    pub arguments: serde_json::Value,
+}
+
+pub async fn mcp_connect(
+    client: &Client,
+    req: MCPConnectRequest,
+) -> Result<serde_json::Value, String> {
+    let res = client
+        .post(format!("{}/mcp/connect", AI_CORE_URL))
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn mcp_tools(client: &Client) -> Result<serde_json::Value, String> {
+    let res = client
+        .get(format!("{}/mcp/tools", AI_CORE_URL))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn mcp_execute(
+    client: &Client,
+    req: MCPExecuteRequest,
+) -> Result<serde_json::Value, String> {
+    let res = client
+        .post(format!("{}/mcp/execute", AI_CORE_URL))
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct MemoryFactRequest {
+    pub fact: String,
+    pub context: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct AgentChatRequest {
+    pub user_message: String,
+    pub session_history: Option<Vec<std::collections::HashMap<String, String>>>,
+    pub provider_id: String,
+}
+
+pub async fn add_memory(
+    client: &Client,
+    req: MemoryFactRequest,
+) -> Result<serde_json::Value, String> {
+    let res = client
+        .post(format!("{}/agent/memory", AI_CORE_URL))
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn get_memory(
+    client: &Client,
+    query: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let mut url = format!("{}/agent/memory", AI_CORE_URL);
+    if let Some(q) = query {
+        url = format!("{}?query={}", url, q);
+    }
+
+    let res = client.get(url).send().await.map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn agent_chat(
+    client: &Client,
+    req: AgentChatRequest,
+) -> Result<serde_json::Value, String> {
+    let res = client
+        .post(format!("{}/agent/chat", AI_CORE_URL))
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct PlanRequest {
+    pub objective: String,
+    pub provider_id: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct BrowserRequest {
+    pub action: String,
+    pub url: Option<String>,
+    pub selector: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct ComputerRequest {
+    pub action: String,
+    pub command: Option<String>,
+    pub filepath: Option<String>,
+}
+
+pub async fn generate_plan(client: &Client, req: PlanRequest) -> Result<serde_json::Value, String> {
+    let res = client
+        .post(format!("{}/agent/plan", AI_CORE_URL))
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn browser_action(
+    client: &Client,
+    req: BrowserRequest,
+) -> Result<serde_json::Value, String> {
+    let res = client
+        .post(format!("{}/automation/browser", AI_CORE_URL))
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn computer_action(
+    client: &Client,
+    req: ComputerRequest,
+) -> Result<serde_json::Value, String> {
+    let res = client
+        .post(format!("{}/automation/computer", AI_CORE_URL))
         .json(&req)
         .send()
         .await

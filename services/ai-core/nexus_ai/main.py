@@ -5,6 +5,13 @@ from nexus_ai.providers.base import ChatRequest, ChatResponse
 from nexus_ai.providers.openai_provider import OpenAIProvider
 from nexus_ai.providers.ollama_provider import OllamaProvider
 from nexus_ai.rag.store import VectorStore
+from nexus_ai.mcp.manager import MCPManager
+from nexus_ai.agent.memory import MemoryManager
+from nexus_ai.agent.router import IntelligenceRouter
+from nexus_ai.agent.planner import TaskPlanner
+from nexus_ai.automation.browser import BrowserAutomation
+from nexus_ai.automation.computer import ComputerControl
+from typing import List, Dict, Any
 
 app = FastAPI(title="Nexus AI Core", version="0.1.0")
 
@@ -15,6 +22,12 @@ providers = {
 }
 
 vector_store = VectorStore()
+mcp_manager = MCPManager()
+memory_manager = MemoryManager()
+router = IntelligenceRouter(providers["openai"], vector_store, mcp_manager, memory_manager)
+planner = TaskPlanner(providers["openai"])
+browser = BrowserAutomation()
+computer = ComputerControl()
 
 class IndexRequest(BaseModel):
     directory_path: str
@@ -22,6 +35,16 @@ class IndexRequest(BaseModel):
 class SearchRequest(BaseModel):
     query: str
     limit: int = 5
+
+class MCPConnectRequest(BaseModel):
+    server_id: str
+    command: str
+    args: List[str]
+
+class MCPExecuteRequest(BaseModel):
+    server_id: str
+    tool_name: str
+    arguments: Dict[str, Any]
 
 @app.get("/models")
 async def list_models():
@@ -33,6 +56,18 @@ async def list_models():
         except Exception as e:
             print(f"Failed to list models for {provider.name}: {e}")
     return {"models": all_models}
+
+class ConfigRequest(BaseModel):
+    openai_api_key: str = None
+
+@app.post("/config")
+async def update_config(request: ConfigRequest):
+    if request.openai_api_key:
+        providers["openai"] = OpenAIProvider(api_key=request.openai_api_key)
+        # Update router with new provider if it's currently using openai
+        if router.provider.id == "openai":
+            router.provider = providers["openai"]
+    return {"status": "success"}
 
 @app.post("/chat")
 async def chat(request: ChatRequest, provider_id: str = "openai"):
@@ -52,6 +87,30 @@ async def chat(request: ChatRequest, provider_id: str = "openai"):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+from fastapi import UploadFile, File
+import io
+
+@app.post("/voice/transcribe")
+async def transcribe_audio(file: UploadFile = File(...), provider_id: str = "openai"):
+    provider = providers.get(provider_id)
+    if not provider or not getattr(provider, "client", None):
+        return {"text": "Please configure your OpenAI API Key in Settings to use Voice features."}
+    
+    try:
+        audio_bytes = await file.read()
+        buffer = io.BytesIO(audio_bytes)
+        buffer.name = "audio.webm"  # OpenAI requires a filename with a supported extension
+        
+        # We access the provider's client directly for this specialized task
+        transcription = await provider.client.audio.transcriptions.create(
+            model="whisper-1", 
+            file=buffer
+        )
+        return {"text": transcription.text}
+    except Exception as e:
+        print(f"Voice Transcription Error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
+
 @app.post("/rag/index")
 async def index_directory(request: IndexRequest):
     try:
@@ -67,6 +126,105 @@ async def search_rag(request: SearchRequest):
         return {"results": results}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/mcp/connect")
+async def mcp_connect(request: MCPConnectRequest):
+    try:
+        res = await mcp_manager.connect_server(request.server_id, request.command, request.args)
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/mcp/tools")
+async def mcp_tools():
+    try:
+        tools = mcp_manager.get_all_tools()
+        return {"tools": tools}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/mcp/execute")
+async def mcp_execute(request: MCPExecuteRequest):
+    try:
+        res = await mcp_manager.execute_tool(request.server_id, request.tool_name, request.arguments)
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+class MemoryFactRequest(BaseModel):
+    fact: str
+    context: str = None
+
+class AgentChatRequest(BaseModel):
+    user_message: str
+    session_history: List[Dict[str, str]] = None
+    provider_id: str = "openai"
+
+@app.post("/agent/memory")
+async def add_memory(request: MemoryFactRequest):
+    memory_manager.add_fact(request.fact, request.context)
+    return {"status": "success"}
+
+@app.get("/agent/memory")
+async def get_memory(query: str = None):
+    facts = memory_manager.get_relevant_facts(query)
+    return {"facts": facts}
+
+@app.post("/agent/chat")
+async def agent_chat(request: AgentChatRequest):
+    # Dynamically swap provider based on request
+    provider = providers.get(request.provider_id)
+    if not provider:
+        raise HTTPException(status_code=404, detail="Provider not found")
+        
+    router.provider = provider
+    response = await router.process_message(request.user_message, request.session_history)
+    return response
+
+class PlanRequest(BaseModel):
+    objective: str
+    provider_id: str = "openai"
+
+class BrowserRequest(BaseModel):
+    action: str
+    url: str = None
+    selector: str = None
+
+class ComputerRequest(BaseModel):
+    action: str
+    command: str = None
+    filepath: str = None
+
+@app.post("/agent/plan")
+async def generate_plan(request: PlanRequest):
+    provider = providers.get(request.provider_id)
+    if not provider:
+        raise HTTPException(status_code=404, detail="Provider not found")
+        
+    planner.provider = provider
+    plan = await planner.create_plan(request.objective)
+    return {"plan": plan}
+
+@app.post("/automation/browser")
+async def browser_action(request: BrowserRequest):
+    if request.action == "navigate":
+        return await browser.navigate(request.url)
+    elif request.action == "click":
+        return await browser.click(request.selector)
+    elif request.action == "extract":
+        content = await browser.extract_content(request.selector or "body")
+        return {"content": content}
+    raise HTTPException(status_code=400, detail="Unknown browser action")
+
+@app.post("/automation/computer")
+async def computer_action(request: ComputerRequest):
+    if request.action == "shell":
+        result = await computer.execute_shell(request.command)
+        return {"result": result}
+    elif request.action == "read_file":
+        result = await computer.read_file(request.filepath)
+        return {"content": result}
+    raise HTTPException(status_code=400, detail="Unknown computer action")
 
 if __name__ == "__main__":
     import uvicorn

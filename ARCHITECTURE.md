@@ -1,18 +1,27 @@
-# Nexus AI: Personal Local Intelligence Operating System
+# Nexus AI: The Self-Training Local Intelligence OS
 
-## A. System Architecture
+## A. System Architecture & Core Philosophy
 
-Nexus AI is a local-first, privacy-respecting AI operating system. It acts as a primary local intelligence that can delegate tasks to external expert models, manage personal knowledge, and automate computer workflows.
+The true, ultimate purpose of Nexus AI is **Continuous Self-Training and AI Distillation**. 
+
+Nexus AI is designed to build and refine the **world's smallest, most powerful personalized Local LLM**. It does this through an automated feedback loop:
+1. You interact with your Local LLM by default.
+2. When the Local LLM gets stuck, fails a task, or encounters a domain it doesn't understand, the system seamlessly falls back to a massive cloud model (GPT-4, Claude, or Gemini).
+3. The cloud model successfully reasons through the problem and executes the necessary commands/steps.
+4. Nexus AI silently captures this successful trajectory, strips out the bloat, and converts it into synthetic training data (Instruction-tuning / DPO pairs).
+5. The local LLM continuously trains itself on this data in the background.
+
+Over time, your Local LLM absorbs the specific operational capabilities of GPT/Claude without absorbing the bloated general knowledge of the internet.
 
 ### Core Components
 
-1.  **Desktop UI (Tauri + React/TypeScript)**: The user-facing presentation layer.
-2.  **Rust Core (Tauri Backend)**: High-performance, secure system layer handling OS interactions, file system, database, and process management.
-3.  **Python AI Core**: Specialized AI service handling ML workloads, embeddings, RAG, and agent loops.
-4.  **Intelligence Router**: Evaluates tasks and decides whether to use local models, cloud experts, or a combination.
-5.  **Agent Runtime**: Manages autonomous task execution, planning, and tool invocation.
-6.  **MCP Manager**: Discovers and connects to Model Context Protocol servers.
-7.  **Context Engine**: Assembles optimal context for the LLM based on memory, files, and current state.
+1. **Desktop UI (Tauri + React/TypeScript)**: The user-facing presentation layer.
+2. **Rust Core (Tauri Backend)**: High-performance system layer handling OS interactions, file system, and data capture.
+3. **Python AI Core**: Specialized ML backend handling RAG, model routing, and the **Distillation Pipeline**.
+4. **Intelligence Router**: Evaluates tasks. Tries local first; if confidence is low or execution fails, triggers the Cloud Fallback Protocol.
+5. **Distillation Engine (The Forge)**: Captures successful Cloud LLM trajectories, formats them into high-quality training datasets, and queues local fine-tuning jobs (LoRA/QLoRA).
+6. **Agent Runtime**: Manages autonomous task execution, planning, and tool invocation.
+7. **Context Engine**: Assembles optimal context for the LLM based on memory, files, and current state.
 
 ### Architecture Diagram
 
