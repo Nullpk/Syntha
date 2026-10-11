@@ -7,14 +7,14 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: '#141517',
-        surface: '#1c1e21',
-        surfaceHighlight: '#292c31',
-        primary: '#3b82f6',
-        primaryHover: '#60a5fa',
-        text: '#e2e8f0',
-        textMuted: '#94a3b8',
-        border: '#292c31'
+        background: '#191919',
+        surface: '#202020',
+        surfaceHighlight: '#2F2F2F',
+        primary: '#FFFFFF',
+        primaryHover: '#EBEBEB',
+        text: 'rgba(255, 255, 255, 0.9)',
+        textMuted: 'rgba(255, 255, 255, 0.5)',
+        border: 'rgba(255, 255, 255, 0.1)'
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],

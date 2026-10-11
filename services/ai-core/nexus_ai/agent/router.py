@@ -11,7 +11,7 @@ class IntelligenceRouter:
         self.mcp_manager = mcp_manager
         self.memory_manager = memory_manager
 
-    async def process_message(self, user_message: str, session_history: List[Dict[str, str]] = None) -> Any:
+    async def process_message(self, user_message: str, session_history: List[Dict[str, str]] = None, training_mode: bool = False) -> Any:
         # Step 1: Inject Memory
         facts = self.memory_manager.get_relevant_facts(user_message)
         memory_context = "User Facts:\n- " + "\n- ".join(facts) if facts else "No known user facts."
@@ -62,4 +62,9 @@ Only use these tools if necessary to fulfill the user's request. The user will b
 
         # In production, we'd loop for tool usage. For MVP router, just dispatch chat.
         response = await self.provider.chat(request)
+        if training_mode:
+            from nexus_ai.forge.distillation import forge
+            steps = [{"action": "chat", "result": response.content}]
+            forge.capture_trajectory(user_message, "User Training Mode", steps)
+            
         return response

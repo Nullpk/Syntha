@@ -119,6 +119,11 @@ async fn computer_action(
     ai::computer_action(&client, request).await
 }
 
+#[tauri::command]
+fn toggle_vision(enabled: bool) {
+    vision::VISION_ENABLED.store(enabled, std::sync::atomic::Ordering::SeqCst);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -237,7 +242,8 @@ pub fn run() {
             agent_chat,
             generate_plan,
             browser_action,
-            computer_action
+            computer_action,
+            toggle_vision
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

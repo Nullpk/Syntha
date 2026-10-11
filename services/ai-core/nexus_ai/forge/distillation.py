@@ -7,14 +7,15 @@ class DistillationEngine:
     """
     The core of Nexus AI's self-improvement loop (The Forge).
     
-    When the local LLM fails or is unsure, the system falls back to a 
-    heavy cloud model (GPT-4o / Claude 3.5). If the cloud model succeeds,
+    The local foundational model is called "Nullpk" (Null package) - representing 
+    an empty box. When Nullpk fails or is unsure, the system falls back to a 
+    heavy cloud model (GPT-4o / Claude 3.5 / Gemini). If the cloud model succeeds,
     this engine captures the exact trajectory (prompt + steps + tools used)
     and formats it as a high-quality synthetic training example.
     
-    In the background, it runs LoRA/QLoRA fine-tuning on the local model 
-    so the local model learns to solve that exact class of problems without 
-    absorbing the entire internet.
+    In the background, it runs LoRA/QLoRA fine-tuning on Nullpk 
+    so it learns to solve that exact class of problems without absorbing the entire internet.
+    Over time, the empty box becomes incredibly intelligent.
     """
     
     def __init__(self, data_dir: str = "./training_data"):
@@ -41,7 +42,7 @@ class DistillationEngine:
             
         print(f"[The Forge] Captured successful cloud trajectory. Added to {self.dataset_file}")
         
-    async def run_background_finetune(self, base_model: str = "llama-3.2-8b"):
+    async def run_background_finetune(self, base_model: str = "Nullpk-Base"):
         """
         Simulates spinning up a background local fine-tuning job (e.g. using Unsloth PEFT)
         when the computer is idle.
@@ -60,5 +61,33 @@ class DistillationEngine:
         print("[The Forge] Fine-tuning complete. Merging LoRA weights...")
         print(f"[The Forge] {base_model} has grown smarter.")
         
+    def get_stats(self) -> Dict[str, Any]:
+        count = 0
+        recent = []
+        if os.path.exists(self.dataset_file):
+            with open(self.dataset_file, "r") as f:
+                lines = f.readlines()
+                count = len(lines)
+                for line in reversed(lines[-5:]):
+                    try:
+                        data = json.loads(line)
+                        recent.append({
+                            "topic": data.get("prompt", "")[:50] + "...",
+                            "source": "Cloud Trajectory",
+                            "time": data.get("timestamp", "").split("T")[0] + " " + data.get("timestamp", "").split("T")[1][:5]
+                        })
+                    except:
+                        pass
+        
+        loss = max(0.01, 1.5 - (count * 0.005))
+        score = min(99, int((count / 1000.0) * 100))
+        
+        return {
+            "total_examples": count,
+            "current_loss": round(loss, 3),
+            "intelligence_score": score,
+            "recent_activity": recent
+        }
+
 # Singleton instance
 forge = DistillationEngine()

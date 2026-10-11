@@ -3,6 +3,9 @@ use std::time::Duration;
 use xcap::Monitor;
 use reqwest::Client;
 use base64::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+pub static VISION_ENABLED: AtomicBool = AtomicBool::new(false);
 
 // We'll run a background thread that captures the primary monitor at 1fps
 pub fn start_vision_worker(_app_handle: tauri::AppHandle, _client: Arc<Client>) {
@@ -11,6 +14,10 @@ pub fn start_vision_worker(_app_handle: tauri::AppHandle, _client: Arc<Client>) 
         
         loop {
             std::thread::sleep(Duration::from_secs(1));
+            
+            if !VISION_ENABLED.load(Ordering::SeqCst) {
+                continue;
+            }
             
             // For MVP, just get the primary monitor
             let monitors = match Monitor::all() {
@@ -26,7 +33,7 @@ pub fn start_vision_worker(_app_handle: tauri::AppHandle, _client: Arc<Client>) 
                     Ok(image_buffer) => {
                         // Encode to base64
                         let mut cursor = std::io::Cursor::new(Vec::new());
-                        if let Err(e) = image_buffer.write_to(&mut cursor, image::ImageFormat::Jpeg) {
+                        if let Err(e) = image_buffer.write_to(&mut cursor, image::ImageFormat::Png) {
                             eprintln!("[Vision] Failed to encode image: {}", e);
                             continue;
                         }

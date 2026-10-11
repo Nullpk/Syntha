@@ -174,6 +174,7 @@ pub struct AgentChatRequest {
     pub user_message: String,
     pub session_history: Option<Vec<std::collections::HashMap<String, String>>>,
     pub provider_id: String,
+    pub training_mode: Option<bool>,
 }
 
 pub async fn add_memory(

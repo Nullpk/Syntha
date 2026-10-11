@@ -4,6 +4,8 @@ from pydantic import BaseModel
 from nexus_ai.providers.base import ChatRequest, ChatResponse
 from nexus_ai.providers.openai_provider import OpenAIProvider
 from nexus_ai.providers.ollama_provider import OllamaProvider
+from nexus_ai.providers.artbloom_provider import ArtbloomProvider
+from nexus_ai.providers.gemini_provider import GeminiProvider
 from nexus_ai.rag.store import VectorStore
 from nexus_ai.mcp.manager import MCPManager
 from nexus_ai.agent.memory import MemoryManager
@@ -11,14 +13,28 @@ from nexus_ai.agent.router import IntelligenceRouter
 from nexus_ai.agent.planner import TaskPlanner
 from nexus_ai.automation.browser import BrowserAutomation
 from nexus_ai.automation.computer import ComputerControl
+from nexus_ai.forge.distillation import forge
 from typing import List, Dict, Any
 
+from fastapi.middleware.cors import CORSMiddleware
+
 app = FastAPI(title="Nexus AI Core", version="0.1.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],  # Allows all origins for local desktop dev
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 # In-memory registry for MVP
 providers = {
     "openai": OpenAIProvider(),
-    "ollama": OllamaProvider()
+    "ollama": OllamaProvider(),
+    "artbloom": ArtbloomProvider(),
+    "gemini": GeminiProvider(),
+    "nullpk": OpenAIProvider() # Acts as a placeholder/proxy until Nullpk is fully trained and deployed
 }
 
 vector_store = VectorStore()
@@ -59,14 +75,22 @@ async def list_models():
 
 class ConfigRequest(BaseModel):
     openai_api_key: str = None
+    artbloom_api_key: str = None
+    gemini_api_key: str = None
 
 @app.post("/config")
 async def update_config(request: ConfigRequest):
     if request.openai_api_key:
         providers["openai"] = OpenAIProvider(api_key=request.openai_api_key)
-        # Update router with new provider if it's currently using openai
         if router.provider.id == "openai":
             router.provider = providers["openai"]
+            
+    if request.artbloom_api_key:
+        providers["artbloom"] = ArtbloomProvider(api_key=request.artbloom_api_key)
+        
+    if request.gemini_api_key:
+        providers["gemini"] = GeminiProvider(api_key=request.gemini_api_key)
+        
     return {"status": "success"}
 
 @app.post("/chat")
@@ -159,6 +183,7 @@ class AgentChatRequest(BaseModel):
     user_message: str
     session_history: List[Dict[str, str]] = None
     provider_id: str = "openai"
+    training_mode: bool = False
 
 @app.post("/agent/memory")
 async def add_memory(request: MemoryFactRequest):
@@ -178,7 +203,7 @@ async def agent_chat(request: AgentChatRequest):
         raise HTTPException(status_code=404, detail="Provider not found")
         
     router.provider = provider
-    response = await router.process_message(request.user_message, request.session_history)
+    response = await router.process_message(request.user_message, request.session_history, request.training_mode)
     return response
 
 class PlanRequest(BaseModel):
@@ -225,6 +250,15 @@ async def computer_action(request: ComputerRequest):
         result = await computer.read_file(request.filepath)
         return {"content": result}
     raise HTTPException(status_code=400, detail="Unknown computer action")
+
+@app.get("/forge/stats")
+async def get_forge_stats():
+    try:
+        stats = forge.get_stats()
+        return stats
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 if __name__ == "__main__":
     import uvicorn
