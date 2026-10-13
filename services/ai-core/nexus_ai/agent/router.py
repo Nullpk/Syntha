@@ -32,13 +32,30 @@ class IntelligenceRouter:
         vector_store: VectorStore,
         mcp_manager: MCPManager,
         memory_manager: MemoryManager,
-        default_teacher_provider: Optional[LLMProvider] = None
+        default_teacher_provider: Optional[LLMProvider] = None,
+        teacher_provider: Optional[LLMProvider] = None
     ):
         self.default_provider = default_provider
-        self.default_teacher_provider = default_teacher_provider
+        self.default_teacher_provider = default_teacher_provider or teacher_provider
         self.vector_store = vector_store
         self.mcp_manager = mcp_manager
         self.memory_manager = memory_manager
+
+    @property
+    def provider(self) -> LLMProvider:
+        return self.default_provider
+
+    @provider.setter
+    def provider(self, val: LLMProvider) -> None:
+        self.default_provider = val
+
+    @property
+    def teacher_provider(self) -> Optional[LLMProvider]:
+        return self.default_teacher_provider
+
+    @teacher_provider.setter
+    def teacher_provider(self, val: Optional[LLMProvider]) -> None:
+        self.default_teacher_provider = val
 
     async def process_message(
         self,
