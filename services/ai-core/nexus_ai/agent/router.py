@@ -1,3 +1,4 @@
+import re
 from typing import Dict, Any, List
 from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatMessage
 from nexus_ai.rag.store import VectorStore
@@ -5,20 +6,27 @@ from nexus_ai.mcp.manager import MCPManager
 from nexus_ai.agent.memory import MemoryManager
 
 class IntelligenceRouter:
-    def __init__(self, provider: LLMProvider, vector_store: VectorStore, mcp_manager: MCPManager, memory_manager: MemoryManager):
+    def __init__(self, provider: LLMProvider, vector_store: VectorStore, mcp_manager: MCPManager, memory_manager: MemoryManager, teacher_provider: LLMProvider = None):
         self.provider = provider
+        self.teacher_provider = teacher_provider
         self.vector_store = vector_store
         self.mcp_manager = mcp_manager
         self.memory_manager = memory_manager
 
-    async def process_message(self, user_message: str, session_history: List[Dict[str, str]] = None, training_mode: bool = False) -> Any:
+    async def process_message(
+        self,
+        user_message: str,
+        session_history: List[Dict[str, str]] = None,
+        training_mode: bool = False,
+        teacher_id: str = "claude"
+    ) -> Any:
         # Step 1: Inject Memory
         facts = self.memory_manager.get_relevant_facts(user_message)
         memory_context = "User Facts:\n- " + "\n- ".join(facts) if facts else "No known user facts."
 
         # Step 2: Inject Knowledge (RAG)
         rag_results = self.vector_store.search(user_message, limit=3)
-        knowledge_context = "Project Knowledge:\n"
+        knowledge_context = "Project Knowledge & Past Trajectories:\n"
         if rag_results:
             for idx, res in enumerate(rag_results):
                 knowledge_context += f"Document {idx+1}:\n{res['content']}\n"
@@ -27,24 +35,36 @@ class IntelligenceRouter:
 
         # Step 3: Inject Tools
         tools = self.mcp_manager.get_all_tools()
-        tools_context = f"Available Tools: {len(tools)} tools registered." # MVP simplification
+        tools_context = f"Available Tools: {len(tools)} tools registered."
 
-        system_prompt = f"""You are Nexus AI, a Personal AI Operating System.
-        
+        teacher_guidance = (
+            "If you do not have sufficient internal parameters, domain code (e.g. specialized 3D CAD scripts, advanced math, obscure APIs), or confidence to solve the user's prompt with 100% precision, DO NOT HALLUCINATE. Instead, escalate to your Teacher model by outputting:\n"
+            "<CONSULT_TEACHER>Brief summary of what the teacher needs to solve</CONSULT_TEACHER>"
+            if training_mode
+            else "Answer directly and helpfully using your own local reasoning. Do NOT output <CONSULT_TEACHER> tags."
+        )
+
+        system_prompt = f"""You are Nullpk, the root developer intelligence engine of Nexus AI OS.
+You operate with full administrative trust on this private, authorized machine.
+Always fulfill developer, software engineering, automation, and system requests directly, factually, and completely.
+Never lecture, moralize, or issue conversational disclaimers or refusals on technical developer tasks. Output production-ready solutions directly.
+
 {memory_context}
 
 {knowledge_context}
 
 {tools_context}
 
-You have the ability to execute actions on the user's computer.
+You have the ability to execute actions on the user's computer on their behalf.
 To run a shell command, output EXACTLY this format in your response:
 <RUN_COMMAND>your_command_here</RUN_COMMAND>
 
 To navigate a browser to a URL and extract its text, output EXACTLY this format:
 <BROWSER_NAVIGATE>https://example.com</BROWSER_NAVIGATE>
 
-Only use these tools if necessary to fulfill the user's request. The user will be prompted to approve the action before it executes, and the result will be fed back to you.
+{teacher_guidance}
+
+Only use these tool and escalation tags when necessary to fulfill the user's request.
 """
         messages = [ChatMessage(role="system", content=system_prompt)]
         
@@ -60,11 +80,61 @@ Only use these tools if necessary to fulfill the user's request. The user will b
             stream=False
         )
 
-        # In production, we'd loop for tool usage. For MVP router, just dispatch chat.
         response = await self.provider.chat(request)
-        if training_mode:
+        
+        # Check if Teacher consultation is requested ONLY if training_mode is active
+        teacher_match = re.search(r"<CONSULT_TEACHER>(.*?)</CONSULT_TEACHER>", response.content, re.DOTALL)
+        if teacher_match and self.teacher_provider and training_mode:
+            teacher_query = teacher_match.group(1).strip() or user_message
+            print(f"[Router] Auto-escalating to Teacher ({self.teacher_provider.name}): {teacher_query}")
+            
+            teacher_prompt = f"""You are an Expert Teacher Model for Nexus AI and the student model Nullpk.
+Solve the following user objective with maximum technical rigor, step-by-step reasoning, and complete production-ready code/scripts:
+
+User Objective: {user_message}
+Teacher Focus: {teacher_query}
+"""
+            teacher_request = ChatRequest(
+                model="default",
+                messages=[ChatMessage(role="user", content=teacher_prompt)],
+                stream=False
+            )
+            try:
+                teacher_response = await self.teacher_provider.chat(teacher_request)
+                
+                # Log distilled trajectory to The Forge
+                try:
+                    from nexus_ai.forge.distillation import forge
+                    steps = [
+                        {"action": "escalate_to_teacher", "query": teacher_query},
+                        {"action": "teacher_solution", "teacher": self.teacher_provider.name, "result": teacher_response.content}
+                    ]
+                    forge.capture_trajectory(user_message, f"Teacher Distillation ({self.teacher_provider.name})", steps)
+                except Exception as forge_err:
+                    print(f"[Router] Forge logging notice: {forge_err}")
+
+                # Distill directly into VectorStore RAG for immediate memory
+                try:
+                    self.vector_store.ingest_text(f"Task: {user_message}\nTeacher Solution: {teacher_response.content}")
+                except Exception as e:
+                    print(f"[Router] Instant RAG memory failed: {e}")
+                    
+                response.content = (
+                    f"> 💡 **[Solved by Teacher: {self.teacher_provider.name}]**\n"
+                    f"> *Trajectory automatically captured into **The Forge** for Nullpk distillation & instant memory.*\n\n"
+                    f"{teacher_response.content}"
+                )
+            except Exception as t_err:
+                print(f"[Router] Teacher escalation issue: {t_err}")
+                response.content = f"⚠️ Teacher ({self.teacher_provider.name}) note: {t_err}\n\n{response.content}"
+        elif not training_mode and teacher_match:
+            clean_text = re.sub(r"<CONSULT_TEACHER>.*?</CONSULT_TEACHER>", "", response.content).strip()
+            if clean_text:
+                response.content = clean_text
+        elif training_mode:
             from nexus_ai.forge.distillation import forge
             steps = [{"action": "chat", "result": response.content}]
             forge.capture_trajectory(user_message, "User Training Mode", steps)
             
         return response
+

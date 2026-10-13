@@ -174,8 +174,10 @@ pub struct AgentChatRequest {
     pub user_message: String,
     pub session_history: Option<Vec<std::collections::HashMap<String, String>>>,
     pub provider_id: String,
+    pub teacher_id: Option<String>,
     pub training_mode: Option<bool>,
 }
+
 
 pub async fn add_memory(
     client: &Client,
@@ -216,7 +218,14 @@ pub async fn agent_chat(
         .await
         .map_err(|e| e.to_string())?;
 
-    res.json().await.map_err(|e| e.to_string())
+    let text = res.text().await.map_err(|e| e.to_string())?;
+    match serde_json::from_str::<serde_json::Value>(&text) {
+        Ok(val) => Ok(val),
+        Err(_) => Ok(serde_json::json!({
+            "content": text,
+            "model": "error"
+        }))
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone)]

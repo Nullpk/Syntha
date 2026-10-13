@@ -1,11 +1,25 @@
+import os
+
+# Native zero-dependency .env loader
+_env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
+if os.path.exists(_env_path):
+    with open(_env_path, "r", encoding="utf-8") as _f:
+        for _line in _f:
+            _line = _line.strip()
+            if _line and not _line.startswith("#") and "=" in _line:
+                _k, _v = _line.split("=", 1)
+                os.environ[_k.strip()] = _v.strip().strip('"').strip("'")
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 from nexus_ai.providers.base import ChatRequest, ChatResponse
 from nexus_ai.providers.openai_provider import OpenAIProvider
+from nexus_ai.providers.claude_provider import ClaudeProvider
 from nexus_ai.providers.ollama_provider import OllamaProvider
 from nexus_ai.providers.artbloom_provider import ArtbloomProvider
 from nexus_ai.providers.gemini_provider import GeminiProvider
+from nexus_ai.providers.nullpk_provider import NullpkProvider
 from nexus_ai.rag.store import VectorStore
 from nexus_ai.mcp.manager import MCPManager
 from nexus_ai.agent.memory import MemoryManager
@@ -31,18 +45,21 @@ app.add_middleware(
 # In-memory registry for MVP
 providers = {
     "openai": OpenAIProvider(),
+    "claude": ClaudeProvider(),
     "ollama": OllamaProvider(),
     "artbloom": ArtbloomProvider(),
     "gemini": GeminiProvider(),
-    "nullpk": OpenAIProvider() # Acts as a placeholder/proxy until Nullpk is fully trained and deployed
+    "nullpk": NullpkProvider()
 }
+
 
 vector_store = VectorStore()
 mcp_manager = MCPManager()
 memory_manager = MemoryManager()
-router = IntelligenceRouter(providers["openai"], vector_store, mcp_manager, memory_manager)
+router = IntelligenceRouter(providers["openai"], vector_store, mcp_manager, memory_manager, teacher_provider=providers["claude"])
 planner = TaskPlanner(providers["openai"])
 browser = BrowserAutomation()
+
 computer = ComputerControl()
 
 class IndexRequest(BaseModel):
@@ -75,6 +92,7 @@ async def list_models():
 
 class ConfigRequest(BaseModel):
     openai_api_key: str = None
+    claude_api_key: str = None
     artbloom_api_key: str = None
     gemini_api_key: str = None
 
@@ -82,16 +100,26 @@ class ConfigRequest(BaseModel):
 async def update_config(request: ConfigRequest):
     if request.openai_api_key:
         providers["openai"] = OpenAIProvider(api_key=request.openai_api_key)
+        if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "openai":
+            router.teacher_provider = providers["openai"]
         if router.provider.id == "openai":
             router.provider = providers["openai"]
+            
+    if request.claude_api_key:
+        providers["claude"] = ClaudeProvider(api_key=request.claude_api_key)
+        if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "claude":
+            router.teacher_provider = providers["claude"]
             
     if request.artbloom_api_key:
         providers["artbloom"] = ArtbloomProvider(api_key=request.artbloom_api_key)
         
     if request.gemini_api_key:
         providers["gemini"] = GeminiProvider(api_key=request.gemini_api_key)
+        if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "gemini":
+            router.teacher_provider = providers["gemini"]
         
     return {"status": "success"}
+
 
 @app.post("/chat")
 async def chat(request: ChatRequest, provider_id: str = "openai"):
@@ -183,6 +211,7 @@ class AgentChatRequest(BaseModel):
     user_message: str
     session_history: List[Dict[str, str]] = None
     provider_id: str = "openai"
+    teacher_id: str = "claude"
     training_mode: bool = False
 
 @app.post("/agent/memory")
@@ -197,14 +226,28 @@ async def get_memory(query: str = None):
 
 @app.post("/agent/chat")
 async def agent_chat(request: AgentChatRequest):
-    # Dynamically swap provider based on request
     provider = providers.get(request.provider_id)
     if not provider:
-        raise HTTPException(status_code=404, detail="Provider not found")
+        return ChatResponse(content=f"Provider '{request.provider_id}' not found.", model="error")
         
     router.provider = provider
-    response = await router.process_message(request.user_message, request.session_history, request.training_mode)
-    return response
+    teacher_provider = providers.get(request.teacher_id, providers.get("claude", providers.get("openai")))
+    router.teacher_provider = teacher_provider
+    try:
+        response = await router.process_message(
+            request.user_message,
+            request.session_history,
+            request.training_mode,
+            teacher_id=request.teacher_id
+        )
+        return response
+    except Exception as e:
+        print(f"[AI-Core Error in agent_chat]: {e}")
+        return ChatResponse(
+            content=f"⚠️ Engine Notice: {str(e)}",
+            model="error"
+        )
+
 
 class PlanRequest(BaseModel):
     objective: str

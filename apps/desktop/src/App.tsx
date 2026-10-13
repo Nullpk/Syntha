@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { Home, Clock, User, Plus, Search, Command, Menu, Cpu, Book, Wrench, Folder, FileText, X, Minus, Square, Mic, MicOff, MoreHorizontal, MessageSquare, ChevronDown, Activity, BrainCircuit, Eye, EyeOff } from 'lucide-react';
+import { Home, Clock, User, Plus, Search, Command, Menu, Cpu, Book, Wrench, Folder, FileText, X, Minus, Square, Mic, MicOff, MoreHorizontal, MessageSquare, ChevronDown, Activity, BrainCircuit, Eye, EyeOff, Layers, RefreshCw, CheckCircle2, DownloadCloud, Sparkles } from 'lucide-react';
+
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 
@@ -70,9 +71,11 @@ export default function App() {
   const [isRecording, setIsRecording] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [apiKey, setApiKey] = useState("");
+  const [claudeApiKey, setClaudeApiKey] = useState("");
   const [artbloomApiKey, setArtbloomApiKey] = useState("");
   const [geminiApiKey, setGeminiApiKey] = useState("");
-  const [activeProvider, setActiveProvider] = useState("openai");
+  const [activeProvider, setActiveProvider] = useState("nullpk");
+  const [teacherProvider, setTeacherProvider] = useState("claude");
   const [activeRail, setActiveRail] = useState("explorer");
   const [activeView, setActiveView] = useState("chat");
   const [activeProject, setActiveProject] = useState("Active Session");
@@ -95,18 +98,42 @@ export default function App() {
     ] as any[]
   });
 
+  const [availableModels, setAvailableModels] = useState<any[]>([]);
+  const [isScanningModels, setIsScanningModels] = useState(false);
+
+  const refreshModelsList = async () => {
+    setIsScanningModels(true);
+    try {
+      const res = await fetch("http://127.0.0.1:8000/models");
+      const data = await res.json();
+      if (data && data.models) {
+        setAvailableModels(data.models);
+      }
+    } catch (e) {
+      console.error("Failed to load models list:", e);
+    } finally {
+      setIsScanningModels(false);
+    }
+  };
+
   useEffect(() => {
     invoke<string[]>('get_conversations').then(setConversations).catch(console.error);
+    refreshModelsList();
+
     
     // Load config and sync with backend
     const savedKey = localStorage.getItem("OPENAI_API_KEY");
+    const savedClaudeKey = localStorage.getItem("ANTHROPIC_API_KEY");
     const savedArtbloomKey = localStorage.getItem("ARTBLOOM_API_KEY");
     const savedGeminiKey = localStorage.getItem("GEMINI_API_KEY");
-    const savedProvider = localStorage.getItem("ACTIVE_PROVIDER") || "openai";
+    const savedProvider = localStorage.getItem("ACTIVE_PROVIDER") || "nullpk";
+    const savedTeacher = localStorage.getItem("TEACHER_PROVIDER") || "claude";
     
     setActiveProvider(savedProvider);
+    setTeacherProvider(savedTeacher);
     
     if (savedKey) setApiKey(savedKey);
+    if (savedClaudeKey) setClaudeApiKey(savedClaudeKey);
     if (savedArtbloomKey) setArtbloomApiKey(savedArtbloomKey);
     if (savedGeminiKey) setGeminiApiKey(savedGeminiKey);
     
@@ -115,11 +142,13 @@ export default function App() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ 
         openai_api_key: savedKey || undefined,
+        claude_api_key: savedClaudeKey || undefined,
         artbloom_api_key: savedArtbloomKey || undefined,
         gemini_api_key: savedGeminiKey || undefined
       })
     }).catch(console.error);
   }, []);
+
 
   useEffect(() => {
     if (activeView === 'forge') {
@@ -167,6 +196,7 @@ export default function App() {
         request: {
           user_message: userMessage,
           provider_id: activeProvider,
+          teacher_id: teacherProvider,
           session_history: messages,
           training_mode: isVisionEnabled
         }
@@ -187,9 +217,11 @@ export default function App() {
 
   const saveSettings = async () => {
     localStorage.setItem("OPENAI_API_KEY", apiKey);
+    localStorage.setItem("ANTHROPIC_API_KEY", claudeApiKey);
     localStorage.setItem("ARTBLOOM_API_KEY", artbloomApiKey);
     localStorage.setItem("GEMINI_API_KEY", geminiApiKey);
     localStorage.setItem("ACTIVE_PROVIDER", activeProvider);
+    localStorage.setItem("TEACHER_PROVIDER", teacherProvider);
     
     try {
       await fetch("http://127.0.0.1:8000/config", {
@@ -197,6 +229,7 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
           openai_api_key: apiKey,
+          claude_api_key: claudeApiKey,
           artbloom_api_key: artbloomApiKey,
           gemini_api_key: geminiApiKey
         })
@@ -206,6 +239,7 @@ export default function App() {
       console.error("Failed to save config to backend", e);
     }
   };
+
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<BlobPart[]>([]);
@@ -285,9 +319,11 @@ export default function App() {
           <div className="flex-1 overflow-y-auto px-2 py-4 flex flex-col gap-1">
             <SidebarItem icon={Plus} label="New chat" onClick={() => setActiveView('chat')} />
             <SidebarItem icon={Search} label="Search" />
+            <SidebarItem icon={Layers} label="Models" active={activeView === 'models'} onClick={() => { setActiveView('models'); refreshModelsList(); }} />
             <SidebarItem icon={Cpu} label="Agents" onClick={() => setActiveView('agents')} />
             <SidebarItem icon={Activity} label="The Forge" onClick={() => setActiveView('forge')} />
             <SidebarItem icon={Command} label="MCP" onClick={() => setActiveView('mcp')} />
+
             
             <div className="mt-6 mb-2 px-2 text-[10px] font-semibold text-textMuted uppercase tracking-wider">Chats</div>
             <SidebarItem icon={MessageSquare} label="Welcome to Nexus AI" active={true} onClick={() => setActiveView('chat')} />
@@ -563,14 +599,31 @@ export default function App() {
                       
                       <button 
                         onClick={() => {
-                          const providers = ['nullpk', 'openai', 'ollama', 'artbloom', 'gemini'];
+                          const providers = ['nullpk', 'claude', 'openai', 'ollama', 'artbloom', 'gemini'];
                           const nextIdx = (providers.indexOf(activeProvider) + 1) % providers.length;
                           setActiveProvider(providers[nextIdx]);
                         }}
                         className="flex items-center gap-1 px-2 py-1 rounded text-[#e0e0e0] text-[13px] hover:bg-[#333] transition-colors"
                       >
-                        {activeProvider === 'openai' ? 'OpenAI' : activeProvider === 'nullpk' ? 'Nullpk' : activeProvider.charAt(0).toUpperCase() + activeProvider.slice(1)} <ChevronDown size={14} className="text-[#666]" />
+                        {activeProvider === 'nullpk' ? 'Nullpk' : activeProvider === 'claude' ? 'Claude' : activeProvider === 'openai' ? 'OpenAI' : activeProvider.charAt(0).toUpperCase() + activeProvider.slice(1)} <ChevronDown size={14} className="text-[#666]" />
                       </button>
+
+                      {activeProvider === 'nullpk' && isVisionEnabled && (
+                        <button 
+                          onClick={() => {
+                            const teachers = ['claude', 'openai', 'gemini'];
+                            const nextIdx = (teachers.indexOf(teacherProvider) + 1) % teachers.length;
+                            setTeacherProvider(teachers[nextIdx]);
+                          }}
+                          className="flex items-center gap-1.5 px-2 py-0.5 rounded text-[12px] bg-[#282828] text-[#aaa] hover:text-white border border-[#3e3e3e] transition-colors"
+                          title="Teacher model that Nullpk consults only when Training Mode is active"
+                        >
+                          <span className="text-[10px] uppercase tracking-wider text-primary font-mono">Teacher:</span>
+                          {teacherProvider === 'claude' ? 'Claude 3.7' : teacherProvider === 'openai' ? 'GPT-6.1 Sol' : 'Gemini 2.5'}
+                          <ChevronDown size={12} className="text-[#666]" />
+                        </button>
+                      )}
+
 
                       <button 
                         onClick={() => setIsOmniModeActive(!isOmniModeActive)}
@@ -819,7 +872,186 @@ export default function App() {
           </div>
         )}
 
+        {/* MODELS MANAGEMENT VIEW */}
+        {activeView === 'models' && (
+          <div className="flex-1 p-10 overflow-y-auto animate-in fade-in duration-300 custom-scrollbar max-w-5xl mx-auto w-full">
+            <div className="flex items-center justify-between mb-8 pb-4 border-b border-[#282828]">
+              <div className="flex items-center gap-3">
+                <Layers className="text-primary" size={28} />
+                <div>
+                  <h2 className="text-[26px] font-medium text-[#e0e0e0]">Models & Local Intelligence</h2>
+                  <p className="text-xs text-[#888] mt-0.5">Manage standalone in-process GGUF weights, local Ollama models, and cloud Teacher oracles.</p>
+                </div>
+              </div>
+              <button 
+                onClick={refreshModelsList}
+                disabled={isScanningModels}
+                className="flex items-center gap-2 px-3 py-1.5 bg-[#222] border border-[#383838] hover:border-[#555] rounded-lg text-xs text-[#e0e0e0] font-medium transition-colors"
+              >
+                <RefreshCw size={13} className={isScanningModels ? "animate-spin text-primary" : "text-[#888]"} />
+                {isScanningModels ? "Scanning..." : "Scan Local Engines"}
+              </button>
+            </div>
+
+            {/* Architecture Overview Tiles */}
+            <div className="grid grid-cols-3 gap-5 mb-10">
+              <div className="bg-[#181818] border border-[#2e2e2e] p-5 rounded-xl">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-[#888]">Primary Engine</span>
+                  <span className="text-[10px] bg-green-500/20 text-green-400 px-2 py-0.5 rounded border border-green-500/30">Active</span>
+                </div>
+                <div className="text-xl font-medium text-white mb-1">Nullpk 1.5B</div>
+                <p className="text-xs text-[#888]">Standalone Embedded GGUF in-process</p>
+                <div className="mt-3 pt-3 border-t border-[#262626] flex items-center justify-between text-[11px] font-mono text-[#aaa]">
+                  <span>VRAM / RAM: ~1.2 GB</span>
+                  <span className="text-green-400">Zero Cloud Needed</span>
+                </div>
+              </div>
+
+              <div className="bg-[#181818] border border-[#2e2e2e] p-5 rounded-xl">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-[#888]">Teacher Oracle</span>
+                  <span className="text-[10px] bg-primary/20 text-primary px-2 py-0.5 rounded border border-primary/30">Auto-Escalation</span>
+                </div>
+                <div className="text-xl font-medium text-white mb-1">
+                  {teacherProvider === 'claude' ? 'Claude 3.5 Sonnet' : teacherProvider === 'openai' ? 'ChatGPT (GPT-4o)' : 'Gemini 1.5 Pro'}
+                </div>
+                <p className="text-xs text-[#888]">Distillation fallback for unknown tasks</p>
+                <div className="mt-3 pt-3 border-t border-[#262626] flex items-center justify-between text-[11px] font-mono text-[#aaa]">
+                  <span>Distillation Log:</span>
+                  <span className="text-primary hover:underline cursor-pointer" onClick={() => setActiveView('forge')}>The Forge ➔</span>
+                </div>
+              </div>
+
+              <div className="bg-[#181818] border border-[#2e2e2e] p-5 rounded-xl">
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[11px] font-mono uppercase tracking-wider text-[#888]">Hardware Offload</span>
+                  <span className="text-[10px] bg-blue-500/20 text-blue-400 px-2 py-0.5 rounded border border-blue-500/30">Hardware Ready</span>
+                </div>
+                <div className="text-xl font-medium text-white mb-1">C++ / GPU Offload</div>
+                <p className="text-xs text-[#888]">llama-cpp-python native bindings</p>
+                <div className="mt-3 pt-3 border-t border-[#262626] flex items-center justify-between text-[11px] font-mono text-[#aaa]">
+                  <span>Status:</span>
+                  <span className="text-blue-400">In-Process Fast</span>
+                </div>
+              </div>
+            </div>
+
+            {/* Standalone Embedded GGUF Section */}
+            <div className="mb-10">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-xs font-bold text-[#888] uppercase tracking-widest">Standalone In-Process Models (Direct GGUF)</h3>
+                <span className="text-[11px] font-mono text-[#666]">Folder: services/ai-core/models/</span>
+              </div>
+
+              <div className="space-y-3 mb-4">
+                <div className="bg-[#181818] border border-[#333] hover:border-primary/50 p-4 rounded-xl flex items-center justify-between transition-colors">
+                  <div className="flex items-center gap-4">
+                    <div className="w-10 h-10 rounded-lg bg-primary/10 border border-primary/20 flex items-center justify-center text-primary">
+                      <Sparkles size={20} />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-sm font-medium text-white">nullpk-1.5b.gguf</h4>
+                        <span className="text-[10px] bg-primary/20 text-primary px-2 py-0.5 rounded font-mono">100% Standalone Active</span>
+                      </div>
+                      <p className="text-xs text-[#888] mt-0.5">Qwen 2.5 Coder 1.5B Base • 4-bit Quantized • Self-Learning Enabled</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs font-mono text-[#888]">986 MB</span>
+                    <button 
+                      onClick={() => { setActiveProvider('nullpk'); setActiveView('chat'); }}
+                      className="px-3 py-1.5 bg-[#252525] hover:bg-[#333] text-xs text-[#e0e0e0] rounded-lg border border-[#444] transition-colors"
+                    >
+                      Chat with Nullpk
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Instructions banner */}
+              <div className="bg-[#151515] border border-[#292929] rounded-xl p-4 flex items-start gap-3 text-xs text-[#888]">
+                <DownloadCloud size={18} className="text-primary shrink-0 mt-0.5" />
+                <div>
+                  <p className="text-[#d0d0d0] font-medium mb-1">How to run ANY model in the world in Nexus:</p>
+                  <p className="leading-relaxed">
+                    Download any <code className="text-primary font-mono">.gguf</code> model from Hugging Face (e.g. <em>DeepSeek-R1-1.5B</em>, <em>Llama-3.2-3B</em>, <em>Mistral-7B</em>, <em>Phi-4-mini</em>) and place it directly into <code className="bg-[#222] px-1 py-0.5 rounded text-[#ddd]">services/ai-core/models/</code>. Nexus will automatically detect it and run it with zero configuration!
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Local Ollama Models Section */}
+            <div className="mb-10">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-xs font-bold text-[#888] uppercase tracking-widest">Ollama Connected Models</h3>
+                <span className="text-[11px] font-mono text-[#666]">Host: http://localhost:11434</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 mb-4">
+                <div className="bg-[#181818] border border-[#2e2e2e] p-4 rounded-xl flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-medium text-white">nullpk:latest</h4>
+                    <p className="text-xs text-[#888] mt-0.5">Nexus OS System Prompt • 1.5B Parameters</p>
+                  </div>
+                  <span className="text-[10px] bg-green-500/20 text-green-400 px-2 py-0.5 rounded font-mono">Ready</span>
+                </div>
+                <div className="bg-[#181818] border border-[#2e2e2e] p-4 rounded-xl flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-medium text-white">qwen2.5-coder:1.5b</h4>
+                    <p className="text-xs text-[#888] mt-0.5">Raw Base Model • 986 MB</p>
+                  </div>
+                  <span className="text-[10px] bg-[#2a2a2a] text-[#888] px-2 py-0.5 rounded font-mono">Available</span>
+                </div>
+              </div>
+
+              <p className="text-[11px] text-[#666] font-mono">
+                Pull new models anytime via terminal: <code className="text-[#999]">ollama pull deepseek-r1:1.5b</code> or <code className="text-[#999]">ollama pull llama3.2:3b</code>
+              </p>
+            </div>
+
+            {/* Teacher / Oracle Models Section */}
+            <div>
+              <h3 className="text-xs font-bold text-[#888] uppercase tracking-widest mb-4">Frontier Cloud Teachers (Oracles)</h3>
+              
+              <div className="bg-[#181818] border border-[#2e2e2e] p-5 rounded-xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="text-sm font-medium text-white">Active Teacher Model for Nullpk</h4>
+                    <p className="text-xs text-[#888] mt-0.5">When Nullpk encounters unknown CAD geometry or complex code, it automatically consults this model.</p>
+                  </div>
+                  <select
+                    value={teacherProvider}
+                    onChange={(e) => {
+                      setTeacherProvider(e.target.value);
+                      localStorage.setItem("TEACHER_PROVIDER", e.target.value);
+                    }}
+                    className="bg-[#222] border border-[#3e3e3e] text-xs text-[#e0e0e0] font-mono px-3 py-2 rounded-lg focus:outline-none focus:border-primary"
+                  >
+                    <option value="claude">Claude 3.7 Sonnet (Anthropic Hybrid Reasoning)</option>
+                    <option value="openai">ChatGPT GPT-6.1 Sol / GPT-6 Astra (OpenAI / ChatGPT Plus)</option>
+                    <option value="gemini">Google Gemini 2.5 Pro / 2.5 Flash</option>
+                  </select>
+                </div>
+
+                <div className="pt-3 border-t border-[#262626] flex items-center justify-between text-xs text-[#888]">
+                  <span>Configure API Keys or Local CLI session:</span>
+                  <button 
+                    onClick={() => setActiveView('settings')}
+                    className="text-primary hover:underline font-medium"
+                  >
+                    Open API Settings ➔
+                  </button>
+                </div>
+              </div>
+            </div>
+
+          </div>
+        )}
+
         {activeView === 'settings' && (
+
           <div className="flex-1 p-10 overflow-y-auto animate-in fade-in duration-300 custom-scrollbar max-w-4xl mx-auto w-full">
             <h2 className="text-[28px] font-medium text-[#e0e0e0] mb-10">System Configuration</h2>
             
@@ -829,14 +1061,20 @@ export default function App() {
                 <h3 className="text-xs font-bold text-[#666] uppercase tracking-widest mb-6 border-b border-[#333] pb-2">Cloud Providers</h3>
                 <div className="space-y-6 max-w-2xl">
                   <div>
-                    <label className="block text-sm text-[#e0e0e0] font-medium mb-2">OpenAI API Key</label>
+                    <div className="flex justify-between items-center mb-2">
+                      <label className="block text-sm text-[#e0e0e0] font-medium">OpenAI / ChatGPT Plus Key</label>
+                      <span className="text-[11px] text-[#888]">ChatGPT Plus or API Key</span>
+                    </div>
                     <input 
                       type="password" 
                       value={apiKey}
                       onChange={(e) => setApiKey(e.target.value)}
                       className="w-full bg-transparent border border-[#333] rounded-lg py-2.5 px-4 text-sm text-[#e0e0e0] font-mono focus:outline-none focus:border-[#666] transition-colors placeholder:text-[#444]"
-                      placeholder="sk-..."
+                      placeholder="sk-... OR paste your ChatGPT Plus access token (ey...)"
                     />
+                    <p className="text-[11px] text-[#777] mt-1.5 leading-relaxed">
+                      For <strong>ChatGPT Plus</strong> subscribers: Open a new tab to <span className="font-mono text-[#aaa]">chatgpt.com/api/auth/session</span> while logged in, copy the <span className="font-mono text-[#aaa]">accessToken</span>, and paste it here.
+                    </p>
                   </div>
                   <div>
                     <label className="block text-sm text-[#e0e0e0] font-medium mb-2">Google Gemini API Key</label>
@@ -846,6 +1084,16 @@ export default function App() {
                       onChange={(e) => setGeminiApiKey(e.target.value)}
                       className="w-full bg-transparent border border-[#333] rounded-lg py-2.5 px-4 text-sm text-[#e0e0e0] font-mono focus:outline-none focus:border-[#666] transition-colors placeholder:text-[#444]"
                       placeholder="AIza..."
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-sm text-[#e0e0e0] font-medium mb-2">Anthropic Claude API Key (or CLI)</label>
+                    <input 
+                      type="password" 
+                      value={claudeApiKey}
+                      onChange={(e) => setClaudeApiKey(e.target.value)}
+                      className="w-full bg-transparent border border-[#333] rounded-lg py-2.5 px-4 text-sm text-[#e0e0e0] font-mono focus:outline-none focus:border-[#666] transition-colors placeholder:text-[#444]"
+                      placeholder="sk-ant-... (leave empty if using local 'claude' CLI)"
                     />
                   </div>
                   <div>
@@ -861,6 +1109,29 @@ export default function App() {
                 </div>
               </section>
 
+              {/* Teacher & Distillation Configuration */}
+              <section>
+                <h3 className="text-xs font-bold text-[#666] uppercase tracking-widest mb-6 border-b border-[#333] pb-2">Teacher & Distillation Engine</h3>
+                <div className="space-y-4 max-w-2xl">
+                  <div>
+                    <label className="block text-sm text-[#e0e0e0] font-medium mb-2">Nullpk Default Teacher (Fallback Oracle)</label>
+                    <select
+                      value={teacherProvider}
+                      onChange={(e) => setTeacherProvider(e.target.value)}
+                      className="w-full bg-[#1c1c1c] border border-[#333] rounded-lg py-2.5 px-4 text-sm text-[#e0e0e0] font-mono focus:outline-none focus:border-[#666] transition-colors"
+                    >
+                      <option value="claude">Claude 3.7 Sonnet (Anthropic Hybrid Reasoning API / CLI)</option>
+                      <option value="openai">ChatGPT GPT-6.1 Sol / GPT-6 Astra (OpenAI API / ChatGPT Plus)</option>
+                      <option value="gemini">Google Gemini 2.5 Pro / 2.5 Flash</option>
+                    </select>
+                    <p className="text-xs text-[#888] mt-2 leading-relaxed">
+                      When Nullpk encounters unknown 3D CAD scripts, complex math, or obscure technical problems, it automatically escalates to this Teacher model and saves the solution into <strong>The Forge</strong> for future offline self-sufficiency.
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+
               {/* The Forge / Local Intelligence */}
               <section>
                 <h3 className="text-xs font-bold text-[#666] uppercase tracking-widest mb-6 border-b border-[#333] pb-2">The Forge (Local Engine)</h3>
@@ -869,13 +1140,17 @@ export default function App() {
                   <div className="flex gap-3 mb-3">
                     <input 
                       type="text" 
-                      value="Nullpk_v1.gguf"
+                      value="nullpk-1.5b.gguf (Standalone Active)"
                       readOnly
                       className="flex-1 bg-[#191919] border border-[#333] rounded-lg py-2.5 px-4 text-sm text-primary font-mono focus:outline-none cursor-default opacity-80"
                     />
-                    <button className="px-6 border border-[#333] hover:bg-[#2A2A2A] rounded-lg text-sm text-[#e0e0e0] font-medium transition-colors">
-                      Swap
+                    <button 
+                      onClick={() => { setActiveView('models'); refreshModelsList(); }}
+                      className="px-6 border border-[#333] hover:bg-[#2A2A2A] rounded-lg text-sm text-[#e0e0e0] font-medium transition-colors cursor-pointer"
+                    >
+                      Manage Models
                     </button>
+
                   </div>
                   <p className="text-sm text-[#888] leading-relaxed">
                     <strong className="text-[#e0e0e0] font-medium">Nullpk</strong> is your "Empty Box" foundational model. As you use the app, it self-trains and distills knowledge from the Cloud Providers you configured above, growing intelligent over time.

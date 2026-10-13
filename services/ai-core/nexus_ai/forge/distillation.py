@@ -18,10 +18,14 @@ class DistillationEngine:
     Over time, the empty box becomes incredibly intelligent.
     """
     
-    def __init__(self, data_dir: str = "./training_data"):
-        self.data_dir = data_dir
+    def __init__(self, data_dir: str = None):
+        if data_dir is None:
+            self.data_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "training_data"))
+        else:
+            self.data_dir = data_dir
         os.makedirs(self.data_dir, exist_ok=True)
         self.dataset_file = os.path.join(self.data_dir, "distillation_pairs.jsonl")
+
 
     def capture_trajectory(self, prompt: str, local_failure_reason: str, cloud_successful_steps: List[Dict[str, Any]]):
         """

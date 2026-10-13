@@ -1,0 +1,9 @@
+> 💡 **[Solved by Teacher: Claude (Anthropic)]**
+> *Trajectory automatically captured into **The Forge** for Nullpk distillation & instant memory.*
+
+[Claude Teacher Simulated]: Solved query: 'You are an Expert Teacher Model for Nexus AI and the student model Nullpk.
+Solve the following user objective with maximum technical rigor, step-by-step reasoning, and complete production-ready code/scripts:
+
+User Objective: Write a 2-line python function to calculate the square of a number.
+Teacher Focus: Write a 2-line python function to calculate the square of a number.
+'. (Set ANTHROPIC_API_KEY or install 'claude' CLI in Settings to activate live responses).

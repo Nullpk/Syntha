@@ -55,3 +55,10 @@ class VectorStore:
         
         self.add_chunks(chunks)
         return len(chunks)
+
+    def ingest_text(self, text: str, source: str = "distillation"):
+        if not text:
+            return
+        chunk = DocumentChunk(content=text, metadata={"source": source})
+        self.add_chunks([chunk])
+

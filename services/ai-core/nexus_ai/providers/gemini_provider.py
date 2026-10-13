@@ -16,23 +16,29 @@ class GeminiProvider(LLMProvider):
         return "Google Gemini"
 
     async def list_models(self) -> List[Dict[str, Any]]:
+        gemini_defaults = [
+            {"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro (Flagship Reasoning)", "provider": self.id},
+            {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash (Agentic & Fast)", "provider": self.id},
+            {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash (Multimodal Live)", "provider": self.id},
+            {"id": "gemini-2.0-flash-thinking-exp", "name": "Gemini 2.0 Flash Thinking", "provider": self.id},
+        ]
         try:
             models = await self.provider.list_models()
             for m in models:
                 m["provider"] = self.id
-            return models
+            return models if models else gemini_defaults
         except Exception:
-            return [{"id": "gemini-1.5-flash", "name": "gemini-1.5-flash", "provider": self.id}]
+            return gemini_defaults
 
     async def chat(self, request: ChatRequest) -> ChatResponse:
         # Default to a Gemini model if the request specifies a generic/GPT model
-        if request.model.startswith("gpt-") or request.model == "mock-gpt":
-            request.model = "gemini-1.5-flash"
+        if request.model.startswith("gpt-") or request.model == "mock-gpt" or not request.model:
+            request.model = "gemini-2.5-flash"
         return await self.provider.chat(request)
 
     async def stream_chat(self, request: ChatRequest) -> AsyncIterable[str]:
-        if request.model.startswith("gpt-") or request.model == "mock-gpt":
-            request.model = "gemini-1.5-flash"
+        if request.model.startswith("gpt-") or request.model == "mock-gpt" or not request.model:
+            request.model = "gemini-2.5-flash"
         async for chunk in self.provider.stream_chat(request):
             yield chunk
 
