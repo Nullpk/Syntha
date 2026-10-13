@@ -230,7 +230,16 @@ pub fn run() {
                     .expect("Failed to initialize database")
             });
 
-            let client = reqwest::Client::new();
+            let mut default_headers = reqwest::header::HeaderMap::new();
+            if let Some(token) = ai::get_session_token() {
+                if let Ok(val) = reqwest::header::HeaderValue::from_str(&token) {
+                    default_headers.insert("X-Nexus-Token", val);
+                }
+            }
+            let client = reqwest::Client::builder()
+                .default_headers(default_headers)
+                .build()
+                .unwrap_or_else(|_| reqwest::Client::new());
             let client_arc = std::sync::Arc::new(client.clone());
             
             // Start the background screen capture worker (Milestone 19)

@@ -9,6 +9,11 @@
 **/.env
 **/.env.*
 !.env.example
+.nexus_session_secret
+**/.nexus_session_secret
+logs/
+**/logs/
+*.log
 
 # --- AI Weights & Large Binaries (>100MB GitHub limit) ---
 *.gguf

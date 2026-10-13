@@ -11,8 +11,8 @@ if os.path.exists(_env_path):
                 _k, _v = _line.split("=", 1)
                 os.environ[_k.strip()] = _v.strip().strip('"').strip("'")
 
-from fastapi import FastAPI, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import StreamingResponse, JSONResponse
 from pydantic import BaseModel
 from nexus_ai.providers.base import ChatRequest, ChatResponse
 from nexus_ai.providers.openai_provider import OpenAIProvider
@@ -29,17 +29,51 @@ from nexus_ai.agent.planner import TaskPlanner
 from nexus_ai.automation.browser import BrowserAutomation
 from nexus_ai.automation.computer import ComputerControl
 from nexus_ai.forge.distillation import forge
-from typing import List, Dict, Any
+from nexus_ai.security import auth_manager, ExecutionMode
+from typing import List, Dict, Any, Optional
 
 from fastapi.middleware.cors import CORSMiddleware
 
 app = FastAPI(title="Nexus AI Core", version="0.1.0")
 
+# Security Middleware: Loopback validation, DNS rebinding protection, and Token auth
+@app.middleware("http")
+async def security_middleware(request: Request, call_next):
+    # Allow docs, openapi, and healthcheck without auth
+    if request.url.path in {"/", "/health", "/docs", "/openapi.json"}:
+        return await call_next(request)
+
+    # 1. Host Validation (prevent DNS rebinding)
+    host = request.headers.get("host", "").split(":")[0]
+    if host not in {"127.0.0.1", "localhost", "::1", "testserver"}:
+        return JSONResponse(status_code=403, content={"detail": f"Forbidden: Host '{host}' is not an authorized loopback address."})
+
+    # 2. Origin Validation if present (prevent local browser cross-origin attacks)
+    origin = request.headers.get("origin")
+    if origin and not any(origin.startswith(prefix) for prefix in ["tauri://localhost", "http://localhost", "http://127.0.0.1"]):
+        return JSONResponse(status_code=403, content={"detail": f"Forbidden: Origin '{origin}' is not authorized."})
+
+    # 3. Sensitive / Privileged endpoints require valid session token
+    if request.url.path.startswith(("/automation/computer", "/security/")):
+        auth_hdr = request.headers.get("authorization") or ""
+        token = request.headers.get("x-nexus-token") or (auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else None)
+        if not auth_manager.verify_token(token):
+            return JSONResponse(status_code=401, content={"detail": "Unauthorized: Missing or invalid Nexus security token."})
+
+    return await call_next(request)
+
+# Restrict CORS to authorized desktop loopback origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins for local desktop dev
+    allow_origins=[
+        "tauri://localhost",
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:1420",
+        "http://127.0.0.1:1420",
+    ],
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -247,21 +281,25 @@ async def get_memory(query: str = None):
     facts = memory_manager.get_relevant_facts(query)
     return {"facts": facts}
 
+@app.get("/health")
+async def health_check():
+    return {"status": "ok", "app": "Nexus AI Core", "version": "0.1.0"}
+
 @app.post("/agent/chat")
 async def agent_chat(request: AgentChatRequest):
     provider = providers.get(request.provider_id)
     if not provider:
         return ChatResponse(content=f"Provider '{request.provider_id}' not found.", model="error")
         
-    router.provider = provider
     teacher_provider = providers.get(request.teacher_id, providers.get("claude", providers.get("openai")))
-    router.teacher_provider = teacher_provider
     try:
         response = await router.process_message(
             request.user_message,
-            request.session_history,
-            request.training_mode,
-            teacher_id=request.teacher_id
+            session_history=request.session_history,
+            training_mode=request.training_mode,
+            teacher_id=request.teacher_id,
+            provider=provider,
+            teacher_provider=teacher_provider
         )
         return response
     except Exception as e:
@@ -278,13 +316,29 @@ class PlanRequest(BaseModel):
 
 class BrowserRequest(BaseModel):
     action: str
-    url: str = None
-    selector: str = None
+    url: Optional[str] = None
+    selector: Optional[str] = None
 
 class ComputerRequest(BaseModel):
     action: str
-    command: str = None
-    filepath: str = None
+    command: Optional[str] = None
+    filepath: Optional[str] = None
+    content: Optional[str] = None
+    cwd: Optional[str] = None
+    mode: str = "supervised"
+    session_id: str = "default"
+
+class ResolveApprovalRequest(BaseModel):
+    approved: bool
+
+@app.get("/security/approvals")
+async def get_pending_approvals():
+    return {"approvals": computer.permission_manager.pending_approvals}
+
+@app.post("/security/approvals/{approval_id}/resolve")
+async def resolve_approval(approval_id: str, request: ResolveApprovalRequest):
+    resolved = computer.permission_manager.resolve_approval(approval_id, request.approved)
+    return {"status": "resolved", "approved": resolved}
 
 @app.post("/agent/plan")
 async def generate_plan(request: PlanRequest):
@@ -310,11 +364,26 @@ async def browser_action(request: BrowserRequest):
 @app.post("/automation/computer")
 async def computer_action(request: ComputerRequest):
     if request.action == "shell":
-        result = await computer.execute_shell(request.command)
+        mode_enum = ExecutionMode(request.mode) if request.mode in ExecutionMode._value2member_map_ else ExecutionMode.SUPERVISED
+        result = await computer.execute_shell(
+            command=request.command or "",
+            cwd=request.cwd,
+            session_id=request.session_id,
+            mode=mode_enum
+        )
         return {"result": result}
     elif request.action == "read_file":
-        result = await computer.read_file(request.filepath)
-        return {"content": result}
+        result = await computer.read_file(request.filepath or "", session_id=request.session_id)
+        return result
+    elif request.action == "write_file":
+        mode_enum = ExecutionMode(request.mode) if request.mode in ExecutionMode._value2member_map_ else ExecutionMode.SUPERVISED
+        result = await computer.write_file(
+            filepath=request.filepath or "",
+            content=request.content or "",
+            session_id=request.session_id,
+            mode=mode_enum
+        )
+        return result
     raise HTTPException(status_code=400, detail="Unknown computer action")
 
 @app.get("/forge/stats")

@@ -25,6 +25,28 @@ pub struct ChatResponse {
 
 const AI_CORE_URL: &str = "http://127.0.0.1:8000";
 
+pub fn get_session_token() -> Option<String> {
+    if let Ok(tok) = std::env::var("NEXUS_SESSION_TOKEN") {
+        if !tok.trim().is_empty() {
+            return Some(tok.trim().to_string());
+        }
+    }
+    let possible_paths = [
+        "../../services/ai-core/.nexus_session_secret",
+        "services/ai-core/.nexus_session_secret",
+        ".nexus_session_secret",
+    ];
+    for p in &possible_paths {
+        if let Ok(content) = std::fs::read_to_string(p) {
+            let trimmed = content.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
 pub async fn list_models(client: &Client) -> Result<Vec<serde_json::Value>, String> {
     let res = client
         .get(format!("{}/models", AI_CORE_URL))

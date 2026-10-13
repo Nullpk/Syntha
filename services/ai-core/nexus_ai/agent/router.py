@@ -1,14 +1,41 @@
 import re
-from typing import Dict, Any, List
-from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatMessage
+from typing import Dict, Any, List, Optional
+from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatMessage, ChatResponse
 from nexus_ai.rag.store import VectorStore
 from nexus_ai.mcp.manager import MCPManager
 from nexus_ai.agent.memory import MemoryManager
 
-class IntelligenceRouter:
-    def __init__(self, provider: LLMProvider, vector_store: VectorStore, mcp_manager: MCPManager, memory_manager: MemoryManager, teacher_provider: LLMProvider = None):
+class RoutingContext:
+    """
+    Per-request isolated execution context to eliminate shared-state race conditions.
+    """
+    def __init__(
+        self,
+        provider: LLMProvider,
+        teacher_provider: Optional[LLMProvider] = None,
+        session_id: str = "default",
+        training_mode: bool = False
+    ):
         self.provider = provider
         self.teacher_provider = teacher_provider
+        self.session_id = session_id
+        self.training_mode = training_mode
+
+class IntelligenceRouter:
+    """
+    Concurrency-safe model router and context assembler.
+    Per-request operations use isolated RoutingContext instances without mutating shared state.
+    """
+    def __init__(
+        self,
+        default_provider: LLMProvider,
+        vector_store: VectorStore,
+        mcp_manager: MCPManager,
+        memory_manager: MemoryManager,
+        default_teacher_provider: Optional[LLMProvider] = None
+    ):
+        self.default_provider = default_provider
+        self.default_teacher_provider = default_teacher_provider
         self.vector_store = vector_store
         self.mcp_manager = mcp_manager
         self.memory_manager = memory_manager
@@ -16,10 +43,24 @@ class IntelligenceRouter:
     async def process_message(
         self,
         user_message: str,
-        session_history: List[Dict[str, str]] = None,
+        session_history: Optional[List[Dict[str, str]]] = None,
         training_mode: bool = False,
-        teacher_id: str = "claude"
-    ) -> Any:
+        teacher_id: str = "claude",
+        provider: Optional[LLMProvider] = None,
+        teacher_provider: Optional[LLMProvider] = None,
+        session_id: str = "default"
+    ) -> ChatResponse:
+        # Create an isolated per-request execution context
+        active_provider = provider or self.default_provider
+        active_teacher = teacher_provider or self.default_teacher_provider
+
+        ctx = RoutingContext(
+            provider=active_provider,
+            teacher_provider=active_teacher,
+            session_id=session_id,
+            training_mode=training_mode
+        )
+
         # Step 1: Inject Memory
         facts = self.memory_manager.get_relevant_facts(user_message)
         memory_context = "User Facts:\n- " + "\n- ".join(facts) if facts else "No known user facts."
@@ -40,7 +81,7 @@ class IntelligenceRouter:
         teacher_guidance = (
             "If you do not have sufficient internal parameters, domain code (e.g. specialized 3D CAD scripts, advanced math, obscure APIs), or confidence to solve the user's prompt with 100% precision, DO NOT HALLUCINATE. Instead, escalate to your Teacher model by outputting:\n"
             "<CONSULT_TEACHER>Brief summary of what the teacher needs to solve</CONSULT_TEACHER>"
-            if training_mode
+            if ctx.training_mode
             else "Answer directly and helpfully using your own local reasoning. Do NOT output <CONSULT_TEACHER> tags."
         )
 
@@ -81,13 +122,13 @@ Only use these tool and escalation tags when necessary to fulfill the user's req
             stream=False
         )
 
-        response = await self.provider.chat(request)
+        response = await ctx.provider.chat(request)
         
         # Check if Teacher consultation is requested ONLY if training_mode is active
         teacher_match = re.search(r"<CONSULT_TEACHER>(.*?)</CONSULT_TEACHER>", response.content, re.DOTALL)
-        if teacher_match and self.teacher_provider and training_mode:
+        if teacher_match and ctx.teacher_provider and ctx.training_mode:
             teacher_query = teacher_match.group(1).strip() or user_message
-            print(f"[Router] Auto-escalating to Teacher ({self.teacher_provider.name}): {teacher_query}")
+            print(f"[Router] Auto-escalating to Teacher ({ctx.teacher_provider.name}): {teacher_query}")
             
             teacher_prompt = f"""You are an Expert Teacher Model for Nexus AI and the student model Nullpk.
 Solve the following user objective with maximum technical rigor, step-by-step reasoning, and complete production-ready code/scripts:
@@ -101,16 +142,16 @@ Teacher Focus: {teacher_query}
                 stream=False
             )
             try:
-                teacher_response = await self.teacher_provider.chat(teacher_request)
+                teacher_response = await ctx.teacher_provider.chat(teacher_request)
                 
                 # Log distilled trajectory to The Forge
                 try:
                     from nexus_ai.forge.distillation import forge
                     steps = [
                         {"action": "escalate_to_teacher", "query": teacher_query},
-                        {"action": "teacher_solution", "teacher": self.teacher_provider.name, "result": teacher_response.content}
+                        {"action": "teacher_solution", "teacher": ctx.teacher_provider.name, "result": teacher_response.content}
                     ]
-                    forge.capture_trajectory(user_message, f"Teacher Distillation ({self.teacher_provider.name})", steps)
+                    forge.capture_trajectory(user_message, f"Teacher Distillation ({ctx.teacher_provider.name})", steps)
                 except Exception as forge_err:
                     print(f"[Router] Forge logging notice: {forge_err}")
 
@@ -121,21 +162,20 @@ Teacher Focus: {teacher_query}
                     print(f"[Router] Instant RAG memory failed: {e}")
                     
                 response.content = (
-                    f"> 💡 **[Solved by Teacher: {self.teacher_provider.name}]**\n"
+                    f"> 💡 **[Solved by Teacher: {ctx.teacher_provider.name}]**\n"
                     f"> *Trajectory automatically captured into **The Forge** for Nullpk distillation & instant memory.*\n\n"
                     f"{teacher_response.content}"
                 )
             except Exception as t_err:
                 print(f"[Router] Teacher escalation issue: {t_err}")
-                response.content = f"⚠️ Teacher ({self.teacher_provider.name}) note: {t_err}\n\n{response.content}"
-        elif not training_mode and teacher_match:
+                response.content = f"⚠️ Teacher ({ctx.teacher_provider.name}) note: {t_err}\n\n{response.content}"
+        elif not ctx.training_mode and teacher_match:
             clean_text = re.sub(r"<CONSULT_TEACHER>.*?</CONSULT_TEACHER>", "", response.content).strip()
             if clean_text:
                 response.content = clean_text
-        elif training_mode:
+        elif ctx.training_mode:
             from nexus_ai.forge.distillation import forge
             steps = [{"action": "chat", "result": response.content}]
             forge.capture_trajectory(user_message, "User Training Mode", steps)
             
         return response
-
