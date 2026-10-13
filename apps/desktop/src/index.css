@@ -1,30 +1,11 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
+@import "./design-system/tokens.css";
 @import "tailwindcss";
-@config "../tailwind.config.js";
 
 @layer base {
   body {
-    @apply bg-background text-text font-sans antialiased selection:bg-primary/30 selection:text-primaryHover;
-  }
-  
-  html, body, #root {
-    @apply h-screen w-screen overflow-hidden m-0 p-0;
+    background-color: var(--bg-main);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
   }
 }
-
-/* Minimal Custom Scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
-  border-radius: 10px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.3);
-}
-

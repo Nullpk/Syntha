@@ -1,0 +1,235 @@
+import React, { useState, useEffect } from 'react';
+import { 
+  Layers, 
+  Cpu, 
+  Cloud, 
+  CheckCircle2, 
+  DownloadCloud, 
+  Play, 
+  Square, 
+  RefreshCw, 
+  Search, 
+  ShieldCheck,
+  HardDrive
+} from 'lucide-react';
+import { Button } from '../../components/ui/Button';
+import { Badge } from '../../components/ui/Badge';
+import { Card } from '../../components/ui/Card';
+
+interface ModelItem {
+  id: string;
+  name: string;
+  provider: 'nullpk' | 'ollama' | 'openai' | 'claude' | 'gemini' | 'artbloom';
+  type: 'local' | 'cloud';
+  size?: string;
+  ramRequired?: string;
+  isLoaded: boolean;
+  isDefault: boolean;
+  description: string;
+}
+
+export function ModelsView({
+  activeModel,
+  onSelectActiveModel
+}: {
+  activeModel: string;
+  onSelectActiveModel: (model: string) => void;
+}) {
+  const [filterType, setFilterType] = useState<'all' | 'local' | 'cloud'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [loadingModel, setLoadingModel] = useState<string | null>(null);
+
+  const defaultModels: ModelItem[] = [
+    {
+      id: 'nullpk-1.5b.gguf',
+      name: 'Nullpk 1.5B (Abliterated 0-Refusal)',
+      provider: 'nullpk',
+      type: 'local',
+      size: '986 MB',
+      ramRequired: '2.5 GB RAM',
+      isLoaded: true,
+      isDefault: true,
+      description: 'Embedded standalone local LLM via llama-cpp-python with zero refusal vectors.'
+    },
+    {
+      id: 'nullpk-coder:latest',
+      name: 'Nullpk Coder (Ollama Bridge)',
+      provider: 'ollama',
+      type: 'local',
+      size: '4.7 GB',
+      ramRequired: '6.0 GB RAM',
+      isLoaded: false,
+      isDefault: false,
+      description: 'High-parameter code execution engine via local Ollama instance.'
+    },
+    {
+      id: 'gpt-4o',
+      name: 'OpenAI GPT-4o',
+      provider: 'openai',
+      type: 'cloud',
+      size: 'Cloud Hosted',
+      ramRequired: '0 GB Local',
+      isLoaded: false,
+      isDefault: false,
+      description: 'Multimodal foundation model for high-complexity planning.'
+    },
+    {
+      id: 'claude-3-5-sonnet-20241022',
+      name: 'Claude 3.5 Sonnet',
+      provider: 'claude',
+      type: 'cloud',
+      size: 'Cloud Hosted',
+      ramRequired: '0 GB Local',
+      isLoaded: false,
+      isDefault: false,
+      description: 'Default teacher model for trajectory distillation and dataset curation.'
+    },
+    {
+      id: 'gemini-1.5-pro',
+      name: 'Gemini 1.5 Pro',
+      provider: 'gemini',
+      type: 'cloud',
+      size: 'Cloud Hosted',
+      ramRequired: '0 GB Local',
+      isLoaded: false,
+      isDefault: false,
+      description: 'Long-context multimodal model for large codebase indexing.'
+    }
+  ];
+
+  const filtered = defaultModels.filter((m) => {
+    if (filterType !== 'all' && m.type !== filterType) return false;
+    if (searchQuery && !m.name.toLowerCase().includes(searchQuery.toLowerCase()) && !m.provider.toLowerCase().includes(searchQuery.toLowerCase())) return false;
+    return true;
+  });
+
+  return (
+    <div className="h-full flex flex-col bg-[var(--bg-main)]">
+      {/* Top Header */}
+      <div className="h-12 px-6 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-main)] shrink-0">
+        <div className="flex items-center gap-3">
+          <h2 className="nexus-h2 text-[15px]">Model Registry</h2>
+          <Badge variant="neutral" size="sm">
+            {defaultModels.length} Models Registered
+          </Badge>
+        </div>
+
+        <div className="flex items-center gap-2">
+          {/* Type Filter */}
+          <div className="flex items-center gap-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[11px]">
+            {(['all', 'local', 'cloud'] as const).map((type) => (
+              <button
+                key={type}
+                onClick={() => setFilterType(type)}
+                className={`px-2.5 py-0.5 rounded-[var(--radius-xs)] font-medium capitalize transition-colors ${
+                  filterType === type
+                    ? 'bg-[var(--accent-primary)] text-white'
+                    : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {type}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Main Content */}
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="max-w-5xl mx-auto space-y-6">
+          {/* Active Model Callout */}
+          <Card className="p-4 flex items-center justify-between bg-[var(--bg-surface-elevated)] border-[var(--accent-border)]">
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--accent-subtle)] flex items-center justify-center text-[var(--accent-primary)]">
+                <Cpu size={18} />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-semibold text-[var(--accent-primary)] uppercase tracking-wider">
+                    Currently Active Model
+                  </span>
+                  <Badge variant="success" size="sm">Loaded In-Process</Badge>
+                </div>
+                <h3 className="nexus-h2 text-[15px] font-mono mt-0.5">{activeModel}</h3>
+              </div>
+            </div>
+            <div className="text-right text-[12px] text-[var(--text-muted)]">
+              <div>Execution Mode: Local CPU/GPU C++</div>
+              <div className="text-[var(--status-success)] font-medium">100% Zero-Refusal & Private</div>
+            </div>
+          </Card>
+
+          {/* Search bar */}
+          <div className="relative">
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search registered models by name or provider..."
+              className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] py-2 px-3 pl-9 outline-none focus:border-[var(--accent-primary)]"
+            />
+            <Search size={14} className="absolute left-3 top-3 text-[var(--text-muted)]" />
+          </div>
+
+          {/* Table Rows */}
+          <div className="border border-[var(--border-subtle)] rounded-[var(--radius-md)] overflow-hidden bg-[var(--bg-surface)]">
+            <div className="grid grid-cols-12 px-4 py-2.5 bg-[var(--bg-surface-elevated)] border-b border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+              <div className="col-span-5">Model Name & Details</div>
+              <div className="col-span-2">Provider</div>
+              <div className="col-span-2">Footprint</div>
+              <div className="col-span-3 text-right">Status & Action</div>
+            </div>
+
+            <div className="divide-y divide-[var(--border-subtle)]">
+              {filtered.map((model) => {
+                const isActive = activeModel === model.id;
+                return (
+                  <div key={model.id} className="grid grid-cols-12 px-4 py-3 items-center text-[13px] hover:bg-[var(--bg-hover)] transition-colors">
+                    <div className="col-span-5">
+                      <div className="flex items-center gap-2">
+                        <span className="font-medium text-[var(--text-primary)]">{model.name}</span>
+                        {model.type === 'local' ? (
+                          <Badge variant="accent" size="sm">Local</Badge>
+                        ) : (
+                          <Badge variant="neutral" size="sm">Cloud</Badge>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 line-clamp-1">
+                        {model.description}
+                      </p>
+                    </div>
+
+                    <div className="col-span-2 font-mono text-[12px] text-[var(--text-secondary)] uppercase">
+                      {model.provider}
+                    </div>
+
+                    <div className="col-span-2 text-[12px] font-mono text-[var(--text-muted)]">
+                      <div>{model.size}</div>
+                      <div className="text-[10px]">{model.ramRequired}</div>
+                    </div>
+
+                    <div className="col-span-3 flex items-center justify-end gap-2">
+                      {isActive ? (
+                        <Badge variant="success" size="md">
+                          <CheckCircle2 size={11} /> Active
+                        </Badge>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="xs"
+                          onClick={() => onSelectActiveModel(model.id)}
+                        >
+                          Select Model
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
