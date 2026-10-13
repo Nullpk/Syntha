@@ -13,7 +13,7 @@ class NullpkProvider(LLMProvider):
     """
     def __init__(self, models_dir: str = None, preferred_model: str = "nullpk"):
         if models_dir is None:
-            self.models_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "models"))
+            self.models_dir = os.environ.get("NEXUS_MODELS_DIR") or os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "models"))
         else:
             self.models_dir = models_dir
             
@@ -85,6 +85,7 @@ class NullpkProvider(LLMProvider):
                             model_path=target_path,
                             n_ctx=4096,
                             n_gpu_layers=-1, # Automatically offload to GPU if available
+                            chat_format="chatml",
                             verbose=False
                         )
                     except Exception as gpu_err:
@@ -93,6 +94,7 @@ class NullpkProvider(LLMProvider):
                             model_path=target_path,
                             n_ctx=4096,
                             n_gpu_layers=0, # Pure CPU execution
+                            chat_format="chatml",
                             verbose=False
                         )
                     self._loaded_path = target_path

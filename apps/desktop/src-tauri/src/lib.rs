@@ -51,11 +51,24 @@ async fn search_rag(
 }
 
 #[tauri::command]
+async fn mcp_servers(client: tauri::State<'_, reqwest::Client>) -> Result<serde_json::Value, String> {
+    ai::mcp_servers(&client).await
+}
+
+#[tauri::command]
 async fn mcp_connect(
     client: tauri::State<'_, reqwest::Client>,
     request: ai::MCPConnectRequest,
 ) -> Result<serde_json::Value, String> {
     ai::mcp_connect(&client, request).await
+}
+
+#[tauri::command]
+async fn mcp_disconnect(
+    client: tauri::State<'_, reqwest::Client>,
+    request: ai::MCPDisconnectRequest,
+) -> Result<serde_json::Value, String> {
+    ai::mcp_disconnect(&client, request).await
 }
 
 #[tauri::command]
@@ -234,7 +247,9 @@ pub fn run() {
             list_models,
             index_directory,
             search_rag,
+            mcp_servers,
             mcp_connect,
+            mcp_disconnect,
             mcp_tools,
             mcp_execute,
             add_memory,

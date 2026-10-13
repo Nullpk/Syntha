@@ -116,9 +116,98 @@ export default function App() {
     }
   };
 
+  interface MCPServer {
+    server_id: string;
+    connected: boolean;
+    command: string;
+    args: string[];
+    tools_count: number;
+    tools: any[];
+    last_error?: string;
+  }
+
+  const [mcpServers, setMcpServers] = useState<MCPServer[]>([]);
+  const [isLoadingMcp, setIsLoadingMcp] = useState(false);
+  const [showAddMcpModal, setShowAddMcpModal] = useState(false);
+  const [newMcpId, setNewMcpId] = useState("");
+  const [newMcpCommand, setNewMcpCommand] = useState("npx");
+  const [newMcpArgs, setNewMcpArgs] = useState("-y @modelcontextprotocol/server-filesystem C:\\");
+  const [mcpStatusMessage, setMcpStatusMessage] = useState("");
+  const [isConnectingMcp, setIsConnectingMcp] = useState(false);
+
+  const fetchMcpServers = async () => {
+    setIsLoadingMcp(true);
+    try {
+      const res: any = await invoke('mcp_servers').catch(async () => {
+        const resp = await fetch("http://127.0.0.1:8000/mcp/servers");
+        return await resp.json();
+      });
+      if (res && res.servers) {
+        setMcpServers(res.servers);
+      }
+    } catch (e) {
+      console.error("Failed to load MCP servers:", e);
+    } finally {
+      setIsLoadingMcp(false);
+    }
+  };
+
+  const handleConnectServer = async (id: string, command: string, argsStr: string) => {
+    if (!id.trim() || !command.trim()) {
+      setMcpStatusMessage("Server ID and Command are required.");
+      return;
+    }
+    setIsConnectingMcp(true);
+    setMcpStatusMessage("");
+    try {
+      const argsList = argsStr.trim().split(/\s+/).filter(Boolean);
+      const res: any = await invoke('mcp_connect', {
+        request: { server_id: id.trim(), command: command.trim(), args: argsList }
+      }).catch(async () => {
+        const resp = await fetch("http://127.0.0.1:8000/mcp/connect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ server_id: id.trim(), command: command.trim(), args: argsList })
+        });
+        if (!resp.ok) {
+          const err = await resp.json();
+          throw new Error(err.detail || "Connection failed");
+        }
+        return await resp.json();
+      });
+
+      setMcpStatusMessage(`Connected to '${id}' (${res.tools_count || 0} tools registered)`);
+      setShowAddMcpModal(false);
+      setNewMcpId("");
+      await fetchMcpServers();
+    } catch (err: any) {
+      setMcpStatusMessage(`Connection error: ${err.message || String(err)}`);
+    } finally {
+      setIsConnectingMcp(false);
+    }
+  };
+
+  const handleDisconnectServer = async (serverId: string) => {
+    try {
+      await invoke('mcp_disconnect', {
+        request: { server_id: serverId }
+      }).catch(async () => {
+        await fetch("http://127.0.0.1:8000/mcp/disconnect", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ server_id: serverId })
+        });
+      });
+      await fetchMcpServers();
+    } catch (err) {
+      console.error("Error disconnecting MCP server:", err);
+    }
+  };
+
   useEffect(() => {
     invoke<string[]>('get_conversations').then(setConversations).catch(console.error);
     refreshModelsList();
+    fetchMcpServers();
 
     
     // Load config and sync with backend
@@ -851,24 +940,225 @@ export default function App() {
         )}
 
         {activeView === 'mcp' && (
-          <div className="flex-1 p-10 animate-in fade-in duration-300">
-            <h2 className="text-xl font-medium text-white mb-6">MCP Server Connections</h2>
-            <div className="space-y-3">
-              {['Filesystem (stdio)', 'Playwright (stdio)', 'SQLite Database (local)'].map((mcp, i) => (
-                <div key={i} className="p-3 bg-surface border border-border rounded-lg flex items-center justify-between font-mono text-sm">
-                  <div className="flex items-center gap-3 text-text">
-                    <Command className="text-textMuted" size={16} />
-                    {mcp}
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-green-500">
-                    <div className="w-2 h-2 rounded-full bg-green-500"></div> Connected
+          <div className="flex-1 p-10 overflow-y-auto animate-in fade-in duration-300 custom-scrollbar max-w-5xl mx-auto w-full">
+            <div className="flex items-center justify-between mb-8 pb-4 border-b border-[#282828]">
+              <div className="flex items-center gap-3">
+                <Command className="text-primary" size={28} />
+                <div>
+                  <h2 className="text-[26px] font-medium text-[#e0e0e0]">MCP Host & External Tools</h2>
+                  <p className="text-xs text-[#888] mt-0.5">
+                    Connect Model Context Protocol (MCP) servers via stdio. All tools automatically register with Nullpk and Teacher models.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={fetchMcpServers}
+                  disabled={isLoadingMcp}
+                  className="flex items-center gap-2 px-3 py-1.5 bg-[#222] border border-[#383838] hover:border-[#555] rounded-lg text-xs text-[#e0e0e0] font-medium transition-colors"
+                >
+                  <RefreshCw size={13} className={isLoadingMcp ? "animate-spin text-primary" : "text-[#888]"} />
+                  {isLoadingMcp ? "Refreshing..." : "Refresh"}
+                </button>
+                <button
+                  onClick={() => setShowAddMcpModal(!showAddMcpModal)}
+                  className="flex items-center gap-2 px-3.5 py-1.5 bg-primary text-black font-semibold rounded-lg text-xs hover:bg-primary/90 transition-colors"
+                >
+                  <Plus size={14} />
+                  Connect Server
+                </button>
+              </div>
+            </div>
+
+            {mcpStatusMessage && (
+              <div className="mb-6 p-3 rounded-lg border border-[#333] bg-[#1a1a1a] text-xs font-mono flex items-center justify-between text-[#ccc]">
+                <span>{mcpStatusMessage}</span>
+                <button onClick={() => setMcpStatusMessage("")} className="text-[#888] hover:text-white"><X size={14} /></button>
+              </div>
+            )}
+
+            {/* Quick Connect / Add Server Card */}
+            {showAddMcpModal && (
+              <div className="mb-8 p-6 bg-[#161616] border border-primary/30 rounded-xl animate-in slide-in-from-top-2 duration-200">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="text-sm font-semibold text-white flex items-center gap-2">
+                    <Sparkles size={16} className="text-primary" /> Connect New MCP Server
+                  </h3>
+                  <button onClick={() => setShowAddMcpModal(false)} className="text-[#888] hover:text-white">
+                    <X size={16} />
+                  </button>
+                </div>
+
+                {/* Preset Chips */}
+                <div className="mb-5">
+                  <label className="text-[11px] font-mono uppercase text-[#888] block mb-2">1-Click Presets</label>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewMcpId("filesystem");
+                        setNewMcpCommand("npx");
+                        setNewMcpArgs("-y @modelcontextprotocol/server-filesystem C:\\Users\\naqas");
+                      }}
+                      className="px-2.5 py-1 text-xs rounded bg-[#222] border border-[#333] hover:border-primary/60 text-[#ddd] transition-colors"
+                    >
+                      📁 Local Filesystem
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewMcpId("memory");
+                        setNewMcpCommand("npx");
+                        setNewMcpArgs("-y @modelcontextprotocol/server-memory");
+                      }}
+                      className="px-2.5 py-1 text-xs rounded bg-[#222] border border-[#333] hover:border-primary/60 text-[#ddd] transition-colors"
+                    >
+                      🧠 Memory Graph
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewMcpId("puppeteer");
+                        setNewMcpCommand("npx");
+                        setNewMcpArgs("-y @modelcontextprotocol/server-puppeteer");
+                      }}
+                      className="px-2.5 py-1 text-xs rounded bg-[#222] border border-[#333] hover:border-primary/60 text-[#ddd] transition-colors"
+                    >
+                      🌐 Puppeteer Browser
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNewMcpId("fetch");
+                        setNewMcpCommand("npx");
+                        setNewMcpArgs("-y @modelcontextprotocol/server-fetch");
+                      }}
+                      className="px-2.5 py-1 text-xs rounded bg-[#222] border border-[#333] hover:border-primary/60 text-[#ddd] transition-colors"
+                    >
+                      📡 Fetch API
+                    </button>
                   </div>
                 </div>
-              ))}
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                  <div>
+                    <label className="text-xs text-[#888] block mb-1.5 font-mono">Server ID / Identifier</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. filesystem"
+                      value={newMcpId}
+                      onChange={(e) => setNewMcpId(e.target.value)}
+                      className="w-full bg-[#111] border border-[#333] focus:border-primary rounded px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-[#888] block mb-1.5 font-mono">Executable / Command</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. npx or python or node"
+                      value={newMcpCommand}
+                      onChange={(e) => setNewMcpCommand(e.target.value)}
+                      className="w-full bg-[#111] border border-[#333] focus:border-primary rounded px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-[#888] block mb-1.5 font-mono">Arguments</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. -y @modelcontextprotocol/server-..."
+                      value={newMcpArgs}
+                      onChange={(e) => setNewMcpArgs(e.target.value)}
+                      className="w-full bg-[#111] border border-[#333] focus:border-primary rounded px-3 py-2 text-xs text-white outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-3 mt-4">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddMcpModal(false)}
+                    className="px-4 py-1.5 text-xs text-[#aaa] hover:text-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isConnectingMcp}
+                    onClick={() => handleConnectServer(newMcpId, newMcpCommand, newMcpArgs)}
+                    className="px-4 py-1.5 bg-primary text-black font-semibold rounded text-xs hover:bg-primary/90 disabled:opacity-50 transition-colors"
+                  >
+                    {isConnectingMcp ? "Connecting..." : "Launch & Connect"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Server List */}
+            <div className="space-y-4">
+              {mcpServers.length === 0 ? (
+                <div className="p-8 text-center border border-[#2a2a2a] bg-[#141414] rounded-xl">
+                  <Command className="mx-auto mb-3 text-[#555]" size={32} />
+                  <p className="text-sm text-[#aaa] font-medium">No MCP servers currently connected</p>
+                  <p className="text-xs text-[#666] mt-1 max-w-md mx-auto">
+                    Click <strong>Connect Server</strong> above or choose a preset like Filesystem or Puppeteer to expose external tools to Nullpk.
+                  </p>
+                </div>
+              ) : (
+                mcpServers.map((server, i) => (
+                  <div key={i} className="p-5 bg-[#171717] border border-[#2c2c2c] rounded-xl">
+                    <div className="flex items-center justify-between mb-3">
+                      <div className="flex items-center gap-3">
+                        <div className={cn("w-2.5 h-2.5 rounded-full", server.connected ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" : "bg-red-500")} />
+                        <h4 className="text-base font-semibold text-white capitalize">{server.server_id}</h4>
+                        <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#242424] text-[#aaa]">
+                          {server.connected ? `${server.tools_count} Tools Available` : "Disconnected"}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {!server.connected ? (
+                          <button
+                            onClick={() => handleConnectServer(server.server_id, server.command, server.args?.join(' ') || '')}
+                            className="px-2.5 py-1 text-xs bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 rounded"
+                          >
+                            Reconnect
+                          </button>
+                        ) : null}
+                        <button
+                          onClick={() => handleDisconnectServer(server.server_id)}
+                          className="px-2.5 py-1 text-xs bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 rounded"
+                        >
+                          Disconnect
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="mb-3 text-xs font-mono text-[#888] bg-[#111] p-2.5 rounded border border-[#222] truncate">
+                      <span className="text-[#555]">$</span> {server.command} {server.args?.join(" ")}
+                    </div>
+
+                    {server.last_error && !server.connected && (
+                      <p className="text-xs text-red-400 mb-3 font-mono bg-red-950/20 p-2 rounded border border-red-900/30">
+                        {server.last_error}
+                      </p>
+                    )}
+
+                    {server.tools && server.tools.length > 0 && (
+                      <div className="mt-4 pt-3 border-t border-[#252525]">
+                        <span className="text-[11px] uppercase tracking-wider font-mono text-[#777] block mb-2">Registered Tools</span>
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                          {server.tools.map((tool: any, tIdx: number) => (
+                            <div key={tIdx} className="p-2 bg-[#1f1f1f] border border-[#2e2e2e] rounded text-xs">
+                              <span className="font-semibold text-primary font-mono">{tool.name}</span>
+                              <p className="text-[11px] text-[#888] mt-0.5 line-clamp-2">{tool.description || "No description provided."}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
             </div>
-            <button className="mt-6 px-4 py-2 bg-primary/10 text-primary border border-primary/20 rounded text-xs font-mono hover:bg-primary/20 transition-colors">
-              + Connect Server
-            </button>
           </div>
         )}
 

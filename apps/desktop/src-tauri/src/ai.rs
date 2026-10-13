@@ -125,12 +125,41 @@ pub struct MCPExecuteRequest {
     pub arguments: serde_json::Value,
 }
 
+#[derive(Serialize, Deserialize, Clone)]
+pub struct MCPDisconnectRequest {
+    pub server_id: String,
+}
+
+pub async fn mcp_servers(client: &Client) -> Result<serde_json::Value, String> {
+    let res = client
+        .get(format!("{}/mcp/servers", AI_CORE_URL))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
 pub async fn mcp_connect(
     client: &Client,
     req: MCPConnectRequest,
 ) -> Result<serde_json::Value, String> {
     let res = client
         .post(format!("{}/mcp/connect", AI_CORE_URL))
+        .json(&req)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    res.json().await.map_err(|e| e.to_string())
+}
+
+pub async fn mcp_disconnect(
+    client: &Client,
+    req: MCPDisconnectRequest,
+) -> Result<serde_json::Value, String> {
+    let res = client
+        .post(format!("{}/mcp/disconnect", AI_CORE_URL))
         .json(&req)
         .send()
         .await

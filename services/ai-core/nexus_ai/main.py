@@ -1,4 +1,5 @@
 import os
+import asyncio
 
 # Native zero-dependency .env loader
 _env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
@@ -73,6 +74,9 @@ class MCPConnectRequest(BaseModel):
     server_id: str
     command: str
     args: List[str]
+
+class MCPDisconnectRequest(BaseModel):
+    server_id: str
 
 class MCPExecuteRequest(BaseModel):
     server_id: str
@@ -179,10 +183,29 @@ async def search_rag(request: SearchRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+@app.on_event("startup")
+async def startup_event():
+    try:
+        asyncio.create_task(mcp_manager.auto_connect_saved())
+    except Exception as e:
+        print(f"[Startup] MCP auto-connect notice: {e}")
+
+@app.get("/mcp/servers")
+async def mcp_servers():
+    return {"servers": mcp_manager.get_servers_status()}
+
 @app.post("/mcp/connect")
 async def mcp_connect(request: MCPConnectRequest):
     try:
         res = await mcp_manager.connect_server(request.server_id, request.command, request.args)
+        return res
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/mcp/disconnect")
+async def mcp_disconnect(request: MCPDisconnectRequest):
+    try:
+        res = await mcp_manager.disconnect_server(request.server_id)
         return res
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
