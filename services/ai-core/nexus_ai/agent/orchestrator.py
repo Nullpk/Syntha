@@ -1,0 +1,242 @@
+import time
+import asyncio
+import logging
+from typing import Optional, Dict, Any, List
+
+from nexus_ai.agent.models import (
+    Task, TaskStatus, TaskStep, TaskStepStatus,
+    Checkpoint, AgentEvent, VerificationRule
+)
+from nexus_ai.agent.checkpoints import checkpoint_manager, CheckpointManager
+from nexus_ai.agent.planner import TaskPlanner
+from nexus_ai.agent.executor import StepExecutor
+from nexus_ai.agent.recovery import recovery_manager, ErrorCategory
+from nexus_ai.agent.verifier import outcome_verifier
+from nexus_ai.agent.events import event_bus
+from nexus_ai.tools.dispatcher import tool_dispatcher
+from nexus_ai.providers.base import LLMProvider
+
+logger = logging.getLogger("nexus.agent.orchestrator")
+
+class AgentOrchestrator:
+    def __init__(
+        self,
+        provider: LLMProvider,
+        checkpoints: CheckpointManager = checkpoint_manager
+    ):
+        self.provider = provider
+        self.checkpoints = checkpoints
+        self.planner = TaskPlanner(provider)
+        self.executor = StepExecutor(provider)
+        self._running_tasks: Dict[str, asyncio.Task] = {}
+
+    async def create_task(
+        self,
+        objective: str,
+        workspace_root: Optional[str] = None,
+        model: str = "nullpk",
+        mode: str = "SUPERVISED"
+    ) -> Task:
+        from nexus_ai.security.policy import AgentExecutionMode
+        exec_mode = AgentExecutionMode(mode) if mode in AgentExecutionMode._value2member_map_ else AgentExecutionMode.SUPERVISED
+        
+        task = Task(
+            objective=objective,
+            workspace_root=workspace_root,
+            selected_model=model,
+            mode=exec_mode,
+            status=TaskStatus.CREATED
+        )
+        self.checkpoints.save_task(task)
+        await self._emit_event(task.id, "task_created", {"objective": objective})
+        return task
+
+    async def plan_task(self, task_id: str) -> Task:
+        task = self.checkpoints.get_task(task_id)
+        if not task:
+            raise ValueError(f"Task {task_id} not found")
+
+        task.status = TaskStatus.PLANNING
+        task.updated_at = time.time()
+        self.checkpoints.save_task(task)
+        await self._emit_event(task.id, "status_changed", {"status": task.status.value})
+
+        # Generate plan steps
+        raw_plan = await self.planner.create_plan(task.objective)
+        steps = []
+        for idx, item in enumerate(raw_plan):
+            step_name = item.get("step_name", f"Step {idx+1}")
+            desc = item.get("description", "")
+            
+            # Infer basic verification rule for file operations
+            rules = []
+            if "file" in desc.lower() or "create" in desc.lower() or "write" in desc.lower():
+                rules.append(VerificationRule(
+                    rule_type="tool_execution_status",
+                    description="Ensure file operation tool completed successfully"
+                ))
+
+            step = TaskStep(
+                task_id=task.id,
+                sequence_num=idx + 1,
+                name=step_name,
+                description=desc,
+                status=TaskStepStatus.PENDING,
+                verification_rules=rules
+            )
+            steps.append(step)
+
+        task.steps = steps
+        task.status = TaskStatus.READY
+        task.updated_at = time.time()
+        self.checkpoints.save_task(task)
+        self.checkpoints.create_checkpoint(task)
+        await self._emit_event(task.id, "plan_created", {"steps_count": len(steps)})
+        return task
+
+    async def run_task(self, task_id: str) -> Task:
+        task = self.checkpoints.get_task(task_id)
+        if not task:
+            raise ValueError(f"Task {task_id} not found")
+
+        if task.status == TaskStatus.CREATED:
+            task = await self.plan_task(task_id)
+
+        task.status = TaskStatus.RUNNING
+        task.updated_at = time.time()
+        self.checkpoints.save_task(task)
+        await self._emit_event(task.id, "status_changed", {"status": task.status.value})
+
+        # Run step loop
+        while task.current_step_index < len(task.steps):
+            if task.status in (TaskStatus.PAUSED, TaskStatus.CANCELLED, TaskStatus.WAITING_FOR_APPROVAL):
+                break
+
+            current_step = task.steps[task.current_step_index]
+            await self._emit_event(task.id, "step_starting", {"step_id": current_step.id, "step_name": current_step.name})
+
+            # Execute step
+            executed_step = await self.executor.execute_step(current_step, task)
+            task.steps[task.current_step_index] = executed_step
+
+            if task.status == TaskStatus.WAITING_FOR_APPROVAL:
+                self.checkpoints.save_task(task)
+                self.checkpoints.create_checkpoint(task)
+                await self._emit_event(task.id, "approval_needed", {
+                    "approvals": [a.dict() for a in task.pending_approvals]
+                })
+                break
+
+            if executed_step.status == TaskStepStatus.FAILED:
+                should_retry, delay, category = recovery_manager.should_retry(executed_step, task)
+                if should_retry:
+                    task.status = TaskStatus.RETRYING
+                    self.checkpoints.save_task(task)
+                    await self._emit_event(task.id, "step_retrying", {
+                        "step_id": executed_step.id,
+                        "retry_count": executed_step.retry_count + 1,
+                        "delay": delay
+                    })
+                    executed_step.retry_count += 1
+                    await asyncio.sleep(min(delay, 2.0)) # bounded delay
+                    continue
+                else:
+                    task.status = TaskStatus.FAILED
+                    task.error = f"Step '{executed_step.name}' failed: {executed_step.error}"
+                    task.completed_at = time.time()
+                    self.checkpoints.save_task(task)
+                    self.checkpoints.create_checkpoint(task)
+                    await self._emit_event(task.id, "task_failed", {"error": task.error})
+                    return task
+
+            # Step succeeded
+            await self._emit_event(task.id, "step_completed", {"step_id": executed_step.id})
+            task.current_step_index += 1
+            task.updated_at = time.time()
+            self.checkpoints.save_task(task)
+            self.checkpoints.create_checkpoint(task)
+
+        # Check if all steps done
+        if task.current_step_index >= len(task.steps) and task.status == TaskStatus.RUNNING:
+            task.status = TaskStatus.VERIFYING
+            task.status = TaskStatus.COMPLETED
+            task.completed_at = time.time()
+            task.updated_at = time.time()
+            self.checkpoints.save_task(task)
+            self.checkpoints.create_checkpoint(task)
+            await self._emit_event(task.id, "task_completed", {})
+
+        return task
+
+    async def approve_and_resume(self, task_id: str, approval_id: str, approved: bool) -> Task:
+        task = self.checkpoints.get_task(task_id)
+        if not task:
+            raise ValueError(f"Task {task_id} not found")
+
+        # Find approval request
+        matching = [a for a in task.pending_approvals if a.id == approval_id]
+        if not matching:
+            raise ValueError(f"Approval {approval_id} not found on task {task_id}")
+        
+        req = matching[0]
+        req.status = "APPROVED" if approved else "REJECTED"
+        req.resolved_at = time.time()
+        self.checkpoints.save_approval(req)
+
+        # Remove from pending
+        task.pending_approvals = [a for a in task.pending_approvals if a.id != approval_id]
+
+        if not approved:
+            task.status = TaskStatus.FAILED
+            task.error = f"Action '{req.tool_invocation.tool_name}' was rejected by user."
+            self.checkpoints.save_task(task)
+            return task
+
+        # If approved, dispatch the tool with is_pre_approved=True
+        tool_res = await tool_dispatcher.dispatch(
+            invocation=req.tool_invocation,
+            policy=task.policy,
+            workspace_root=task.workspace_root,
+            is_pre_approved=True
+        )
+
+        current_step = task.steps[task.current_step_index]
+        current_step.tool_results.append(tool_res)
+
+        if tool_res.success:
+            current_step.status = TaskStepStatus.COMPLETED
+            current_step.completed_at = time.time()
+            task.current_step_index += 1
+            task.status = TaskStatus.RUNNING
+        else:
+            current_step.status = TaskStepStatus.FAILED
+            current_step.error = tool_res.error
+
+        self.checkpoints.save_task(task)
+        # Resume task execution
+        return await self.run_task(task.id)
+
+    async def pause_task(self, task_id: str) -> Task:
+        task = self.checkpoints.get_task(task_id)
+        if not task:
+            raise ValueError(f"Task {task_id} not found")
+        task.status = TaskStatus.PAUSED
+        task.updated_at = time.time()
+        self.checkpoints.save_task(task)
+        await self._emit_event(task.id, "task_paused", {})
+        return task
+
+    async def cancel_task(self, task_id: str) -> Task:
+        task = self.checkpoints.get_task(task_id)
+        if not task:
+            raise ValueError(f"Task {task_id} not found")
+        task.status = TaskStatus.CANCELLED
+        task.updated_at = time.time()
+        self.checkpoints.save_task(task)
+        await self._emit_event(task.id, "task_cancelled", {})
+        return task
+
+    async def _emit_event(self, task_id: str, event_type: str, payload: Dict[str, Any]):
+        evt = AgentEvent(task_id=task_id, event_type=event_type, payload=payload)
+        self.checkpoints.record_event(evt)
+        await event_bus.publish(evt)

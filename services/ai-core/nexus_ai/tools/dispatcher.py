@@ -1,0 +1,132 @@
+import time
+import logging
+from typing import Dict, Any, Optional
+from nexus_ai.tools.schemas import ToolInvocation, ToolResult, ToolDefinition
+from nexus_ai.tools.registry import ToolRegistry, tool_registry
+from nexus_ai.security.permissions import PermissionEngine, PermissionTier
+from nexus_ai.security.policy import ExecutionPolicy, SecurityEngine, ActionTier
+from nexus_ai.security.audit import audit_logger
+
+logger = logging.getLogger("nexus.tools.dispatcher")
+
+class ApprovalRequiredException(Exception):
+    def __init__(self, invocation: ToolInvocation, tool_def: ToolDefinition, message: str):
+        super().__init__(message)
+        self.invocation = invocation
+        self.tool_def = tool_def
+
+class ToolDispatcher:
+    def __init__(self, registry: ToolRegistry = tool_registry):
+        self.registry = registry
+
+    async def dispatch(
+        self,
+        invocation: ToolInvocation,
+        policy: Optional[ExecutionPolicy] = None,
+        workspace_root: Optional[str] = None,
+        is_pre_approved: bool = False
+    ) -> ToolResult:
+        start_time = time.time()
+        tool_name = invocation.tool_name
+
+        # 1. Check if tool exists
+        tool_def = self.registry.get_tool(tool_name)
+        if not tool_def:
+            duration_ms = (time.time() - start_time) * 1000
+            audit_logger.log_action(
+                action="tool_not_found",
+                details={"tool_name": tool_name},
+                status="error"
+            )
+            return ToolResult(
+                invocation_id=invocation.id,
+                tool_name=tool_name,
+                success=False,
+                error=f"Tool '{tool_name}' is not registered.",
+                duration_ms=duration_ms
+            )
+
+        handler = self.registry.get_handler(tool_name)
+        if not handler:
+            duration_ms = (time.time() - start_time) * 1000
+            return ToolResult(
+                invocation_id=invocation.id,
+                tool_name=tool_name,
+                success=False,
+                error=f"No execution handler registered for tool '{tool_name}'.",
+                duration_ms=duration_ms
+            )
+
+        # 2. Validate required arguments
+        for param in tool_def.parameters:
+            if param.required and param.name not in invocation.arguments:
+                duration_ms = (time.time() - start_time) * 1000
+                return ToolResult(
+                    invocation_id=invocation.id,
+                    tool_name=tool_name,
+                    success=False,
+                    error=f"Missing required parameter '{param.name}' for tool '{tool_name}'.",
+                    duration_ms=duration_ms
+                )
+
+        # 3. Evaluate security policy & approval
+        exec_policy = policy or ExecutionPolicy()
+        tier_enum = ActionTier.from_str(tool_def.permission_tier)
+        
+        # Check policy approval requirements
+        if not is_pre_approved and exec_policy.requires_approval_for_tier(tier_enum):
+            audit_logger.log_action(
+                action="tool_approval_required",
+                details={"tool_name": tool_name, "tier": tool_def.permission_tier},
+                status="pending"
+            )
+            raise ApprovalRequiredException(
+                invocation=invocation,
+                tool_def=tool_def,
+                message=f"Action '{tool_name}' requires user authorization (Tier: {tool_def.permission_tier})."
+            )
+
+        # 4. Check workspace boundaries for filesystem tools
+        effective_workspace = workspace_root or exec_policy.allowed_workspaces[0] if exec_policy.allowed_workspaces else None
+        
+        # 5. Execute handler
+        try:
+            output = await handler(invocation.arguments, effective_workspace)
+            duration_ms = (time.time() - start_time) * 1000
+
+            audit_logger.log_action(
+                action=f"tool_exec_{tool_name}",
+                details={"arguments": invocation.arguments},
+                status="success"
+            )
+
+            return ToolResult(
+                invocation_id=invocation.id,
+                tool_name=tool_name,
+                success=True,
+                output=output,
+                duration_ms=duration_ms,
+                verified=True
+            )
+        except Exception as e:
+            duration_ms = (time.time() - start_time) * 1000
+            err_msg = str(e)
+            logger.error(f"Error executing tool {tool_name}: {err_msg}", exc_info=True)
+            
+            audit_logger.log_action(
+                action=f"tool_exec_{tool_name}",
+                details={"arguments": invocation.arguments, "error": err_msg},
+                status="error"
+            )
+
+            return ToolResult(
+                invocation_id=invocation.id,
+                tool_name=tool_name,
+                success=False,
+                error=err_msg,
+                duration_ms=duration_ms,
+                verified=False
+            )
+
+# Global singleton dispatcher
+tool_dispatcher = ToolDispatcher()

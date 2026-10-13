@@ -1,0 +1,170 @@
+import os
+from typing import Dict, Any, List
+from nexus_ai.tools.schemas import ToolDefinition, ToolParameter, ToolParameterType
+from nexus_ai.security.permissions import PermissionEngine, PermissionTier
+
+def get_file_tools_definitions() -> List[ToolDefinition]:
+    return [
+        ToolDefinition(
+            name="read_file",
+            description="Safely read text contents of a file within an authorized workspace.",
+            permission_tier="READ_ONLY",
+            required_permissions=["file.read"],
+            idempotent=True,
+            parameters=[
+                ToolParameter(
+                    name="path",
+                    type=ToolParameterType.STRING,
+                    description="Absolute or workspace-relative path to the file to read.",
+                    required=True
+                ),
+                ToolParameter(
+                    name="max_lines",
+                    type=ToolParameterType.INTEGER,
+                    description="Maximum number of lines to read.",
+                    required=False,
+                    default=1000
+                )
+            ]
+        ),
+        ToolDefinition(
+            name="write_file",
+            description="Safely write text content to a file within an authorized workspace.",
+            permission_tier="LOW_RISK_WRITE",
+            required_permissions=["file.write"],
+            idempotent=True,
+            parameters=[
+                ToolParameter(
+                    name="path",
+                    type=ToolParameterType.STRING,
+                    description="Absolute or workspace-relative path to the file to write.",
+                    required=True
+                ),
+                ToolParameter(
+                    name="content",
+                    type=ToolParameterType.STRING,
+                    description="Text content to write into the file.",
+                    required=True
+                ),
+                ToolParameter(
+                    name="overwrite",
+                    type=ToolParameterType.BOOLEAN,
+                    description="Whether to overwrite if file already exists.",
+                    required=False,
+                    default=True
+                )
+            ]
+        ),
+        ToolDefinition(
+            name="list_directory",
+            description="List contents of a directory within an authorized workspace.",
+            permission_tier="READ_ONLY",
+            required_permissions=["file.read"],
+            idempotent=True,
+            parameters=[
+                ToolParameter(
+                    name="path",
+                    type=ToolParameterType.STRING,
+                    description="Path to the directory to list.",
+                    required=False,
+                    default="."
+                )
+            ]
+        ),
+        ToolDefinition(
+            name="file_exists",
+            description="Check whether a file or directory exists.",
+            permission_tier="READ_ONLY",
+            required_permissions=["file.read"],
+            idempotent=True,
+            parameters=[
+                ToolParameter(
+                    name="path",
+                    type=ToolParameterType.STRING,
+                    description="Path to check.",
+                    required=True
+                )
+            ]
+        )
+    ]
+
+async def execute_read_file(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    raw_path = args.get("path")
+    if not raw_path:
+        raise ValueError("Missing 'path' parameter")
+    
+    target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
+    if not os.path.isfile(target_path):
+        raise FileNotFoundError(f"File not found: {raw_path}")
+    
+    max_lines = int(args.get("max_lines", 1000))
+    with open(target_path, "r", encoding="utf-8", errors="replace") as f:
+        lines = [f.readline() for _ in range(max_lines)]
+        content = "".join(lines)
+    
+    return {
+        "path": target_path,
+        "content": content,
+        "line_count": len(lines),
+        "size_bytes": os.path.getsize(target_path)
+    }
+
+async def execute_write_file(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    raw_path = args.get("path")
+    content = args.get("content", "")
+    overwrite = bool(args.get("overwrite", True))
+    
+    if not raw_path:
+        raise ValueError("Missing 'path' parameter")
+    
+    target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
+    if os.path.exists(target_path) and not overwrite:
+        raise FileExistsError(f"File already exists and overwrite is False: {raw_path}")
+    
+    os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
+    with open(target_path, "w", encoding="utf-8") as f:
+        f.write(content)
+        
+    return {
+        "path": target_path,
+        "bytes_written": len(content.encode("utf-8")),
+        "created": not os.path.exists(target_path)
+    }
+
+async def execute_list_directory(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    raw_path = args.get("path", ".")
+    target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
+    if not os.path.isdir(target_path):
+        raise NotADirectoryError(f"Directory not found: {raw_path}")
+    
+    entries = []
+    for item in os.listdir(target_path):
+        full = os.path.join(target_path, item)
+        entries.append({
+            "name": item,
+            "is_dir": os.path.isdir(full),
+            "size_bytes": os.path.getsize(full) if os.path.isfile(full) else 0
+        })
+    return {
+        "path": target_path,
+        "entries": entries,
+        "count": len(entries)
+    }
+
+async def execute_file_exists(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    raw_path = args.get("path")
+    if not raw_path:
+        raise ValueError("Missing 'path' parameter")
+    try:
+        target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
+        exists = os.path.exists(target_path)
+        is_file = os.path.isfile(target_path) if exists else False
+        is_dir = os.path.isdir(target_path) if exists else False
+        return {
+            "path": target_path,
+            "exists": exists,
+            "is_file": is_file,
+            "is_dir": is_dir
+        }
+    except Exception as e:
+        return {"path": raw_path, "exists": False, "error": str(e)}

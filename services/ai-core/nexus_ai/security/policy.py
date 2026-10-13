@@ -9,14 +9,39 @@ class ActionTier(str, Enum):
     SENSITIVE = "sensitive"
     HIGH_RISK = "high_risk"
 
+    @classmethod
+    def from_str(cls, val: str) -> "ActionTier":
+        if isinstance(val, cls):
+            return val
+        v = str(val).lower().replace("-", "_")
+        for member in cls:
+            if member.value == v or member.name.lower() == v:
+                return member
+        return cls.SENSITIVE
+
+class AgentExecutionMode(str, Enum):
+    ASSIST = "assist"
+    SUPERVISED = "supervised"
+    AUTONOMOUS_SCOPED = "autonomous_scoped"
+    TRAINING_OBSERVATION = "training_observation"
+
+ExecutionMode = AgentExecutionMode
+
 class SecurityPolicy:
     """
     Central security policy governing filesystem access, command validation,
     and permission tier classification.
     """
-    def __init__(self, allowed_workspaces: Optional[List[str]] = None):
+    def __init__(
+        self,
+        allowed_workspaces: Optional[List[str]] = None,
+        auto_approve_tiers: Optional[List[ActionTier]] = None
+    ):
         self.allowed_workspaces: List[str] = [
             os.path.abspath(w) for w in (allowed_workspaces or [os.getcwd()])
+        ]
+        self.auto_approve_tiers: List[ActionTier] = auto_approve_tiers if auto_approve_tiers is not None else [
+            ActionTier.READ_ONLY, ActionTier.LOW_RISK_WRITE
         ]
         # Common dangerous command patterns (regex)
         self.destructive_patterns = [
@@ -91,3 +116,28 @@ class SecurityPolicy:
             return ActionTier.HIGH_RISK
 
         return ActionTier.SENSITIVE
+
+    def requires_approval_for_tier(self, tier: ActionTier) -> bool:
+        """Return True if the specified tier requires approval under this policy."""
+        tier_enum = ActionTier.from_str(tier)
+        return tier_enum not in self.auto_approve_tiers
+
+    @staticmethod
+    def validate_path_within_workspace(target_path: str, workspace_root: Optional[str] = None) -> str:
+        """
+        Validate that target_path resolves strictly inside workspace_root (or cwd).
+        Returns the resolved absolute path, or raises PermissionError on path traversal.
+        """
+        root = os.path.abspath(workspace_root or os.getcwd())
+        abs_target = os.path.abspath(os.path.join(root, target_path) if not os.path.isabs(target_path) else target_path)
+        try:
+            common = os.path.commonpath([abs_target, root])
+            if common != root:
+                raise PermissionError(f"Access denied: '{target_path}' escapes workspace boundary '{root}'.")
+        except ValueError:
+            raise PermissionError(f"Access denied: '{target_path}' is on a different drive than '{root}'.")
+        return abs_target
+
+PermissionTier = ActionTier
+ExecutionPolicy = SecurityPolicy
+SecurityEngine = SecurityPolicy

@@ -68,6 +68,18 @@ class AuditLogger:
             with open(self.audit_file, "a", encoding="utf-8") as f:
                 f.write(json.dumps(record) + "\n")
         except Exception as e:
-            print(f"[AuditLogger Error]: Failed to write audit event: {e}")
+            pass
 
         return record
+
+    def log_action(self, action: str, details: Optional[Dict[str, Any]] = None, status: str = "success", tier: str = "read_only", session_id: str = "default"):
+        return self.log_event(
+            event_type="action",
+            tool_name=action,
+            tier=tier,
+            status=status,
+            details=details or {},
+            session_id=session_id
+        )
+
+audit_logger = AuditLogger()

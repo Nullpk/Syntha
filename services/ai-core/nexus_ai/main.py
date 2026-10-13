@@ -394,6 +394,87 @@ async def get_forge_stats():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+# ==========================================
+# True Autonomous Agent Runtime Endpoints
+# ==========================================
+from nexus_ai.agent.runtime import agent_runtime
+from nexus_ai.tools.registry import tool_registry
+
+class CreateTaskRequest(BaseModel):
+    objective: str
+    workspace_root: Optional[str] = None
+    model: str = "nullpk"
+    mode: str = "SUPERVISED"
+
+class TaskApprovalResponse(BaseModel):
+    approved: bool
+
+@app.post("/agent/tasks/create")
+async def create_agent_task(req: CreateTaskRequest):
+    provider = providers.get(req.model, providers.get("nullpk", providers.get("openai")))
+    if provider:
+        agent_runtime.set_provider(provider)
+    task = await agent_runtime.create_task(
+        objective=req.objective,
+        workspace_root=req.workspace_root,
+        model=req.model,
+        mode=req.mode
+    )
+    return task
+
+@app.post("/agent/tasks/{task_id}/plan")
+async def plan_agent_task(task_id: str):
+    try:
+        task = await agent_runtime.plan_task(task_id)
+        return task
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/agent/tasks/{task_id}/run")
+async def run_agent_task(task_id: str):
+    try:
+        task = await agent_runtime.run_task(task_id)
+        return task
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/agent/tasks/{task_id}/pause")
+async def pause_agent_task(task_id: str):
+    try:
+        return await agent_runtime.pause_task(task_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/agent/tasks/{task_id}/cancel")
+async def cancel_agent_task(task_id: str):
+    try:
+        return await agent_runtime.cancel_task(task_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/agent/tasks")
+async def list_agent_tasks(limit: int = 50):
+    return {"tasks": agent_runtime.list_tasks(limit)}
+
+@app.get("/agent/tasks/{task_id}")
+async def get_agent_task(task_id: str):
+    t = agent_runtime.get_task(task_id)
+    if not t:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return t
+
+@app.post("/agent/tasks/{task_id}/approvals/{approval_id}/respond")
+async def respond_agent_approval(task_id: str, approval_id: str, req: TaskApprovalResponse):
+    try:
+        task = await agent_runtime.approve_step(task_id, approval_id, req.approved)
+        return task
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/agent/tools")
+async def list_agent_tools():
+    return {"tools": [t.dict() for t in tool_registry.list_tools()]}
+
 
 if __name__ == "__main__":
     import uvicorn

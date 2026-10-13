@@ -229,3 +229,22 @@ class ComputerControl:
             return {"status": "success", "path": abs_path, "bytes_written": len(content)}
         except Exception as e:
             return {"status": "error", "error": str(e)}
+
+    async def run_command(
+        self,
+        command: str,
+        working_directory: Optional[str] = None,
+        timeout: int = 30,
+        workspace_root: Optional[str] = None
+    ) -> Dict[str, Any]:
+        if workspace_root:
+            self.policy.add_workspace(workspace_root)
+        res = await self.execute_shell(
+            command=command,
+            cwd=working_directory or workspace_root,
+            timeout=timeout,
+            mode=ExecutionMode.AUTONOMOUS_SCOPED
+        )
+        return res
+
+computer_control = ComputerControl()

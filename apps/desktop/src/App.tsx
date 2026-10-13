@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { Home, Clock, User, Plus, Search, Command, Menu, Cpu, Book, Wrench, Folder, FileText, X, Minus, Square, Mic, MicOff, MoreHorizontal, MessageSquare, ChevronDown, Activity, BrainCircuit, Eye, EyeOff, Layers, RefreshCw, CheckCircle2, DownloadCloud, Sparkles } from 'lucide-react';
+import { MissionControl } from './components/MissionControl';
 
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -812,60 +813,7 @@ export default function App() {
         )}
 
         {activeView === 'agents' && (
-          <div className="flex-1 p-10 overflow-y-auto animate-in fade-in duration-300">
-            <div className="flex justify-between items-center mb-6">
-              <h2 className="text-xl font-medium text-white">Agent Roster</h2>
-              <button className="px-4 py-2 bg-primary/20 text-primary border border-primary/30 rounded text-xs font-medium hover:bg-primary/30 transition-colors">
-                + Create Custom Skill
-              </button>
-            </div>
-            
-            <div className="space-y-4 mb-10">
-              {['System Architect', 'Browser Automation', 'Data Analyst'].map((agent, i) => (
-                <div key={i} className="p-4 bg-surface border border-border rounded-lg flex justify-between items-center">
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-full bg-primary/20 flex items-center justify-center">
-                      <Cpu className="text-primary" size={20} />
-                    </div>
-                    <div>
-                      <h3 className="font-medium text-white">{agent}</h3>
-                      <p className="text-xs text-textMuted">Specialized autonomous worker</p>
-                    </div>
-                  </div>
-                  <button onClick={() => setActiveView('chat')} className="px-4 py-2 bg-background border border-border rounded text-xs hover:text-white hover:border-primary/50 transition-colors">Activate</button>
-                </div>
-              ))}
-            </div>
-
-            <h2 className="text-lg font-medium text-white mb-4 border-b border-border pb-2">Community Skills Registry</h2>
-            <div className="grid grid-cols-2 gap-4">
-              {[
-                { name: 'Notion Sync', desc: 'Syncs notes to Notion via API', author: '@community', installed: false },
-                { name: 'PR Reviewer', desc: 'Automatically reviews GitHub PRs', author: '@devops', installed: true },
-                { name: 'Calendar Agent', desc: 'Manages Google Calendar', author: '@productivity', installed: false }
-              ].map((plugin, i) => (
-                <div key={i} className="p-4 bg-background border border-border rounded-lg flex flex-col justify-between hover:border-surfaceHighlight transition-colors">
-                  <div>
-                    <div className="flex justify-between items-start mb-2">
-                      <h3 className="font-medium text-white text-sm">{plugin.name}</h3>
-                      {plugin.installed ? (
-                        <span className="text-[10px] bg-green-500/20 text-green-400 px-2 py-0.5 rounded border border-green-500/30">Installed</span>
-                      ) : (
-                        <span className="text-[10px] bg-surfaceHighlight/50 text-textMuted px-2 py-0.5 rounded border border-border">Available</span>
-                      )}
-                    </div>
-                    <p className="text-xs text-textMuted mb-2">{plugin.desc}</p>
-                    <p className="text-[10px] text-textMuted/50 font-mono">By {plugin.author}</p>
-                  </div>
-                  {!plugin.installed && (
-                    <button className="mt-4 w-full py-1.5 bg-surface border border-border rounded text-xs hover:text-white hover:bg-surfaceHighlight transition-colors">
-                      Install Skill
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          </div>
+          <MissionControl activeModel={activeProvider} />
         )}
 
         {activeView === 'forge' && (

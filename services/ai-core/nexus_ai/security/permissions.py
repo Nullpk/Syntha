@@ -101,3 +101,8 @@ class PermissionManager:
             req["session_id"]
         )
         return approved
+
+PermissionEngine = PermissionManager
+PermissionTier = ActionTier
+AgentExecutionMode = ExecutionMode
+PermissionEngine.validate_path_within_workspace = SecurityPolicy.validate_path_within_workspace
