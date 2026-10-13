@@ -90,14 +90,25 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   
   const [forgeStats, setForgeStats] = useState({
-    total_examples: 1402,
-    current_loss: 0.842,
-    intelligence_score: 42,
-    recent_activity: [
-      { topic: 'Converting CSV to nested JSON', source: 'OpenAI (GPT-4o)', time: '2 mins ago' },
-      { topic: 'Resolving React Hooks dependency loop', source: 'OpenAI (GPT-4o)', time: '1 hour ago' }
-    ] as any[]
+    total_examples: 0,
+    current_loss: null as number | null,
+    intelligence_score: null as number | null,
+    total_training_jobs: 0,
+    latest_job_status: "IDLE",
+    recent_activity: [] as any[]
   });
+
+  const fetchForgeStats = async () => {
+    try {
+      const res = await fetch("http://127.0.0.1:8000/forge/stats");
+      if (res.ok) {
+        const data = await res.json();
+        setForgeStats(data);
+      }
+    } catch (e) {
+      console.error("Failed to fetch forge stats", e);
+    }
+  };
 
   const [availableModels, setAvailableModels] = useState<any[]>([]);
   const [isScanningModels, setIsScanningModels] = useState(false);
@@ -209,6 +220,7 @@ export default function App() {
     invoke<string[]>('get_conversations').then(setConversations).catch(console.error);
     refreshModelsList();
     fetchMcpServers();
+    fetchForgeStats();
 
     
     // Load config and sync with backend
@@ -825,34 +837,69 @@ export default function App() {
             
             <div className="grid grid-cols-3 gap-6 mb-10">
               <div className="bg-[#191919] border border-[#333] p-5 rounded-xl">
-                <p className="text-xs font-semibold text-[#888] uppercase tracking-wider mb-2">Synthetic Examples</p>
+                <p className="text-xs font-semibold text-[#888] uppercase tracking-wider mb-2">Verified Trajectories</p>
                 <div className="text-3xl font-light text-white">{forgeStats.total_examples.toLocaleString()}</div>
-                <div className="text-[10px] text-green-500 mt-2 font-mono">Live tracking active</div>
+                <div className="text-[10px] text-green-500 mt-2 font-mono">Real execution evidence</div>
               </div>
               <div className="bg-[#191919] border border-[#333] p-5 rounded-xl">
-                <p className="text-xs font-semibold text-[#888] uppercase tracking-wider mb-2">Current Loss</p>
-                <div className="text-3xl font-light text-white">{forgeStats.current_loss}</div>
-                <div className="text-[10px] text-green-500 mt-2 font-mono">Simulated convergence</div>
+                <p className="text-xs font-semibold text-[#888] uppercase tracking-wider mb-2">Measured Training Loss</p>
+                <div className="text-3xl font-light text-white">
+                  {forgeStats.current_loss !== null && forgeStats.current_loss !== undefined ? forgeStats.current_loss : <span className="text-base text-[#666]">Not measured</span>}
+                </div>
+                <div className="text-[10px] text-[#888] mt-2 font-mono">
+                  {forgeStats.current_loss !== null ? "Empirical checkpoint loss" : "No active training job"}
+                </div>
               </div>
               <div className="bg-[#191919] border border-[#333] p-5 rounded-xl">
-                <p className="text-xs font-semibold text-[#888] uppercase tracking-wider mb-2">Intelligence Score</p>
-                <div className="text-3xl font-light text-white">{forgeStats.intelligence_score}%</div>
-                <div className="text-[10px] text-primary mt-2 font-mono">Autonomy threshold: 85%</div>
+                <p className="text-xs font-semibold text-[#888] uppercase tracking-wider mb-2">Training Status</p>
+                <div className="text-xl font-medium text-white capitalize">{forgeStats.latest_job_status ? forgeStats.latest_job_status.toLowerCase() : "Idle"}</div>
+                <div className="text-[10px] text-primary mt-2 font-mono">Local QLoRA pipeline ready</div>
               </div>
             </div>
 
             <section className="mb-10">
-              <h3 className="text-sm font-semibold text-[#e0e0e0] mb-4">Distillation Progress</h3>
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-sm font-semibold text-[#e0e0e0]">Dataset & Skill Compilation</h3>
+                <div className="flex gap-2">
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await fetch("http://127.0.0.1:8000/forge/dataset/curate", { method: "POST" });
+                        const data = await res.json();
+                        alert(`Dataset Curation: ${data.status} (Train: ${data.train_count || 0}, Eval: ${data.eval_count || 0})`);
+                        fetchForgeStats();
+                      } catch (e) {
+                        alert("Curate failed: " + e);
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-[#252525] hover:bg-[#333] text-xs text-white rounded border border-[#444] transition-colors"
+                  >
+                    Curate Dataset Snapshot
+                  </button>
+                  <button
+                    onClick={async () => {
+                      try {
+                        const res = await fetch("http://127.0.0.1:8000/forge/train/submit", {
+                          method: "POST",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ base_model: "nullpk-1.5b", num_epochs: 3 })
+                        });
+                        const data = await res.json();
+                        alert(`Training Job Submitted: ${data.id} (${data.status})`);
+                        fetchForgeStats();
+                      } catch (e) {
+                        alert("Submit failed: " + e);
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-primary text-black font-semibold text-xs rounded hover:bg-primary/90 transition-colors"
+                  >
+                    Start Local Fine-Tuning
+                  </button>
+                </div>
+              </div>
               <div className="bg-[#191919] border border-[#333] rounded-xl p-6">
-                <div className="flex justify-between text-xs text-[#888] mb-2 font-mono">
-                  <span>Nullpk Phase 1 (Data Formatting)</span>
-                  <span>{forgeStats.intelligence_score}% Complete</span>
-                </div>
-                <div className="h-1.5 w-full bg-[#222] rounded-full overflow-hidden">
-                  <div className="h-full bg-primary rounded-full transition-all duration-1000" style={{ width: `${forgeStats.intelligence_score}%` }}></div>
-                </div>
-                <p className="text-xs text-[#666] mt-4">
-                  The local Nullpk model is currently analyzing {forgeStats.total_examples.toLocaleString()} trajectory paths collected from Cloud Providers to build its initial base knowledge. Background LoRA fine-tuning will trigger once the dataset hits 1,000 examples.
+                <p className="text-xs text-[#888] leading-relaxed">
+                  The Forge records verified trajectories from successful user workflows and teacher model distillations. Verified workflows can be compiled into reusable skills or curated into instruction-tuning datasets for local QLoRA fine-tuning.
                 </p>
               </div>
             </section>

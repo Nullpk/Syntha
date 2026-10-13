@@ -31,66 +31,79 @@ class DistillationEngine:
         """
         Records the successful cloud path to train the local model later.
         """
+        from nexus_ai.forge.trajectories import trajectory_recorder
+        
+        # Save to real SQLite trajectory store
+        traj = trajectory_recorder.record_trajectory(
+            objective=prompt,
+            model_identity=local_failure_reason,
+            steps=cloud_successful_steps,
+            provenance="cloud_teacher",
+            verification_passed=True,
+            consent_eligible=True
+        )
+
+        # Also append to JSONL dataset file for backward compatibility
         trajectory = {
+            "id": traj.id,
             "timestamp": datetime.utcnow().isoformat(),
             "prompt": prompt,
             "failed_local_reason": local_failure_reason,
             "target_response": cloud_successful_steps,
-            # Format as standard Instruction/Response for HuggingFace / Unsloth
             "instruction": prompt,
             "output": json.dumps(cloud_successful_steps) 
         }
         
-        with open(self.dataset_file, "a") as f:
+        with open(self.dataset_file, "a", encoding="utf-8") as f:
             f.write(json.dumps(trajectory) + "\n")
             
-        print(f"[The Forge] Captured successful cloud trajectory. Added to {self.dataset_file}")
+        print(f"[The Forge] Captured verified trajectory {traj.id}. Added to {self.dataset_file}")
         
-    async def run_background_finetune(self, base_model: str = "Nullpk-Base"):
+    async def run_background_finetune(self, base_model: str = "nullpk-1.5b"):
         """
-        Simulates spinning up a background local fine-tuning job (e.g. using Unsloth PEFT)
-        when the computer is idle.
+        Runs real background fine-tuning through FineTuningTrainer.
         """
-        if not os.path.exists(self.dataset_file):
-            print("[The Forge] No new data to train on.")
-            return
-            
-        print(f"[The Forge] Initializing local LoRA fine-tuning for {base_model}...")
-        print(f"[The Forge] Loading dataset from {self.dataset_file}...")
-        # In production:
-        # dataset = load_dataset('json', data_files=self.dataset_file)
-        # trainer = SFTTrainer(model=base_model, train_dataset=dataset, peft_config=lora_config)
-        # trainer.train()
-        
-        print("[The Forge] Fine-tuning complete. Merging LoRA weights...")
-        print(f"[The Forge] {base_model} has grown smarter.")
+        from nexus_ai.forge.trainer import finetuning_trainer
+        from nexus_ai.forge.training_config import TrainingConfig
+
+        if not os.path.exists(self.dataset_file) or os.path.getsize(self.dataset_file) == 0:
+            print("[The Forge] No data to train on.")
+            return None
+
+        config = TrainingConfig(
+            base_model=base_model,
+            dataset_path=self.dataset_file
+        )
+        job = await finetuning_trainer.submit_job(config)
+        print(f"[The Forge] Submitted real training job: {job.id}")
+        return job
         
     def get_stats(self) -> Dict[str, Any]:
-        count = 0
+        from nexus_ai.forge.trajectories import trajectory_recorder, TrajectoryStatus
+        from nexus_ai.forge.trainer import finetuning_trainer
+
+        trajs = trajectory_recorder.list_trajectories(limit=10)
+        jobs = finetuning_trainer.list_jobs(limit=5)
+
+        count = len(trajectory_recorder.list_trajectories())
         recent = []
-        if os.path.exists(self.dataset_file):
-            with open(self.dataset_file, "r") as f:
-                lines = f.readlines()
-                count = len(lines)
-                for line in reversed(lines[-5:]):
-                    try:
-                        data = json.loads(line)
-                        recent.append({
-                            "topic": data.get("prompt", "")[:50] + "...",
-                            "source": "Cloud Trajectory",
-                            "time": data.get("timestamp", "").split("T")[0] + " " + data.get("timestamp", "").split("T")[1][:5]
-                        })
-                    except:
-                        pass
-        
-        loss = max(0.01, 1.5 - (count * 0.005))
-        score = min(99, int((count / 1000.0) * 100))
-        
+        for t in trajs[:5]:
+            recent.append({
+                "topic": t.objective[:50] + ("..." if len(t.objective) > 50 else ""),
+                "source": t.provenance,
+                "time": datetime.fromtimestamp(t.created_at).strftime("%Y-%m-%d %H:%M")
+            })
+
+        latest_job = jobs[0] if jobs else None
+        current_loss = latest_job.train_loss if latest_job and latest_job.train_loss is not None else None
+
         return {
             "total_examples": count,
-            "current_loss": round(loss, 3),
-            "intelligence_score": score,
-            "recent_activity": recent
+            "current_loss": current_loss, # Real measured loss or None (Section 15.4: 'Not measured' when unavailable)
+            "intelligence_score": None, # Prohibited simulated intelligence score eliminated
+            "recent_activity": recent,
+            "total_training_jobs": len(jobs),
+            "latest_job_status": latest_job.status.value if latest_job else "NONE"
         }
 
 # Singleton instance

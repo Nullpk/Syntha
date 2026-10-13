@@ -394,6 +394,71 @@ async def get_forge_stats():
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
+from nexus_ai.forge.trajectories import trajectory_recorder
+from nexus_ai.forge.dataset import dataset_curator
+from nexus_ai.forge.skill_compiler import skill_compiler, skill_registry
+from nexus_ai.forge.trainer import finetuning_trainer
+from nexus_ai.forge.training_config import TrainingConfig
+
+class CompileSkillRequest(BaseModel):
+    trajectory_id: str
+    skill_id: Optional[str] = None
+    domain: str = "general"
+
+class SubmitTrainingRequest(BaseModel):
+    base_model: str = "nullpk-1.5b"
+    dataset_path: Optional[str] = None
+    num_epochs: int = 3
+    learning_rate: float = 2e-4
+
+@app.get("/forge/trajectories")
+async def list_forge_trajectories(limit: int = 50):
+    return {"trajectories": [t.dict() for t in trajectory_recorder.list_trajectories(limit=limit)]}
+
+@app.post("/forge/dataset/curate")
+async def curate_forge_dataset():
+    snapshot = dataset_curator.curate_dataset()
+    if not snapshot:
+        return {"status": "empty", "message": "No eligible verified trajectories available to curate."}
+    return {
+        "status": "curated",
+        "snapshot_id": snapshot.snapshot_id,
+        "train_count": snapshot.train_count,
+        "eval_count": snapshot.eval_count,
+        "sha256": snapshot.sha256_hash
+    }
+
+@app.get("/forge/skills")
+async def list_forge_skills():
+    return {"skills": [s.dict() for s in skill_registry.list_skills()]}
+
+@app.post("/forge/skills/compile")
+async def compile_forge_skill(req: CompileSkillRequest):
+    traj = trajectory_recorder.get_trajectory(req.trajectory_id)
+    if not traj:
+        raise HTTPException(status_code=404, detail="Trajectory not found")
+    try:
+        skill = skill_compiler.compile_trajectory_to_skill(traj, req.skill_id, req.domain)
+        return skill.dict()
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/forge/train/jobs")
+async def list_training_jobs():
+    return {"jobs": [j.dict() for j in finetuning_trainer.list_jobs()]}
+
+@app.post("/forge/train/submit")
+async def submit_training_job(req: SubmitTrainingRequest):
+    ds_path = req.dataset_path or os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "training_data", "distillation_pairs.jsonl"))
+    config = TrainingConfig(
+        base_model=req.base_model,
+        dataset_path=ds_path,
+        num_epochs=req.num_epochs,
+        learning_rate=req.learning_rate
+    )
+    job = await finetuning_trainer.submit_job(config)
+    return job.dict()
+
 # ==========================================
 # True Autonomous Agent Runtime Endpoints
 # ==========================================
