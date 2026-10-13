@@ -30,6 +30,10 @@ from nexus_ai.automation.browser import BrowserAutomation
 from nexus_ai.automation.computer import ComputerControl
 from nexus_ai.forge.distillation import forge
 from nexus_ai.security import auth_manager, ExecutionMode
+from nexus_ai.vision.vlm import vlm_engine
+from nexus_ai.voice.realtime import omni_server
+from nexus_ai.agent.memory import MemoryScope
+from fastapi.responses import Response
 from typing import List, Dict, Any, Optional
 
 from fastapi.middleware.cors import CORSMiddleware
@@ -539,6 +543,125 @@ async def respond_agent_approval(task_id: str, approval_id: str, req: TaskApprov
 @app.get("/agent/tools")
 async def list_agent_tools():
     return {"tools": [t.dict() for t in tool_registry.list_tools()]}
+
+
+# --- VISION PIPELINE ENDPOINTS (Milestone 19 / Phase 6) ---
+
+class FramePayload(BaseModel):
+    base64_image: str
+
+class VisionAnalyzePayload(BaseModel):
+    query: str
+    provider_id: Optional[str] = None
+    model: Optional[str] = None
+
+@app.post("/vision/frame")
+async def vision_add_frame(payload: FramePayload):
+    has_changed = vlm_engine.add_frame(payload.base64_image)
+    return {"status": "ok", "has_changed": has_changed, "status_info": vlm_engine.get_status()}
+
+@app.get("/vision/status")
+async def vision_get_status():
+    return vlm_engine.get_status()
+
+@app.post("/vision/analyze")
+async def vision_analyze(payload: VisionAnalyzePayload):
+    provider = providers.get(payload.provider_id) if payload.provider_id else None
+    res = await vlm_engine.analyze_current_screen(payload.query, provider=provider, model=payload.model)
+    return {"analysis": res}
+
+
+# --- OMNI VOICE PIPELINE ENDPOINTS (Phase 7) ---
+
+class SpeechSynthesizeRequest(BaseModel):
+    text: str
+
+class WebRTCOfferRequest(BaseModel):
+    sdp: str
+    session_id: str
+
+class AudioChunkRequest(BaseModel):
+    session_id: str
+    pcm_base64: str
+
+@app.post("/voice/synthesize")
+async def voice_synthesize(req: SpeechSynthesizeRequest):
+    try:
+        audio_bytes = await omni_server.synthesize_speech(req.text)
+        return Response(content=audio_bytes, media_type="audio/wav")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/voice/webrtc-offer")
+async def voice_webrtc_offer(req: WebRTCOfferRequest):
+    return await omni_server.handle_webrtc_offer(req.sdp, req.session_id)
+
+@app.post("/voice/process-chunk")
+async def voice_process_chunk(req: AudioChunkRequest):
+    import base64
+    pcm_bytes = base64.b64decode(req.pcm_base64)
+    return await omni_server.process_audio_chunk(req.session_id, pcm_bytes)
+
+
+# --- ADVANCED MULTI-TIER MEMORY ENDPOINTS (Phase 7) ---
+
+class MemoryAddRequest(BaseModel):
+    content: str
+    scope: str = "SEMANTIC"
+    context: Optional[str] = None
+    source: str = "user"
+    confidence: float = 1.0
+
+class MemoryUpdateRequest(BaseModel):
+    content: str
+    context: Optional[str] = None
+
+@app.post("/memory/add")
+async def add_memory_v2(req: MemoryAddRequest):
+    try:
+        scope = MemoryScope(req.scope.upper())
+    except Exception:
+        scope = MemoryScope.SEMANTIC
+    mem_id = memory_manager.add_memory(
+        content=req.content,
+        scope=scope,
+        context=req.context,
+        source=req.source,
+        confidence=req.confidence
+    )
+    return {"status": "success", "memory_id": mem_id}
+
+@app.get("/memory/search")
+async def search_memory_v2(query: str = "", scope: Optional[str] = None, limit: int = 20):
+    sc = None
+    if scope:
+        try:
+            sc = MemoryScope(scope.upper())
+        except Exception:
+            pass
+    return {"memories": memory_manager.search_memory(query=query, scope=sc, limit=limit)}
+
+@app.get("/memory/list")
+async def list_memories_v2(limit: int = 100):
+    return {"memories": memory_manager.list_all_memories(limit=limit)}
+
+@app.put("/memory/{memory_id}")
+async def update_memory_v2(memory_id: int, req: MemoryUpdateRequest):
+    updated = memory_manager.update_memory(memory_id, req.content, req.context)
+    if not updated:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return {"status": "updated"}
+
+@app.delete("/memory/{memory_id}")
+async def delete_memory_v2(memory_id: int):
+    deleted = memory_manager.delete_memory(memory_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Memory not found")
+    return {"status": "deleted"}
+
+@app.get("/memory/graph")
+async def get_memory_graph_v2():
+    return memory_manager.get_graph()
 
 
 if __name__ == "__main__":

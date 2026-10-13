@@ -17,6 +17,12 @@ from nexus_ai.tools.builtin.browser_tools import (
     get_browser_tools_definitions,
     execute_browse_page
 )
+from nexus_ai.tools.builtin.cad_tools import (
+    get_cad_tools_definitions,
+    execute_cad_inspect_stl,
+    execute_cad_fusion360_bridge,
+    execute_cad_freecad_script
+)
 
 logger = logging.getLogger("nexus.tools.registry")
 
@@ -47,6 +53,15 @@ class ToolRegistry:
         for tool_def in get_browser_tools_definitions():
             if tool_def.name == "browse_page":
                 self.register(tool_def, execute_browse_page)
+
+        # CAD tools
+        for tool_def in get_cad_tools_definitions():
+            if tool_def.name == "cad_inspect_stl":
+                self.register(tool_def, execute_cad_inspect_stl)
+            elif tool_def.name == "cad_fusion360_bridge":
+                self.register(tool_def, execute_cad_fusion360_bridge)
+            elif tool_def.name == "cad_freecad_script":
+                self.register(tool_def, execute_cad_freecad_script)
 
     def register(
         self,

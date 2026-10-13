@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 pub static VISION_ENABLED: AtomicBool = AtomicBool::new(false);
 
 // We'll run a background thread that captures the primary monitor at 1fps
-pub fn start_vision_worker(_app_handle: tauri::AppHandle, _client: Arc<Client>) {
+pub fn start_vision_worker(_app_handle: tauri::AppHandle, client: Arc<Client>) {
     std::thread::spawn(move || {
         println!("[Vision] Screen capture worker started");
         
@@ -19,7 +19,7 @@ pub fn start_vision_worker(_app_handle: tauri::AppHandle, _client: Arc<Client>) 
                 continue;
             }
             
-            // For MVP, just get the primary monitor
+            // Get available monitors
             let monitors = match Monitor::all() {
                 Ok(m) => m,
                 Err(e) => {
@@ -31,7 +31,7 @@ pub fn start_vision_worker(_app_handle: tauri::AppHandle, _client: Arc<Client>) 
             if let Some(monitor) = monitors.first() {
                 match monitor.capture_image() {
                     Ok(image_buffer) => {
-                        // Encode to base64
+                        // Encode to base64 PNG
                         let mut cursor = std::io::Cursor::new(Vec::new());
                         if let Err(e) = image_buffer.write_to(&mut cursor, image::ImageFormat::Png) {
                             eprintln!("[Vision] Failed to encode image: {}", e);
@@ -40,9 +40,29 @@ pub fn start_vision_worker(_app_handle: tauri::AppHandle, _client: Arc<Client>) 
                         
                         let base64_img = BASE64_STANDARD.encode(&cursor.into_inner());
                         
-                        // In a full implementation, we'd send this to the Python sidecar's /vision endpoint
-                        // For the MVP, we just print the byte length to prove it's capturing
-                        println!("[Vision] Captured screen frame: {} bytes", base64_img.len());
+                        // Send frame asynchronously to the Python sidecar /vision/frame endpoint
+                        let c = client.clone();
+                        let payload = serde_json::json!({
+                            "base64_image": base64_img
+                        });
+                        
+                        tauri::async_runtime::spawn(async move {
+                            let resp = c.post("http://127.0.0.1:8000/vision/frame")
+                                .json(&payload)
+                                .send()
+                                .await;
+                            match resp {
+                                Ok(r) => {
+                                    if !r.status().is_success() {
+                                        eprintln!("[Vision] Sidecar rejected frame with status: {}", r.status());
+                                    }
+                                }
+                                Err(e) => {
+                                    // Silent debug or throttled log so we don't spam if sidecar is still booting
+                                    eprintln!("[Vision] Could not send frame to sidecar: {}", e);
+                                }
+                            }
+                        });
                     }
                     Err(e) => {
                         eprintln!("[Vision] Failed to capture screen: {}", e);
