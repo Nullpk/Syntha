@@ -56,6 +56,7 @@ interface ChatViewProps {
   isTrainingModeActive?: boolean;
   onToggleTrainingMode?: () => void;
   teacherModel?: string;
+  onSelectTeacherModel?: (model: string) => void;
 }
 
 function formatRelativeTime(timestamp?: number): string {
@@ -94,7 +95,8 @@ export function ChatView({
   onToggleTeacherMode,
   isTrainingModeActive = false,
   onToggleTrainingMode,
-  teacherModel = 'claude'
+  teacherModel = 'gemini-3.8-flash',
+  onSelectTeacherModel
 }: ChatViewProps) {
   const [input, setInput] = useState('');
   const [selectedMode, setSelectedMode] = useState<'standard' | 'agent' | 'omni'>('standard');
@@ -643,25 +645,41 @@ export function ChatView({
                   {isVoiceActive ? <Mic size={14} /> : <MicOff size={14} />}
                 </button>
 
-                {/* Teacher Mode Toggle */}
+                {/* Teacher Mode Group */}
                 {onToggleTeacherMode && (
-                  <button
-                    type="button"
-                    onClick={onToggleTeacherMode}
-                    className={`flex items-center gap-1 px-2 py-1 rounded-[var(--radius-xs)] text-[11px] font-medium transition-colors border ${
-                      isTeacherModeActive
-                        ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)] border-[var(--accent-border)]'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
-                    }`}
-                    title={
-                      isTeacherModeActive
-                        ? `Teacher Mode Active (${teacherModel}): Autonomous escalation & trajectory recording`
-                        : 'Enable Teacher Mode (escalates hard queries to frontier model)'
-                    }
-                  >
-                    <GraduationCap size={13} />
-                    <span className="hidden xs:inline">Teacher</span>
-                  </button>
+                  <div className="flex items-center">
+                    <button
+                      type="button"
+                      onClick={onToggleTeacherMode}
+                      className={`flex items-center gap-1 px-2 py-1 ${isTeacherModeActive && onSelectTeacherModel ? 'rounded-l-[var(--radius-xs)] border-r-0' : 'rounded-[var(--radius-xs)]'} text-[11px] font-medium transition-colors border ${
+                        isTeacherModeActive
+                          ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)] border-[var(--accent-border)]'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
+                      }`}
+                      title={
+                        isTeacherModeActive
+                          ? `Teacher Mode Active (${teacherModel}): Autonomous escalation & trajectory recording`
+                          : 'Enable Teacher Mode (escalates hard queries to frontier model)'
+                      }
+                    >
+                      <GraduationCap size={13} />
+                      <span className="hidden xs:inline">Teacher</span>
+                    </button>
+                    {isTeacherModeActive && onSelectTeacherModel && (
+                      <select
+                        value={teacherModel}
+                        onChange={(e) => onSelectTeacherModel(e.target.value)}
+                        className="bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[10px] text-[var(--accent-primary)] font-mono rounded-r-[var(--radius-xs)] px-1 py-1 outline-none cursor-pointer"
+                        title="Select Designated Teacher Model"
+                      >
+                        <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
+                        <option value="gemini-3.5-flash-lite">Gemini 3.5 Lite</option>
+                        <option value="gemini-4-argon">Gemini 4 Argon</option>
+                        <option value="claude-3-5-sonnet-20241022">Claude 3.5 Sonnet</option>
+                        <option value="gpt-4o">GPT-4o</option>
+                      </select>
+                    )}
+                  </div>
                 )}
 
                 {/* Training Mode Toggle */}

@@ -15,12 +15,14 @@ class RoutingContext:
         provider: LLMProvider,
         teacher_provider: Optional[LLMProvider] = None,
         session_id: str = "default",
-        training_mode: bool = False
+        training_mode: bool = False,
+        teacher_id: Optional[str] = None
     ):
         self.provider = provider
         self.teacher_provider = teacher_provider
         self.session_id = session_id
         self.training_mode = training_mode
+        self.teacher_id = teacher_id
 
 class IntelligenceRouter:
     """
@@ -77,7 +79,8 @@ class IntelligenceRouter:
             provider=active_provider,
             teacher_provider=active_teacher,
             session_id=session_id,
-            training_mode=training_mode
+            training_mode=training_mode,
+            teacher_id=teacher_id
         )
 
         # Step 1: Inject Memory
@@ -93,11 +96,26 @@ class IntelligenceRouter:
         else:
             knowledge_context += "No project knowledge found."
 
-        # Step 3: Inject Tools
+        # Step 3: Inject Tools & MCP Servers
         from nexus_ai.tools.registry import tool_registry
+        try:
+            tool_registry.sync_mcp_tools(self.mcp_manager)
+        except Exception:
+            pass
         tools = tool_registry.list_tools()
         tools_desc = "\n".join([f"- {t.name}: {t.description}" for t in tools])
-        tools_context = f"Available System Tools ({len(tools)} registered):\n{tools_desc}"
+
+        mcp_summary = []
+        try:
+            statuses = self.mcp_manager.get_servers_status()
+            for s in statuses:
+                st = "CONNECTED" if s.get("connected") else "CONFIGURED"
+                mcp_summary.append(f"- {s.get('server_id')}: {st} ({s.get('tools_count', 0)} tools)")
+        except Exception:
+            pass
+        mcp_context = "Registered MCP Servers:\n" + ("\n".join(mcp_summary) if mcp_summary else "No external MCP servers configured.")
+
+        tools_context = f"Available System Tools ({len(tools)} registered):\n{tools_desc}\n\n{mcp_context}"
 
         teacher_guidance = (
             "If you do not have sufficient internal parameters, domain code (e.g. specialized 3D CAD scripts, advanced math, obscure APIs), or confidence to solve the user's prompt with 100% precision, DO NOT HALLUCINATE. Instead, escalate to your Teacher model by outputting:\n"
@@ -123,6 +141,12 @@ To invoke tools securely, output a JSON tool_calls block:
 {{"tool_calls": [{{"tool_name": "tool_name", "arguments": {{}}}}]}}
 ```
 
+Application & MCP Guidance:
+- To check, connect, or verify MCP servers (such as Rhino, Fusion360, etc.), use the `mcp_status` tool: {{"tool_calls": [{{"tool_name": "mcp_status", "arguments": {{"server_id": "rhino"}}}}]}}.
+- When the user asks to "connect with rhino mcp", "connect rhino", or asks "are you connected with rhino mcp?", call `mcp_status` with `server_id: "rhino"`. DO NOT escalate to the Teacher model or output Python troubleshooting scripts. Rhino MCP is already configured locally in Nexus.
+- To install or configure a new MCP server, use `install_mcp_server`.
+- To open or launch local desktop applications (e.g. Blender, Rhino, Chrome, VS Code, Notepad, etc.), use the `open_app` tool: {{"tool_calls": [{{"tool_name": "open_app", "arguments": {{"app_name": "blender"}}}}]}}. Never use `open_browser` to navigate to download websites when the user asks to open or run software.
+
 {teacher_guidance}
 """
         messages = [ChatMessage(role="system", content=system_prompt)]
@@ -143,11 +167,16 @@ To invoke tools securely, output a JSON tool_calls block:
         response = await ctx.provider.chat(request)
         print(f"[Router] {ctx.provider.name}.chat finished. Response length={len(response.content)}")
         
-        # Check if Teacher consultation is requested ONLY if training_mode is active
+        # Check if Teacher consultation is requested:
+        # 1. Model output contains <CONSULT_TEACHER>
+        # 2. Or user explicitly requested @teacher in training_mode / teacher mode
+        explicit_teacher = ctx.training_mode and ("@teacher" in user_message.lower() or user_message.lower().startswith("teacher:"))
         teacher_match = re.search(r"<CONSULT_TEACHER>(.*?)</CONSULT_TEACHER>", response.content, re.DOTALL)
-        if teacher_match and ctx.teacher_provider and ctx.training_mode:
-            teacher_query = teacher_match.group(1).strip() or user_message
-            print(f"[Router] Auto-escalating to Teacher ({ctx.teacher_provider.name}): {teacher_query}")
+        if (teacher_match or explicit_teacher) and ctx.teacher_provider and ctx.training_mode:
+            teacher_query = teacher_match.group(1).strip() if teacher_match else re.sub(r"(?i)@teacher\s*", "", user_message).strip()
+            teacher_query = teacher_query or user_message
+            teacher_model_name = ctx.teacher_id if (ctx.teacher_id and ctx.teacher_id not in ("claude", "gemini", "openai")) else "gemini-3.8-flash"
+            print(f"[Router] Auto-escalating to Teacher ({ctx.teacher_provider.name} - {teacher_model_name}): {teacher_query}")
             
             teacher_prompt = f"""You are an Expert Teacher Model for Nexus AI and the student model Nullpk.
 Solve the following user objective with maximum technical rigor, step-by-step reasoning, and complete production-ready code/scripts:
@@ -156,7 +185,7 @@ User Objective: {user_message}
 Teacher Focus: {teacher_query}
 """
             teacher_request = ChatRequest(
-                model="default",
+                model=teacher_model_name,
                 messages=[ChatMessage(role="user", content=teacher_prompt)],
                 stream=False
             )
@@ -168,9 +197,10 @@ Teacher Focus: {teacher_query}
                     from nexus_ai.forge.distillation import forge
                     steps = [
                         {"action": "escalate_to_teacher", "query": teacher_query},
-                        {"action": "teacher_solution", "teacher": ctx.teacher_provider.name, "result": teacher_response.content}
+                        {"action": "teacher_solution", "teacher": f"{ctx.teacher_provider.name} ({teacher_model_name})", "result": teacher_response.content}
                     ]
-                    forge.capture_trajectory(user_message, f"Teacher Distillation ({ctx.teacher_provider.name})", steps)
+                    forge.capture_trajectory(user_message, f"Teacher Distillation ({ctx.teacher_provider.name} - {teacher_model_name})", steps)
+                    setattr(response, "_forge_captured", True)
                 except Exception as forge_err:
                     print(f"[Router] Forge logging notice: {forge_err}")
 
@@ -181,13 +211,13 @@ Teacher Focus: {teacher_query}
                     print(f"[Router] Instant RAG memory failed: {e}")
                     
                 response.content = (
-                    f"> 💡 **[Solved by Teacher: {ctx.teacher_provider.name}]**\n"
+                    f"> 💡 **[Solved by Teacher: {ctx.teacher_provider.name} ({teacher_model_name})]**\n"
                     f"> *Trajectory automatically captured into **The Forge** for Nullpk distillation & instant memory.*\n\n"
                     f"{teacher_response.content}"
                 )
             except Exception as t_err:
                 print(f"[Router] Teacher escalation issue: {t_err}")
-                response.content = f"⚠️ Teacher ({ctx.teacher_provider.name}) note: {t_err}\n\n{response.content}"
+                response.content = f"⚠️ Teacher ({ctx.teacher_provider.name} - {teacher_model_name}) note: {t_err}\n\n{response.content}"
         elif not ctx.training_mode and teacher_match:
             clean_text = re.sub(r"<CONSULT_TEACHER>.*?</CONSULT_TEACHER>", "", response.content).strip()
             if clean_text:
@@ -269,6 +299,14 @@ Teacher Focus: {teacher_query}
                     if not clean_content:
                         if any("browser" in str(tc.get("name", "")).lower() or "chrome" in str(tc.get("args", {})).lower() for tc in executed_tools):
                             clean_content = "I have opened the browser for you."
+                        elif any("mcp_status" in str(tc.get("name", "")) for tc in executed_tools):
+                            clean_content = "Here is the current MCP server connection status:"
+                        elif any("install_mcp" in str(tc.get("name", "")) for tc in executed_tools):
+                            clean_content = "I have configured and registered the MCP server."
+                        elif any("open_app" in str(tc.get("name", "")) for tc in executed_tools):
+                            clean_content = "I have launched the requested application."
+                        elif any(tc.get("name", "").startswith("mcp_") for tc in executed_tools):
+                            clean_content = "I have executed the MCP tool command."
                         else:
                             clean_content = "I have executed the requested system command."
 
@@ -276,6 +314,23 @@ Teacher Focus: {teacher_query}
                     response.tools_used = executed_tools
             except Exception as e:
                 print(f"[Router] Tool dispatch notice: {e}")
+
+        # Record trajectory into The Forge if training_mode is active and not already captured
+        if ctx.training_mode and not getattr(response, "_forge_captured", False):
+            try:
+                from nexus_ai.forge.distillation import forge
+                steps = []
+                for t in getattr(response, "tools_used", None) or []:
+                    steps.append({"action": "tool_call", "tool": t.get("name"), "args": t.get("args"), "output": t.get("output")})
+                steps.append({"action": "assistant_response", "content": response.content})
+                forge.capture_trajectory(
+                    user_message,
+                    f"Training Mode ({ctx.provider.name} - {model or 'default'})",
+                    steps
+                )
+                response._forge_captured = True
+            except Exception as f_err:
+                print(f"[Router] Training Mode trajectory capture notice: {f_err}")
 
         return response
 

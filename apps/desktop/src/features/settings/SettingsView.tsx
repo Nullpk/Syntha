@@ -178,8 +178,9 @@ export function SettingsView({
                   <option value="nullpk-3b.gguf">nullpk-3b.gguf (In-Process 3B Abliterated)</option>
                   <option value="nullpk-1.5b.gguf">nullpk-1.5b.gguf (In-Process 1.5B)</option>
                   <option value="nullpk-coder:latest">nullpk-coder:latest (Ollama)</option>
-                  <option value="gemini-4-argon">gemini-4-argon (Google SOTA)</option>
+                  <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite (Google High Availability)</option>
                   <option value="gemini-3.8-flash">gemini-3.8-flash (Google Agentic Flash)</option>
+                  <option value="gemini-4-argon">gemini-4-argon (Google SOTA)</option>
                   <option value="gpt-4o">gpt-4o (OpenAI)</option>
                   <option value="claude-3-5-sonnet-20241022">claude-3-5-sonnet (Claude)</option>
                 </select>
@@ -229,9 +230,11 @@ export function SettingsView({
                     onChange={(e) => onSelectTeacherModel && onSelectTeacherModel(e.target.value)}
                     className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-1.5 outline-none font-mono"
                   >
-                    <option value="gemini">Gemini 4 Argon (Google SOTA Flagship)</option>
-                    <option value="claude">Claude 3.5 Sonnet (Anthropic)</option>
-                    <option value="openai">GPT-4o (OpenAI)</option>
+                    <option value="gemini-3.8-flash">Gemini 3.8 Flash (Google Agentic & High Reasoning)</option>
+                    <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Google Fast & Reliable)</option>
+                    <option value="gemini-4-argon">Gemini 4 Argon (Google SOTA Flagship)</option>
+                    <option value="claude-3-5-sonnet-20241022">Claude 3.5 Sonnet (Anthropic)</option>
+                    <option value="gpt-4o">GPT-4o (OpenAI)</option>
                   </select>
                 </div>
               </Card>

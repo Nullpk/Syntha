@@ -25,5 +25,9 @@ if __name__ == "__main__":
     
     watchdog = threading.Thread(target=parent_watchdog, daemon=True)
     watchdog.start()
-    uvicorn.run(app, host="127.0.0.1", port=8000)
+    is_dev = os.environ.get("TAURI_SIDECAR") != "true"
+    if is_dev:
+        uvicorn.run("nexus_ai.main:app", host="127.0.0.1", port=8000, reload=True)
+    else:
+        uvicorn.run(app, host="127.0.0.1", port=8000)
 

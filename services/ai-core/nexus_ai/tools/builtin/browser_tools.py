@@ -27,7 +27,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ),
         ToolDefinition(
             name="open_browser",
-            description="Open a web browser window directly on the desktop to a URL or homepage.",
+            description="Open a web browser window to view a URL or webpage (e.g. https://google.com). Do NOT use this tool for local desktop applications like Blender, Rhino, or code editors; use open_app instead.",
             permission_tier="LOW_RISK_WRITE",
             required_permissions=["browser.open"],
             idempotent=False,

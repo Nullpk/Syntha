@@ -390,7 +390,19 @@ async def agent_chat(request: AgentChatRequest):
     if not provider:
         return ChatResponse(content=f"Provider '{request.provider_id}' not found.", model="error")
         
-    teacher_provider = providers.get(request.teacher_id, providers.get("claude", providers.get("openai")))
+    teacher_id = request.teacher_id or "gemini-3.8-flash"
+    lower_teacher = teacher_id.lower()
+    if "gemini" in lower_teacher:
+        teacher_provider = providers.get("gemini")
+    elif "claude" in lower_teacher:
+        teacher_provider = providers.get("claude")
+    elif "openai" in lower_teacher or "gpt" in lower_teacher:
+        teacher_provider = providers.get("openai")
+    elif "ollama" in lower_teacher:
+        teacher_provider = providers.get("ollama")
+    else:
+        teacher_provider = providers.get(teacher_id, providers.get("gemini", providers.get("claude", providers.get("openai"))))
+
     try:
         if request.conversation_id:
             conversation_store.append_message(
@@ -398,12 +410,12 @@ async def agent_chat(request: AgentChatRequest):
                 {"role": "user", "content": request.user_message}
             )
 
-        print(f"[agent_chat] Calling router.process_message with provider {provider.name}...")
+        print(f"[agent_chat] Calling router.process_message with provider {provider.name}, teacher={teacher_id} ({teacher_provider.name if teacher_provider else 'None'})...")
         response = await router.process_message(
             request.user_message,
             session_history=request.session_history,
             training_mode=request.training_mode,
-            teacher_id=request.teacher_id,
+            teacher_id=teacher_id,
             provider=provider,
             teacher_provider=teacher_provider,
             model=request.model

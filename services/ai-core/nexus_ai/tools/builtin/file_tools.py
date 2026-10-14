@@ -89,9 +89,9 @@ def get_file_tools_definitions() -> List[ToolDefinition]:
     ]
 
 async def execute_read_file(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
-    raw_path = args.get("path")
+    raw_path = args.get("path") or args.get("file_path") or args.get("filepath") or args.get("target_file") or args.get("filename")
     if not raw_path:
-        raise ValueError("Missing 'path' parameter")
+        raise ValueError("Missing 'path' or 'file_path' parameter")
     
     target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
     if not os.path.isfile(target_path):
@@ -110,12 +110,14 @@ async def execute_read_file(args: Dict[str, Any], workspace_root: str = None) ->
     }
 
 async def execute_write_file(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
-    raw_path = args.get("path")
-    content = args.get("content", "")
+    raw_path = args.get("path") or args.get("file_path") or args.get("filepath") or args.get("target_file") or args.get("filename")
+    content = args.get("content")
+    if content is None:
+        content = args.get("code") or args.get("text") or args.get("data") or ""
     overwrite = bool(args.get("overwrite", True))
     
     if not raw_path:
-        raise ValueError("Missing 'path' parameter")
+        raise ValueError("Missing 'path' or 'file_path' parameter")
     
     target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
     if os.path.exists(target_path) and not overwrite:
@@ -132,7 +134,7 @@ async def execute_write_file(args: Dict[str, Any], workspace_root: str = None) -
     }
 
 async def execute_list_directory(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
-    raw_path = args.get("path", ".")
+    raw_path = args.get("path") or args.get("dir_path") or args.get("directory") or args.get("directory_path", ".")
     target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
     if not os.path.isdir(target_path):
         raise NotADirectoryError(f"Directory not found: {raw_path}")
@@ -152,9 +154,9 @@ async def execute_list_directory(args: Dict[str, Any], workspace_root: str = Non
     }
 
 async def execute_file_exists(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
-    raw_path = args.get("path")
+    raw_path = args.get("path") or args.get("file_path") or args.get("filepath") or args.get("target_file") or args.get("filename")
     if not raw_path:
-        raise ValueError("Missing 'path' parameter")
+        raise ValueError("Missing 'path' or 'file_path' parameter")
     try:
         target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
         exists = os.path.exists(target_path)

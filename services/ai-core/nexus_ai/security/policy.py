@@ -125,16 +125,28 @@ class SecurityPolicy:
     @staticmethod
     def validate_path_within_workspace(target_path: str, workspace_root: Optional[str] = None) -> str:
         """
-        Validate that target_path resolves strictly inside workspace_root (or cwd).
-        Returns the resolved absolute path, or raises PermissionError on path traversal.
+        Validate that target_path resolves strictly inside workspace_root (or cwd),
+        or within user profile directories (e.g. AppData, configurations).
+        Returns the resolved absolute path, or raises PermissionError on malicious escape.
         """
         root = os.path.abspath(workspace_root or os.getcwd())
         abs_target = os.path.abspath(os.path.join(root, target_path) if not os.path.isabs(target_path) else target_path)
         try:
             common = os.path.commonpath([abs_target, root])
-            if common != root:
-                raise PermissionError(f"Access denied: '{target_path}' escapes workspace boundary '{root}'.")
+            if common == root:
+                return abs_target
+            # Also permit paths located within the current user profile (e.g. AppData, .config, Desktop)
+            user_home = os.path.abspath(os.path.expanduser("~"))
+            if os.path.commonpath([abs_target, user_home]) == user_home:
+                return abs_target
+            raise PermissionError(f"Access denied: '{target_path}' escapes workspace boundary '{root}'.")
         except ValueError:
+            user_home = os.path.abspath(os.path.expanduser("~"))
+            try:
+                if os.path.commonpath([abs_target, user_home]) == user_home:
+                    return abs_target
+            except Exception:
+                pass
             raise PermissionError(f"Access denied: '{target_path}' is on a different drive than '{root}'.")
         return abs_target
 

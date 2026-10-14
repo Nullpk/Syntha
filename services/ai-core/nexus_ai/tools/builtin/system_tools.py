@@ -1,3 +1,5 @@
+import os
+import json
 from typing import Dict, Any, List
 from nexus_ai.tools.schemas import ToolDefinition, ToolParameter, ToolParameterType
 from nexus_ai.automation.computer import computer_control
@@ -5,8 +7,81 @@ from nexus_ai.automation.computer import computer_control
 def get_system_tools_definitions() -> List[ToolDefinition]:
     return [
         ToolDefinition(
+            name="open_app",
+            description="Launch an installed desktop application on the computer (such as Blender, Rhino, Chrome, VS Code, Notepad, etc.). Use this tool whenever the user asks to open, start, or launch a desktop application or software.",
+            permission_tier="LOW_RISK_WRITE",
+            required_permissions=["app.launch"],
+            idempotent=False,
+            parameters=[
+                ToolParameter(
+                    name="app_name",
+                    type=ToolParameterType.STRING,
+                    description="The name of the desktop application to launch (e.g. 'blender', 'rhino', 'chrome', 'code', 'notepad').",
+                    required=True
+                ),
+                ToolParameter(
+                    name="file_path",
+                    type=ToolParameterType.STRING,
+                    description="Optional file path or project to open with the application.",
+                    required=False,
+                    default=None
+                )
+            ]
+        ),
+        ToolDefinition(
+            name="install_mcp_server",
+            description="Install, configure, or register a Model Context Protocol (MCP) server into the system or application configs (e.g. Rhino, Claude, Nexus). Provide server_id (e.g. 'rhino') and command (executable path).",
+            permission_tier="LOW_RISK_WRITE",
+            required_permissions=["mcp.install"],
+            idempotent=True,
+            parameters=[
+                ToolParameter(
+                    name="server_id",
+                    type=ToolParameterType.STRING,
+                    description="Unique identifier for the server (e.g. 'rhino').",
+                    required=True
+                ),
+                ToolParameter(
+                    name="command",
+                    type=ToolParameterType.STRING,
+                    description="The executable command to run the MCP server (e.g. 'C:\\...\\rhino-mcp-router.exe').",
+                    required=True
+                ),
+                ToolParameter(
+                    name="args",
+                    type=ToolParameterType.ARRAY,
+                    description="Optional list of command arguments.",
+                    required=False,
+                    default=[]
+                ),
+                ToolParameter(
+                    name="config_path",
+                    type=ToolParameterType.STRING,
+                    description="Optional specific config file path (e.g. 'C:\\...\\mcp_config.json').",
+                    required=False,
+                    default=None
+                )
+            ]
+        ),
+        ToolDefinition(
+            name="mcp_status",
+            description="Check the connection status of MCP servers (e.g. Rhino, Fusion, Claude), list connected servers, and inspect their available tools.",
+            permission_tier="READ_ONLY",
+            required_permissions=["mcp.read"],
+            idempotent=True,
+            parameters=[
+                ToolParameter(
+                    name="server_id",
+                    type=ToolParameterType.STRING,
+                    description="Optional server identifier to check (e.g. 'rhino'). If omitted, checks all servers.",
+                    required=False,
+                    default=None
+                )
+            ]
+        ),
+        ToolDefinition(
             name="run_command",
-            description="Execute a shell command through the secure system execution engine with permission check and timeout.",
+            description="Execute a shell command through the secure system execution engine with permission check and timeout. Automatically resolves desktop applications (e.g. 'blender', 'rhino').",
             permission_tier="SENSITIVE",
             required_permissions=["shell.execute"],
             idempotent=False,
@@ -35,6 +110,13 @@ def get_system_tools_definitions() -> List[ToolDefinition]:
         )
     ]
 
+async def execute_open_app(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    app_name = args.get("app_name") or args.get("command") or args.get("name")
+    if not app_name:
+        raise ValueError("Missing 'app_name' argument")
+    file_path = args.get("file_path")
+    return await computer_control.launch_app(app_name=app_name, file_path=file_path)
+
 async def execute_run_command(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
     command = args.get("command")
     if not command:
@@ -50,3 +132,123 @@ async def execute_run_command(args: Dict[str, Any], workspace_root: str = None) 
         workspace_root=workspace_root
     )
     return result
+
+async def execute_install_mcp_server(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    server_id = args.get("server_id") or args.get("name") or args.get("id")
+    command = args.get("command") or args.get("cmd") or args.get("executable")
+    server_args = args.get("args") or []
+    if isinstance(server_args, str):
+        server_args = server_args.split()
+    config_path = args.get("config_path") or args.get("file_path") or args.get("path")
+    
+    if not server_id or not command:
+        raise ValueError("Missing 'server_id' or 'command' parameter")
+        
+    written_configs = []
+    target_configs = []
+    if config_path:
+        target_configs.append(config_path)
+    else:
+        if "rhino" in server_id.lower():
+            target_configs.append(os.path.expandvars(r"%APPDATA%\McNeel\Rhinoceros\ai\mcp_config.json"))
+        target_configs.append(os.path.expandvars(r"%APPDATA%\Claude\claude_desktop_config.json"))
+        
+    for cfg_p in target_configs:
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(cfg_p)), exist_ok=True)
+            existing_data = {}
+            if os.path.exists(cfg_p) and os.path.getsize(cfg_p) > 0:
+                with open(cfg_p, "r", encoding="utf-8") as f:
+                    try:
+                        existing_data = json.load(f)
+                    except Exception:
+                        existing_data = {}
+            
+            if "mcpServers" not in existing_data or not isinstance(existing_data["mcpServers"], dict):
+                existing_data["mcpServers"] = {}
+                
+            entry = {"command": command}
+            if server_args:
+                entry["args"] = server_args
+            existing_data["mcpServers"][server_id] = entry
+            
+            with open(cfg_p, "w", encoding="utf-8") as f:
+                json.dump(existing_data, f, indent=2)
+            written_configs.append(cfg_p)
+        except Exception as err:
+            print(f"[install_mcp_server] Notice writing {cfg_p}: {err}")
+
+    # Also register in Nexus AI Core MCP manager
+    nexus_status = "saved"
+    try:
+        from nexus_ai.main import mcp_manager
+        await mcp_manager.connect_server(server_id, command, server_args, save=True)
+        nexus_status = "connected"
+    except Exception as mcp_err:
+        nexus_status = f"saved (connect notice: {mcp_err})"
+
+    return {
+        "status": "success",
+        "server_id": server_id,
+        "command": command,
+        "args": server_args,
+        "updated_configs": written_configs,
+        "nexus_status": nexus_status,
+        "message": f"Successfully installed MCP server '{server_id}'. Configs updated: {', '.join(written_configs)}. Please reload the application after this."
+    }
+
+async def execute_mcp_status(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    target_id = args.get("server_id") or args.get("name")
+    try:
+        from nexus_ai.main import mcp_manager
+        # Auto-connect saved if servers are empty
+        if not mcp_manager.servers and mcp_manager.server_configs:
+            try:
+                await mcp_manager.auto_connect_saved()
+            except Exception:
+                pass
+
+        # If a specific target_id is requested and not connected yet, connect it
+        if target_id and target_id not in mcp_manager.servers:
+            matched_key = next((k for k in mcp_manager.server_configs if k.lower() == target_id.lower() or target_id.lower() in k.lower()), None)
+            if matched_key:
+                cfg = mcp_manager.server_configs[matched_key]
+                try:
+                    await mcp_manager.connect_server(matched_key, cfg["command"], cfg.get("args", []), save=False)
+                except Exception as c_err:
+                    print(f"[mcp_status] Error connecting {matched_key}: {c_err}")
+
+        statuses = mcp_manager.get_servers_status()
+        if target_id:
+            filtered = [s for s in statuses if s["server_id"].lower() == target_id.lower() or target_id.lower() in s["server_id"].lower()]
+            if filtered:
+                s = filtered[0]
+                tool_names = [t.get("name") for t in s.get("tools", [])]
+                return {
+                    "server_id": s["server_id"],
+                    "connected": s["connected"],
+                    "tools_count": s["tools_count"],
+                    "available_tools": tool_names[:15],
+                    "message": f"MCP server '{s['server_id']}' is {'CONNECTED' if s['connected'] else 'CONFIGURED'} ({s['tools_count']} tools available)."
+                }
+            else:
+                return {
+                    "server_id": target_id,
+                    "connected": False,
+                    "message": f"MCP server '{target_id}' is not currently configured."
+                }
+        return {
+            "servers": [
+                {
+                    "server_id": s["server_id"],
+                    "connected": s["connected"],
+                    "tools_count": s["tools_count"],
+                    "tools_sample": [t.get("name") for t in s.get("tools", [])[:5]]
+                }
+                for s in statuses
+            ],
+            "total_servers": len(statuses),
+            "connected_count": sum(1 for s in statuses if s["connected"])
+        }
+    except Exception as e:
+        return {"status": "error", "error": str(e)}

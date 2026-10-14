@@ -11,7 +11,10 @@ from nexus_ai.tools.builtin.file_tools import (
 )
 from nexus_ai.tools.builtin.system_tools import (
     get_system_tools_definitions,
-    execute_run_command
+    execute_run_command,
+    execute_open_app,
+    execute_install_mcp_server,
+    execute_mcp_status
 )
 from nexus_ai.tools.builtin.browser_tools import (
     get_browser_tools_definitions,
@@ -49,6 +52,12 @@ class ToolRegistry:
         for tool_def in get_system_tools_definitions():
             if tool_def.name == "run_command":
                 self.register(tool_def, execute_run_command)
+            elif tool_def.name == "open_app":
+                self.register(tool_def, execute_open_app)
+            elif tool_def.name == "install_mcp_server":
+                self.register(tool_def, execute_install_mcp_server)
+            elif tool_def.name == "mcp_status":
+                self.register(tool_def, execute_mcp_status)
 
         # Browser tools
         for tool_def in get_browser_tools_definitions():
@@ -96,13 +105,16 @@ class ToolRegistry:
         try:
             mcp_tools = mcp_manager.get_all_tools()
             for t in mcp_tools:
-                tool_name = f"mcp_{t.get('name', 'tool')}"
+                orig_name = t.get("name")
+                server_id = t.get("_server_id")
+                if not orig_name or not server_id:
+                    continue
+                tool_name = f"mcp_{orig_name}"
                 if tool_name not in self._tools:
-                    # Create generic ToolDefinition for discovered MCP tool
                     from nexus_ai.tools.schemas import ToolParameter, ToolParameterType
                     tool_def = ToolDefinition(
                         name=tool_name,
-                        description=t.get("description", "Discovered MCP tool"),
+                        description=f"[MCP: {server_id}] {t.get('description', orig_name)}",
                         permission_tier="SENSITIVE",
                         required_permissions=["mcp.execute"],
                         parameters=[
@@ -115,14 +127,17 @@ class ToolRegistry:
                             )
                         ]
                     )
-                    
-                    async def make_mcp_handler(orig_name=t.get("name")):
+
+                    def make_mcp_handler(sid: str, tname: str):
                         async def handler(args: Dict[str, Any], workspace: Optional[str] = None):
-                            return await mcp_manager.call_tool(orig_name, args.get("arguments", args))
+                            call_args = args.get("arguments", args)
+                            if not isinstance(call_args, dict):
+                                call_args = {}
+                            return await mcp_manager.execute_tool(sid, tname, call_args)
                         return handler
 
-                    # Handled dynamically
                     self._tools[tool_name] = tool_def
+                    self._handlers[tool_name] = make_mcp_handler(server_id, orig_name)
         except Exception as e:
             logger.warning(f"Error syncing MCP tools: {e}")
 

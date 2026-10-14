@@ -33,7 +33,11 @@ export default function App() {
     return localStorage.getItem('nexus_training_mode') === 'true';
   });
   const [teacherModel, setTeacherModel] = useState<string>(() => {
-    return localStorage.getItem('nexus_teacher_model') || 'claude';
+    const saved = localStorage.getItem('nexus_teacher_model');
+    if (!saved || saved === 'claude' || saved === 'gemini' || saved === 'openai') {
+      return 'gemini-3.8-flash';
+    }
+    return saved;
   });
 
   const toggleTeacherMode = () => {
@@ -615,12 +619,14 @@ export default function App() {
               isTrainingModeActive={isTrainingModeActive}
               onToggleTrainingMode={toggleTrainingMode}
               teacherModel={teacherModel}
+              onSelectTeacherModel={handleSelectTeacherModel}
               availableModels={[
                 'nullpk-3b.gguf',
                 'nullpk-1.5b.gguf',
                 'nullpk-coder:latest',
-                'gemini-4-argon',
+                'gemini-3.5-flash-lite',
                 'gemini-3.8-flash',
+                'gemini-4-argon',
                 'gpt-4o',
                 'claude-3-5-sonnet-20241022'
               ]}

@@ -96,15 +96,26 @@ export function ModelsView({
       description: 'Default teacher model for trajectory distillation and dataset curation.'
     },
     {
-      id: 'gemini-1.5-pro',
-      name: 'Gemini 1.5 Pro',
+      id: 'gemini-3.5-flash-lite',
+      name: 'Gemini 3.5 Flash Lite',
+      provider: 'gemini',
+      type: 'cloud',
+      size: 'Cloud Hosted',
+      ramRequired: '0 GB Local',
+      isLoaded: true,
+      isDefault: false,
+      description: 'Ultra-low latency, high-throughput agentic model with zero capacity limits.'
+    },
+    {
+      id: 'gemini-3.8-flash',
+      name: 'Gemini 3.8 Flash',
       provider: 'gemini',
       type: 'cloud',
       size: 'Cloud Hosted',
       ramRequired: '0 GB Local',
       isLoaded: false,
       isDefault: false,
-      description: 'Long-context multimodal model for large codebase indexing.'
+      description: 'Google frontier multimodal agent model for advanced coding and reasoning.'
     }
   ];
 

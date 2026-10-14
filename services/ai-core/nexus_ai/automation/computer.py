@@ -3,6 +3,8 @@ import shlex
 import shutil
 import asyncio
 import time
+import glob
+import subprocess
 from typing import Dict, Any, Optional, List
 from nexus_ai.security.policy import SecurityPolicy, ActionTier
 from nexus_ai.security.permissions import PermissionManager, ExecutionMode
@@ -22,6 +24,143 @@ class ComputerControl:
         self.policy = policy or SecurityPolicy()
         self.audit = audit_logger or AuditLogger()
         self.permission_manager = permission_manager or PermissionManager(self.policy, self.audit)
+
+    def find_windows_executable(self, name: str) -> Optional[str]:
+        """Auto-discovers installed Windows application executables outside system PATH."""
+        # 1. Direct which or PATH check
+        w = shutil.which(name) or shutil.which(f"{name}.exe")
+        if w:
+            return w
+
+        low = name.lower().strip().replace(".exe", "").replace('"', '').replace("'", "")
+
+        # 2. Known common application paths
+        app_patterns = {
+            "blender": [
+                r"C:\Program Files\Blender Foundation\*\blender.exe",
+                r"C:\Program Files\*\blender.exe",
+                r"C:\Program Files (x86)\Blender Foundation\*\blender.exe"
+            ],
+            "rhino": [
+                r"C:\Program Files\Rhino *\System\Rhino.exe",
+                r"C:\Program Files (x86)\Rhino *\System\Rhino.exe"
+            ],
+            "chrome": [
+                r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+                r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+                os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe")
+            ],
+            "code": [
+                os.path.expandvars(r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe"),
+                r"C:\Program Files\Microsoft VS Code\Code.exe"
+            ],
+            "vscode": [
+                os.path.expandvars(r"%LOCALAPPDATA%\Programs\Microsoft VS Code\Code.exe"),
+                r"C:\Program Files\Microsoft VS Code\Code.exe"
+            ],
+            "cursor": [
+                os.path.expandvars(r"%LOCALAPPDATA%\Programs\cursor\Cursor.exe")
+            ],
+            "freecad": [
+                r"C:\Program Files\FreeCAD *\bin\FreeCAD.exe",
+                r"C:\Program Files (x86)\FreeCAD *\bin\FreeCAD.exe"
+            ],
+            "notepad++": [
+                r"C:\Program Files\Notepad++\notepad++.exe",
+                r"C:\Program Files (x86)\Notepad++\notepad++.exe"
+            ]
+        }
+
+        if low in app_patterns:
+            for pattern in app_patterns[low]:
+                matches = glob.glob(pattern)
+                if matches:
+                    return sorted(matches, reverse=True)[0]
+
+        # 3. Windows Registry App Paths (HKLM & HKCU)
+        if os.name == 'nt':
+            try:
+                import winreg
+                for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+                    try:
+                        with winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths") as key:
+                            num_subkeys = winreg.QueryInfoKey(key)[0]
+                            for i in range(num_subkeys):
+                                subkey_name = winreg.EnumKey(key, i)
+                                if subkey_name.lower().replace(".exe", "") == low:
+                                    with winreg.OpenKey(key, subkey_name) as subkey:
+                                        val, _ = winreg.QueryValueEx(subkey, "")
+                                        clean_val = val.strip('\"') if val else None
+                                        if clean_val and os.path.exists(clean_val):
+                                            return clean_val
+                    except Exception:
+                        pass
+            except Exception:
+                pass
+
+        # 4. Search Start Menu shortcuts
+        if os.name == 'nt':
+            try:
+                start_menu_dirs = [
+                    r"C:\ProgramData\Microsoft\Windows\Start Menu\Programs",
+                    os.path.expandvars(r"%APPDATA%\Microsoft\Windows\Start Menu\Programs")
+                ]
+                for sdir in start_menu_dirs:
+                    if os.path.isdir(sdir):
+                        for root_dir, _, files in os.walk(sdir):
+                            for file in files:
+                                if file.lower().endswith(".lnk") and low in file.lower():
+                                    return os.path.join(root_dir, file)
+            except Exception:
+                pass
+
+        return None
+
+    async def launch_app(
+        self,
+        app_name: str,
+        file_path: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Launches an installed desktop application detached from the backend server."""
+        raw_name = app_name.strip()
+        exe = self.find_windows_executable(raw_name) if os.name == 'nt' else (shutil.which(raw_name) or raw_name)
+
+        try:
+            if exe and exe.lower().endswith(".lnk"):
+                os.startfile(exe)
+                return {
+                    "status": "success",
+                    "app": app_name,
+                    "shortcut": exe,
+                    "message": f"Successfully launched {app_name} via shortcut ({exe})"
+                }
+            elif exe and os.path.exists(exe):
+                args = [exe]
+                if file_path:
+                    args.append(file_path)
+                if os.name == 'nt':
+                    DETACHED_PROCESS = 0x00000008
+                    subprocess.Popen(args, creationflags=DETACHED_PROCESS, close_fds=True)
+                else:
+                    subprocess.Popen(args, start_new_session=True)
+                return {
+                    "status": "success",
+                    "app": app_name,
+                    "executable": exe,
+                    "message": f"Successfully launched {app_name} ({exe})"
+                }
+            else:
+                cmd = f'start "" "{raw_name}"'
+                if file_path:
+                    cmd += f' "{file_path}"'
+                return await self.execute_shell(cmd)
+        except Exception as e:
+            return {
+                "status": "error",
+                "app": app_name,
+                "error": str(e),
+                "message": f"Failed to launch {app_name}: {str(e)}"
+            }
 
     async def execute_shell(
         self,
@@ -79,7 +218,40 @@ class ComputerControl:
         if not tokens:
             return {"status": "error", "error": "Empty command", "exit_code": -1, "stdout": "", "stderr": ""}
 
-        executable = shutil.which(tokens[0]) or tokens[0]
+        executable = shutil.which(tokens[0])
+        resolved_app = None
+        if not executable and os.name == 'nt':
+            target = tokens[1] if (tokens[0].lower() in ("start", "open") and len(tokens) > 1) else tokens[0]
+            resolved_app = self.find_windows_executable(target)
+
+        if resolved_app:
+            args = [resolved_app] + tokens[1:]
+            try:
+                if resolved_app.lower().endswith(".lnk"):
+                    os.startfile(resolved_app)
+                else:
+                    DETACHED_PROCESS = 0x00000008
+                    subprocess.Popen(args, creationflags=DETACHED_PROCESS, close_fds=True)
+                duration_ms = round((time.time() - start_time) * 1000, 2)
+                self.audit.log_event(
+                    "shell_executed",
+                    "execute_shell",
+                    tier.value,
+                    "success",
+                    {"command": raw_cmd, "resolved_app": resolved_app, "exit_code": 0, "duration_ms": duration_ms},
+                    session_id
+                )
+                return {
+                    "status": "success",
+                    "exit_code": 0,
+                    "stdout": f"Application '{target}' launched successfully: {resolved_app}",
+                    "stderr": "",
+                    "duration_ms": duration_ms
+                }
+            except Exception:
+                executable = resolved_app
+        elif not executable:
+            executable = tokens[0]
 
         # 5. Execute with controlled shell usage for builtins/pipelines
         try:
