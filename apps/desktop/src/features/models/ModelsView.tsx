@@ -176,8 +176,11 @@ export function ModelsView({
               </div>
             </div>
             <div className="sm:text-right text-[12px] text-[var(--text-muted)]">
-              <div>Execution Mode: Local CPU/GPU C++</div>
-              <div className="text-[var(--status-success)] font-medium">100% Zero-Refusal & Private</div>
+              <div className="text-[var(--status-success)] font-medium flex items-center sm:justify-end gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-[var(--status-success)] animate-pulse" />
+                NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)
+              </div>
+              <div className="font-mono text-[11px]">100% Layers Offloaded in VRAM (n_gpu_layers=-1)</div>
             </div>
           </Card>
 

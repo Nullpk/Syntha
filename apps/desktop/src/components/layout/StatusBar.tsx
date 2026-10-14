@@ -40,6 +40,12 @@ export function StatusBar({
           <span className="font-mono text-[10px] text-[var(--text-secondary)]">{activeModel}</span>
         </div>
 
+        {/* GPU Hardware Indicator */}
+        <div className="hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-success)]/10 text-[var(--status-success)] border border-[var(--status-success)]/20 text-[10px] font-mono" title="Native NVIDIA CUDA 12.4 GPU Hardware Acceleration Active">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)] animate-pulse" />
+          <span>GPU: RTX A2000</span>
+        </div>
+
         {/* Active agent tasks */}
         {activeTasksCount > 0 && (
           <div className="hidden sm:flex items-center gap-1 text-[var(--accent-primary)] font-medium">

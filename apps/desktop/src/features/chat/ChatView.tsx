@@ -533,7 +533,16 @@ export function ChatView({
                       }`}
                     >
                       {msg.role !== 'user' && msg.model && (
-                        <span className="px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px]">
+                        <span
+                          className={`px-1.5 py-0.5 rounded-[var(--radius-xs)] text-[10px] flex items-center gap-1 ${
+                            msg.model.toLowerCase().includes('gpu')
+                              ? 'bg-[var(--status-success)]/10 text-[var(--status-success)] border border-[var(--status-success)]/30 font-medium'
+                              : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)]'
+                          }`}
+                        >
+                          {msg.model.toLowerCase().includes('gpu') && (
+                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)] inline-block" />
+                          )}
                           {msg.model}
                         </span>
                       )}
