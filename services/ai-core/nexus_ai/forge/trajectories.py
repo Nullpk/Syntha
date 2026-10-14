@@ -76,6 +76,15 @@ class TrajectoryRecorder:
             """)
             conn.commit()
 
+    def _redact_recursive(self, val: Any) -> Any:
+        if isinstance(val, str):
+            return audit_logger.redact(val)
+        elif isinstance(val, dict):
+            return {k: self._redact_recursive(v) for k, v in val.items()}
+        elif isinstance(val, list):
+            return [self._redact_recursive(item) for item in val]
+        return val
+
     def record_trajectory(
         self,
         objective: str,
@@ -89,23 +98,21 @@ class TrajectoryRecorder:
         # Determine verified status
         status = TrajectoryStatus.VERIFIED_SUCCESS if verification_passed else TrajectoryStatus.UNVERIFIED
 
-        # Redact sensitive values from step parameters and output
+        # Redact sensitive values recursively from step parameters, output, and evidence
         cleaned_steps = []
         for s in steps:
-            params = s.get("parameters", {})
-            clean_params = {}
-            for k, v in params.items():
-                if isinstance(v, str):
-                    clean_params[k] = audit_logger.redact(v)
-                else:
-                    clean_params[k] = v
+            params = s.get("parameters", {}) or s.get("args") or {}
+            clean_params = self._redact_recursive(params)
+            raw_output = s.get("output") or s.get("result")
+            clean_output = self._redact_recursive(raw_output)
+            evidence = s.get("evidence") or s.get("verification_evidence")
 
             cleaned_steps.append(TrajectoryStep(
                 action=s.get("action", "unknown"),
-                tool_name=s.get("tool_name"),
+                tool_name=s.get("tool_name") or s.get("tool"),
                 parameters=clean_params,
-                output=s.get("output"),
-                verification_evidence=s.get("evidence"),
+                output=clean_output,
+                verification_evidence=audit_logger.redact(evidence) if evidence else None,
                 duration_ms=float(s.get("duration_ms", 0.0))
             ))
 

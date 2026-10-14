@@ -139,7 +139,7 @@ fn toggle_vision(enabled: bool) {
 
 #[tauri::command]
 fn get_auth_token() -> Option<String> {
-    ai::get_auth_token()
+    ai::get_session_token()
 }
 
 

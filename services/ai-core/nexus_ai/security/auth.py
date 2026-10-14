@@ -60,10 +60,30 @@ class AuthManager:
         return new_token
 
     def verify_token(self, token: Optional[str]) -> bool:
-        if not token:
+        if not token or not self.token:
             return False
         # Constant-time comparison to prevent timing attacks
         return hmac.compare_digest(token.strip(), self.token)
+
+    def rotate_token(self) -> str:
+        """Rotates session token and persists the new token."""
+        new_token = secrets.token_hex(32)
+        self.token = new_token
+        try:
+            with open(self.secret_path, "w", encoding="utf-8") as f:
+                f.write(new_token)
+        except Exception as e:
+            print(f"[AuthManager] Warning: could not write rotated secret to {self.secret_path}: {e}")
+        return new_token
+
+    def revoke_token(self):
+        """Revokes the current session token immediately."""
+        self.token = ""
+        try:
+            if os.path.exists(self.secret_path):
+                os.remove(self.secret_path)
+        except Exception as e:
+            print(f"[AuthManager] Warning: could not remove secret file on revoke: {e}")
 
     def validate_origin(self, origin: Optional[str]) -> bool:
         """

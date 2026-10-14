@@ -142,3 +142,151 @@ def test_credential_manager_display_hints(tmp_path):
     assert status["openai"]["display_hint"] == "••••1234"
     assert "sk-proj-1234567890abcdef1234" not in str(status)
 
+def test_token_rotation_and_revocation(tmp_path):
+    secret_file = str(tmp_path / ".session_secret")
+    auth = AuthManager(secret_path=secret_file)
+    original_tok = auth.token
+
+    # 1. Rotate
+    new_tok = auth.rotate_token()
+    assert new_tok != original_tok
+    assert auth.verify_token(new_tok) is True
+    assert auth.verify_token(original_tok) is False
+
+    # 2. Revoke
+    auth.revoke_token()
+    assert auth.verify_token(new_tok) is False
+    assert auth.verify_token(original_tok) is False
+
+def test_encrypted_vault_and_sanitization(tmp_path):
+    import json
+    from nexus_ai.security.credentials import CredentialManager
+
+    storage_dir = str(tmp_path / "vault_storage")
+    legacy_file = os.path.join(storage_dir, "vault.json")
+    os.makedirs(storage_dir, exist_ok=True)
+
+    # 1. Simulate legacy unencrypted file
+    with open(legacy_file, "w", encoding="utf-8") as f:
+        json.dump({"openai": "sk-proj-supersecretkey12345"}, f)
+
+    mgr = CredentialManager(storage_dir=storage_dir)
+
+    # Legacy file must be securely wiped and deleted
+    assert not os.path.exists(legacy_file), "Legacy plaintext vault.json must be wiped and unlinked"
+    assert mgr.get_credential("openai") == "sk-proj-supersecretkey12345"
+
+    # Encrypted vault must exist and NOT contain plaintext secret
+    enc_file = os.path.join(storage_dir, "vault.enc")
+    assert os.path.exists(enc_file)
+    with open(enc_file, "rb") as f:
+        raw_bytes = f.read()
+    assert b"sk-proj-supersecretkey12345" not in raw_bytes, "Raw secret must never be plaintext on disk"
+
+    # Rotation and removal
+    assert mgr.rotate_credential("openai", "sk-proj-rotatedkey99999") is True
+    assert mgr.get_credential("openai") == "sk-proj-rotatedkey99999"
+    assert mgr.remove_credential("openai") is True
+    assert mgr.get_credential("openai") is None
+
+def test_teacher_escalation_privacy_policies():
+    from nexus_ai.agent.teacher_controller import (
+        TeacherController, EscalationPolicy, TeacherSelection
+    )
+    from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatResponse
+
+    class DummyProvider(LLMProvider):
+        @property
+        def id(self): return "claude"
+        @property
+        def name(self): return "Claude"
+        def supports_tools(self): return True
+        async def list_models(self): return []
+        async def chat(self, req: ChatRequest): return ChatResponse(content="ok", model="claude-3-5-sonnet")
+        async def stream_chat(self, req): yield ""
+
+    tc = TeacherController()
+    dummy_teacher = DummyProvider()
+
+    # 1. LOCAL_ONLY policy strictly prohibits escalation even on student failure
+    dec_local = tc.evaluate_escalation(
+        user_message="Do CAD task",
+        student_failed=True,
+        is_training_mode=True,
+        teacher_provider=dummy_teacher,
+        policy=EscalationPolicy.LOCAL_ONLY
+    )
+    assert dec_local.should_escalate is False
+    assert "LOCAL_ONLY" in dec_local.reason
+
+    # 2. ASK_BEFORE_ESCALATION requires consent before sending private data
+    dec_consent = tc.evaluate_escalation(
+        user_message="Do CAD task",
+        student_failed=True,
+        is_training_mode=True,
+        teacher_provider=dummy_teacher,
+        policy=EscalationPolicy.ASK_BEFORE_ESCALATION,
+        user_has_consented=False
+    )
+    assert dec_consent.should_escalate is False
+    assert dec_consent.requires_consent is True
+
+    # When user consents, escalation is authorized
+    dec_consented = tc.evaluate_escalation(
+        user_message="Do CAD task",
+        student_failed=True,
+        is_training_mode=True,
+        teacher_provider=dummy_teacher,
+        policy=EscalationPolicy.ASK_BEFORE_ESCALATION,
+        user_has_consented=True
+    )
+    assert dec_consented.should_escalate is True
+
+    # 3. MANUAL_TEACHER blocks automatic escalation unless explicitly prompted
+    dec_manual_auto = tc.evaluate_escalation(
+        user_message="Solve equation",
+        student_failed=True,
+        is_training_mode=True,
+        teacher_provider=dummy_teacher,
+        policy=EscalationPolicy.MANUAL_TEACHER
+    )
+    assert dec_manual_auto.should_escalate is False
+
+    dec_manual_explicit = tc.evaluate_escalation(
+        user_message="@teacher please review this equation",
+        student_failed=False,
+        is_training_mode=True,
+        teacher_provider=dummy_teacher,
+        policy=EscalationPolicy.MANUAL_TEACHER
+    )
+    assert dec_manual_explicit.should_escalate is True
+
+def test_authentication_by_default_enforcement():
+    from starlette.testclient import TestClient
+    from nexus_ai.main import app
+    from nexus_ai.security.auth import auth_manager
+
+    client = TestClient(app)
+
+    # 1. Public endpoints
+    assert client.get("/health").status_code == 200
+
+    # 2. Functional endpoints must require auth by default (401)
+    assert client.get("/config").status_code == 401
+    assert client.post("/chat", json={"message": "hello"}).status_code == 401
+    assert client.get("/agent/tasks").status_code == 401
+    assert client.get("/forge/stats").status_code == 401
+
+    # 3. Authenticated requests with token succeed
+    res = client.get("/config", headers={"X-Nexus-Token": auth_manager.token})
+    assert res.status_code == 200
+
+    # 4. Host validation prevents DNS rebinding (403)
+    res_host = client.get("/health", headers={"Host": "attacker.com"})
+    assert res_host.status_code == 403
+
+    # 5. Origin validation prevents unauthorized web page access (403)
+    res_origin = client.get("/health", headers={"Origin": "http://malicious.website.org"})
+    assert res_origin.status_code == 403
+
+

@@ -2,7 +2,7 @@ import os
 import json
 import time
 import logging
-from typing import Dict, Any, Callable, Optional, Generator, Tuple
+from typing import Dict, Any, Callable, Optional, Generator, Tuple, List
 from nexus_ai.forge.training_config import TrainingConfig
 from nexus_ai.forge.hardware_planner import hardware_planner
 from nexus_ai.forge.adapter_validator import adapter_validator
@@ -12,15 +12,18 @@ logger = logging.getLogger("nexus.forge.worker")
 class RealTrainingWorker:
     """
     Executes real fine-tuning using PyTorch, Transformers, and PEFT.
-    No simulated losses or fake weights. Reports truthful failure if ML dependencies
-    are not installed in the local environment.
+    - True gradient accumulation (gradient_accumulation_steps).
+    - Response-only supervised loss (target masking with -100).
+    - Chat template support for instruction formatting.
+    - Real held-out evaluation loss (never synthetic).
+    - Configurable learning rate warmup and scheduler.
+    - Genuine PEFT adapter weight verification.
     """
     def __init__(self, config: TrainingConfig):
         self.config = config
         self.should_cancel = False
 
     def check_prerequisites(self) -> Tuple[bool, str]:
-
         try:
             import torch
             import transformers
@@ -28,6 +31,50 @@ class RealTrainingWorker:
             return True, "All required ML training libraries (torch, transformers, peft) are available."
         except ImportError as e:
             return False, f"Missing fine-tuning dependency: {e.name}. Install torch, transformers, peft, accelerate to train locally."
+
+    def _prepare_tokenized_example(self, tokenizer: Any, row: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Formats examples using chat template if available, and masks instruction tokens
+        with -100 so loss is computed strictly on response tokens.
+        """
+        import torch
+
+        instruction = row.get("instruction", "")
+        output = row.get("output", "")
+
+        # Format using model chat template if present
+        if hasattr(tokenizer, "apply_chat_template") and getattr(tokenizer, "chat_template", None):
+            try:
+                messages_prompt = [{"role": "user", "content": instruction}]
+                prompt_text = tokenizer.apply_chat_template(messages_prompt, tokenize=False, add_generation_prompt=True)
+                messages_full = [
+                    {"role": "user", "content": instruction},
+                    {"role": "assistant", "content": output}
+                ]
+                full_text = tokenizer.apply_chat_template(messages_full, tokenize=False, add_generation_prompt=False)
+            except Exception:
+                prompt_text = f"### Instruction:\n{instruction}\n\n### Response:\n"
+                full_text = prompt_text + f"{output}{tokenizer.eos_token or ''}"
+        else:
+            prompt_text = f"### Instruction:\n{instruction}\n\n### Response:\n"
+            full_text = prompt_text + f"{output}{tokenizer.eos_token or ''}"
+
+        prompt_enc = tokenizer(prompt_text, truncation=True, max_length=self.config.max_seq_length)
+        prompt_len = len(prompt_enc["input_ids"])
+
+        full_enc = tokenizer(full_text, truncation=True, max_length=self.config.max_seq_length, return_tensors="pt")
+        input_ids = full_enc["input_ids"]
+        labels = input_ids.clone()
+
+        # Response-only loss: mask instruction tokens with -100
+        mask_len = min(prompt_len, input_ids.shape[1])
+        labels[0, :mask_len] = -100
+
+        # Safety: if all labels were masked (e.g. truncated), unmask the last token
+        if (labels == -100).all():
+            labels[0, -1] = input_ids[0, -1]
+
+        return {"input_ids": input_ids, "labels": labels}
 
     def run_training_loop(
         self,
@@ -41,7 +88,7 @@ class RealTrainingWorker:
             raise RuntimeError(msg)
 
         import torch
-        from transformers import AutoTokenizer, AutoModelForCausalLM
+        from transformers import AutoTokenizer, AutoModelForCausalLM, get_cosine_schedule_with_warmup
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
         # 1. Resolve model identity
@@ -54,7 +101,7 @@ class RealTrainingWorker:
         # 2. Determine hardware device & quantization
         hw = hardware_planner.inspect_hardware()
         device = "cuda:0" if hw["cuda_available"] else "cpu"
-        
+
         # Load Tokenizer
         tokenizer = AutoTokenizer.from_pretrained(hf_model_id, trust_remote_code=True)
         if tokenizer.pad_token is None:
@@ -102,7 +149,7 @@ class RealTrainingWorker:
         trainable_params, all_param = peft_model.get_nb_trainable_parameters()
         logger.info(f"Trainable params: {trainable_params} / {all_param} ({100 * trainable_params / all_param:.2f}%)")
 
-        # 4. Prepare and tokenize dataset
+        # 4. Prepare and tokenize dataset with held-out validation split
         if progress_callback:
             progress_callback({"status": "PREPARING_DATASET", "trainable_params": trainable_params, "all_params": all_param})
 
@@ -112,27 +159,43 @@ class RealTrainingWorker:
         if not dataset_rows:
             raise ValueError(f"Dataset at {self.config.dataset_path} contains no valid rows.")
 
-        tokenized_examples = []
-        for row in dataset_rows:
-            prompt_text = f"### Instruction:\n{row.get('instruction', '')}\n\n### Response:\n{row.get('output', '')}"
-            enc = tokenizer(prompt_text, truncation=True, max_length=self.config.max_seq_length, return_tensors="pt")
-            input_ids = enc["input_ids"]
-            labels = input_ids.clone()
-            tokenized_examples.append({"input_ids": input_ids, "labels": labels})
+        # Train / validation split
+        if len(dataset_rows) >= 5:
+            val_size = max(1, int(len(dataset_rows) * 0.15))
+            train_rows = dataset_rows[:-val_size]
+            val_rows = dataset_rows[-val_size:]
+        else:
+            train_rows = dataset_rows
+            val_rows = []
 
-        # 5. Execute genuine training loop
-        peft_model.train()
+        train_examples = [self._prepare_tokenized_example(tokenizer, r) for r in train_rows]
+        val_examples = [self._prepare_tokenized_example(tokenizer, r) for r in val_rows]
+
+        # 5. Execute genuine training loop with functional gradient accumulation
+        accum_steps = max(1, self.config.gradient_accumulation_steps)
+        total_steps = len(train_examples) * self.config.num_epochs
+        total_optimizer_steps = max(1, total_steps // accum_steps)
+
         optimizer = torch.optim.AdamW(peft_model.parameters(), lr=self.config.learning_rate)
+        scheduler = get_cosine_schedule_with_warmup(
+            optimizer,
+            num_warmup_steps=min(self.config.warmup_steps, max(1, total_optimizer_steps // 5)),
+            num_training_steps=total_optimizer_steps
+        )
 
-        total_steps = len(tokenized_examples) * self.config.num_epochs
         step_idx = 0
+        optimizer_step_count = 0
         latest_loss = 0.0
+        val_loss: Optional[float] = None
 
         adapter_dir = os.path.join(self.config.get_output_dir(), f"adapter_{int(time.time())}")
         os.makedirs(adapter_dir, exist_ok=True)
 
+        optimizer.zero_grad()
+        peft_model.train()
+
         for epoch in range(1, self.config.num_epochs + 1):
-            for batch_data in tokenized_examples:
+            for i, batch_data in enumerate(train_examples):
                 if self.should_cancel:
                     logger.info("Training cancelled cooperatively by worker.")
                     return {"status": "CANCELLED", "adapter_dir": None}
@@ -141,13 +204,19 @@ class RealTrainingWorker:
                 b_inputs = batch_data["input_ids"].to(peft_model.device)
                 b_labels = batch_data["labels"].to(peft_model.device)
 
-                optimizer.zero_grad()
                 outputs = peft_model(input_ids=b_inputs, labels=b_labels)
-                loss = outputs.loss
+                # Scale loss by accumulation steps
+                loss = outputs.loss / accum_steps
                 loss.backward()
-                optimizer.step()
 
-                latest_loss = float(loss.item())
+                latest_loss = float(outputs.loss.item())
+
+                # Step optimizer when accumulation boundary reached or on final batch
+                if (step_idx % accum_steps == 0) or (step_idx == total_steps):
+                    optimizer.step()
+                    scheduler.step()
+                    optimizer.zero_grad()
+                    optimizer_step_count += 1
 
                 # Measure actual GPU VRAM if CUDA available
                 vram_alloc = torch.cuda.memory_allocated() / (1024 ** 3) if hw["cuda_available"] else None
@@ -159,12 +228,30 @@ class RealTrainingWorker:
                         "epoch": epoch,
                         "step": step_idx,
                         "total_steps": total_steps,
+                        "optimizer_steps": optimizer_step_count,
                         "train_loss": round(latest_loss, 4),
+                        "val_loss": round(val_loss, 4) if val_loss is not None else None,
+                        "learning_rate": scheduler.get_last_lr()[0],
                         "vram_allocated_gb": round(vram_alloc, 2) if vram_alloc is not None else None,
                         "vram_peak_gb": round(vram_peak, 2) if vram_peak is not None else None
                     })
 
-        # 6. Save legitimate PEFT adapter weights
+            # End of epoch: evaluate real held-out validation loss if validation examples exist
+            if val_examples:
+                peft_model.eval()
+                val_losses: List[float] = []
+                with torch.no_grad():
+                    for v_batch in val_examples:
+                        v_in = v_batch["input_ids"].to(peft_model.device)
+                        v_lbl = v_batch["labels"].to(peft_model.device)
+                        v_out = peft_model(input_ids=v_in, labels=v_lbl)
+                        val_losses.append(float(v_out.loss.item()))
+                if val_losses:
+                    val_loss = sum(val_losses) / len(val_losses)
+                    logger.info(f"Epoch {epoch} held-out validation loss: {val_loss:.4f}")
+                peft_model.train()
+
+        # 6. Save legitimate PEFT adapter weights and tokenizer
         if progress_callback:
             progress_callback({"status": "SAVING", "message": "Saving trained adapter weights..."})
 
@@ -179,13 +266,20 @@ class RealTrainingWorker:
         if not val_ok:
             raise RuntimeError(f"Trained adapter failed verification check: {val_msg}")
 
+        # Clean GPU memory cache
+        if hw["cuda_available"]:
+            try:
+                torch.cuda.empty_cache()
+            except Exception:
+                pass
+
         return {
             "status": "COMPLETED",
             "adapter_dir": adapter_dir,
             "final_train_loss": round(latest_loss, 4),
+            "final_val_loss": round(val_loss, 4) if val_loss is not None else None,
             "total_steps": step_idx,
+            "optimizer_steps": optimizer_step_count,
             "trainable_params": trainable_params,
             "metadata": val_meta
         }
-
-Tuple_Check = Any

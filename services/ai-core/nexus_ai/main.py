@@ -47,8 +47,8 @@ app = FastAPI(title="Nexus AI Core", version="0.1.0")
 # Security Middleware: Loopback validation, DNS rebinding protection, and Token auth
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
-    # Allow preflight, docs, openapi, and healthcheck without auth
-    if request.method == "OPTIONS" or request.url.path in {"/", "/health", "/docs", "/openapi.json"}:
+    # Allow preflight requests without auth
+    if request.method == "OPTIONS":
         return await call_next(request)
 
     # 1. Host Validation (prevent DNS rebinding)
@@ -61,16 +61,18 @@ async def security_middleware(request: Request, call_next):
     if origin and not auth_manager.validate_origin(origin):
         return JSONResponse(status_code=403, content={"detail": f"Forbidden: Origin '{origin}' is not an authorized desktop origin."})
 
-    # 3. Protect all privileged endpoints with session token authentication
-    PRIVILEGED_PREFIXES = (
-        "/automation", "/security", "/agent", "/tools",
-        "/mcp", "/forge", "/config", "/memory", "/rag", "/conversations"
-    )
-    if any(request.url.path.startswith(prefix) for prefix in PRIVILEGED_PREFIXES):
-        auth_hdr = request.headers.get("authorization") or ""
-        token = request.headers.get("x-nexus-token") or (auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else None)
-        if not auth_manager.verify_token(token):
-            return JSONResponse(status_code=401, content={"detail": "Unauthorized: Missing or invalid Nexus security session token."})
+    # Public allowlist for health checks and bootstrap API documentation
+    PUBLIC_ALLOWLIST = {"/", "/health", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
+    req_path = request.url.path.rstrip("/")
+    if req_path == "" or req_path in PUBLIC_ALLOWLIST or request.url.path in PUBLIC_ALLOWLIST:
+        return await call_next(request)
+
+    # 3. Authentication-by-default: Protect all functional endpoints
+    # (Chat, Voice, RAG, Memory, MCP, Missions, Forge, Training, Settings, Diagnostics, Tools, Credentials)
+    auth_hdr = request.headers.get("authorization") or ""
+    token = request.headers.get("x-nexus-token") or (auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else None)
+    if not auth_manager.verify_token(token):
+        return JSONResponse(status_code=401, content={"detail": "Unauthorized: Missing or invalid Nexus security session token."})
 
     return await call_next(request)
 

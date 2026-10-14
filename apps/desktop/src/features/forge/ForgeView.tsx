@@ -111,13 +111,6 @@ export function ForgeView() {
     }
   };
 
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">
       {/* Top Header */}

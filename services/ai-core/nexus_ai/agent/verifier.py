@@ -10,17 +10,21 @@ from nexus_ai.security.permissions import PermissionEngine
 logger = logging.getLogger("nexus.agent.verifier")
 
 class VerificationStatus:
+    VERIFIED_SUCCESS = "VERIFIED_SUCCESS"
+    VERIFIED_FAILURE = "VERIFIED_FAILURE"
+    INCONCLUSIVE = "INCONCLUSIVE"
+    AWAITING_USER_REVIEW = "AWAITING_USER_REVIEW"
     NOT_EVALUATED = "NOT_EVALUATED"
     IN_PROGRESS = "IN_PROGRESS"
-    PASSED = "PASSED"
-    FAILED = "FAILED"
-    INCONCLUSIVE = "INCONCLUSIVE"
-    MANUAL_REVIEW_REQUIRED = "MANUAL_REVIEW_REQUIRED"
+    # Backwards compatibility aliases
+    PASSED = "VERIFIED_SUCCESS"
+    FAILED = "VERIFIED_FAILURE"
 
 class OutcomeVerifier:
     """
     Truthful, evidence-based outcome verifier for autonomous and teacher-student workflows.
     Rejects blind assertions and evaluates observable system state.
+    Never accepts empty evidence collections as verified success.
     """
     def __init__(self):
         pass
@@ -63,12 +67,12 @@ class OutcomeVerifier:
         """
         Validates an entire sequence of trajectory steps for learning eligibility.
         A trajectory is eligible for VERIFIED_SUCCESS only if all tool executions succeeded
-        and all verifiable artifacts exist.
+        and all verifiable artifacts exist. Never interprets empty evidence as success.
         """
         if not steps:
             return {
                 "verified": False,
-                "status": VerificationStatus.FAILED,
+                "status": VerificationStatus.VERIFIED_FAILURE,
                 "evidence": "No execution steps provided for verification."
             }
 
@@ -84,7 +88,7 @@ class OutcomeVerifier:
             if success is False or (isinstance(output, dict) and output.get("status") == "error"):
                 return {
                     "verified": False,
-                    "status": VerificationStatus.FAILED,
+                    "status": VerificationStatus.VERIFIED_FAILURE,
                     "evidence": f"Step {idx+1} ({tool_name or action}) failed: {output}"
                 }
 
@@ -96,10 +100,22 @@ class OutcomeVerifier:
                         resolved = PermissionEngine.validate_path_within_workspace(target_path, workspace_root)
                         if os.path.exists(resolved) and os.path.getsize(resolved) > 0:
                             evidence_items.append(f"Verified created file: {resolved} ({os.path.getsize(resolved)} bytes)")
+                            # For python files, validate syntax into AST
+                            if resolved.endswith(".py"):
+                                try:
+                                    with open(resolved, "r", encoding="utf-8") as pf:
+                                        ast.parse(pf.read())
+                                    evidence_items.append(f"Verified valid Python AST for {resolved}")
+                                except SyntaxError as syn_err:
+                                    return {
+                                        "verified": False,
+                                        "status": VerificationStatus.VERIFIED_FAILURE,
+                                        "evidence": f"Python syntax error in {resolved}: {syn_err.msg} at line {syn_err.lineno}"
+                                    }
                         else:
                             return {
                                 "verified": False,
-                                "status": VerificationStatus.FAILED,
+                                "status": VerificationStatus.VERIFIED_FAILURE,
                                 "evidence": f"File expected at {target_path} was missing or empty after tool execution."
                             }
                     except Exception as e:
@@ -107,19 +123,55 @@ class OutcomeVerifier:
 
             # Check CAD operations
             elif tool_name and ("fusion360" in tool_name or "rhino" in tool_name or "cad" in tool_name):
-                # Verify non-error response and presence of geometry/component/result
                 if not output:
                     return {
                         "verified": False,
                         "status": VerificationStatus.INCONCLUSIVE,
                         "evidence": f"CAD tool {tool_name} returned empty output."
                     }
+                if isinstance(output, dict) and output.get("success") is False:
+                    return {
+                        "verified": False,
+                        "status": VerificationStatus.VERIFIED_FAILURE,
+                        "evidence": f"CAD tool {tool_name} failed: {output.get('error', 'Unknown CAD error')}"
+                    }
                 evidence_items.append(f"CAD tool {tool_name} returned observable output.")
+
+            # Check MCP operations
+            elif tool_name and (tool_name.startswith("mcp_") or "mcp" in tool_name):
+                if output is None:
+                    return {
+                        "verified": False,
+                        "status": VerificationStatus.INCONCLUSIVE,
+                        "evidence": f"MCP tool {tool_name} returned no output or state change."
+                    }
+                if isinstance(output, dict) and output.get("isError"):
+                    return {
+                        "verified": False,
+                        "status": VerificationStatus.VERIFIED_FAILURE,
+                        "evidence": f"MCP tool {tool_name} reported error: {output.get('content')}"
+                    }
+                evidence_items.append(f"MCP tool {tool_name} executed successfully.")
+
+            # Check command operations
+            elif tool_name in ("run_command", "execute_command"):
+                evidence_items.append(f"Command step {tool_name} completed.")
+
+            elif success is True and output:
+                evidence_items.append(f"Tool {tool_name} produced valid output.")
+
+        # Never accept empty verification collections as successful evidence
+        if not evidence_items:
+            return {
+                "verified": False,
+                "status": VerificationStatus.INCONCLUSIVE,
+                "evidence": "INCONCLUSIVE: No observable artifacts or verification evidence generated by steps."
+            }
 
         return {
             "verified": True,
-            "status": VerificationStatus.PASSED,
-            "evidence": "; ".join(evidence_items) if evidence_items else "All steps executed cleanly."
+            "status": VerificationStatus.VERIFIED_SUCCESS,
+            "evidence": "; ".join(evidence_items)
         }
 
     def _check_rule(self, rule: VerificationRule, workspace_root: Optional[str]) -> VerificationResult:

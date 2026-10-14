@@ -23,6 +23,8 @@ class TaskStatus(str, Enum):
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
+    INCONCLUSIVE = "INCONCLUSIVE"
+    AWAITING_USER_REVIEW = "AWAITING_USER_REVIEW"
 
 class TaskStepStatus(str, Enum):
     PENDING = "PENDING"

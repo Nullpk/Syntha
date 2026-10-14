@@ -178,21 +178,37 @@ class AgentOrchestrator:
                         "success": tr.success
                     })
 
-            from nexus_ai.agent.verifier import outcome_verifier
+            from nexus_ai.agent.verifier import outcome_verifier, VerificationStatus
             v_report = outcome_verifier.verify_trajectory_steps(all_step_dicts, workspace_root=task.workspace_root)
 
-            all_steps_ok = all(s.status == TaskStepStatus.COMPLETED for s in task.steps)
-            all_step_verifications_ok = all(
-                all(v.passed for v in s.verification_results) for s in task.steps if s.verification_results
+            v_status = v_report.get("status")
+            v_evidence = v_report.get("evidence", "")
+
+            # A task must not become COMPLETED unless its declared final criteria have been verified.
+            # Never accept empty verification collections as success or bypass via step status.
+            is_verified = (
+                v_status == VerificationStatus.VERIFIED_SUCCESS and
+                v_report.get("verified", False) and
+                all(s.status == TaskStepStatus.COMPLETED for s in task.steps)
             )
 
-            if (v_report.get("verified", False) or (all_steps_ok and all_step_verifications_ok)) and all_steps_ok:
+            if is_verified:
                 task.status = TaskStatus.COMPLETED
                 task.completed_at = time.time()
-                await self._emit_event(task.id, "task_completed", {"evidence": v_report.get("evidence", "All steps and outcome rules verified.")})
+                await self._emit_event(task.id, "task_completed", {"evidence": v_evidence})
+            elif v_status == VerificationStatus.INCONCLUSIVE:
+                task.status = TaskStatus.INCONCLUSIVE
+                task.error = f"Outcome inconclusive: {v_evidence}"
+                task.completed_at = time.time()
+                await self._emit_event(task.id, "task_inconclusive", {"evidence": v_evidence})
+            elif v_status == VerificationStatus.AWAITING_USER_REVIEW:
+                task.status = TaskStatus.AWAITING_USER_REVIEW
+                task.error = f"Outcome requires user review: {v_evidence}"
+                task.completed_at = time.time()
+                await self._emit_event(task.id, "task_awaiting_review", {"evidence": v_evidence})
             else:
                 task.status = TaskStatus.FAILED
-                task.error = f"Final outcome verification failed: {v_report.get('evidence')}"
+                task.error = f"Final outcome verification failed: {v_evidence}"
                 task.completed_at = time.time()
                 await self._emit_event(task.id, "task_failed", {"error": task.error})
 

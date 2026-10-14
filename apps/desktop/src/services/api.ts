@@ -35,10 +35,10 @@ class ApiClient {
     this.initToken();
   }
 
-  private async initToken(): Promise<void> {
-    if (this.tokenLoaded) return;
+  private async initToken(forceRefresh: boolean = false): Promise<void> {
+    if (this.tokenLoaded && !forceRefresh) return;
     try {
-      // 1. Try Tauri invoke if in Tauri environment
+      // 1. In Tauri environment, securely fetch session capability from native bridge
       if (typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__) {
         try {
           const { invoke } = await import('@tauri-apps/api/core');
@@ -50,23 +50,23 @@ class ApiClient {
           }
         } catch (_) {}
       }
-      // 2. Fall back to local storage
-      if (typeof window !== 'undefined' && window.localStorage) {
-        const stored = localStorage.getItem('nexus_session_token');
-        if (stored) {
-          this.token = stored;
-        }
+      // 2. In Vite dev mode, allow environment-provided capability without writing to disk/localStorage
+      if (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_NEXUS_SESSION_TOKEN) {
+        this.token = (import.meta as any).env.VITE_NEXUS_SESSION_TOKEN;
       }
     } finally {
       this.tokenLoaded = true;
     }
   }
 
-  public setToken(token: string) {
+  public setToken(token: string | null) {
+    // Strictly in-memory session capability: never persist to localStorage
     this.token = token;
-    if (typeof window !== 'undefined' && window.localStorage) {
-      localStorage.setItem('nexus_session_token', token);
-    }
+  }
+
+  public clearToken() {
+    this.token = null;
+    this.tokenLoaded = false;
   }
 
   public getToken(): string | null {
@@ -93,7 +93,7 @@ class ApiClient {
     return headers;
   }
 
-  private async request<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+  private async request<T = any>(path: string, options: RequestInit = {}, isRetry: boolean = false): Promise<T> {
     const url = `${this.baseUrl}${path.startsWith('/') ? path : '/' + path}`;
     const customHeaders = (options.headers as Record<string, string>) || {};
     const headers = await this.getHeaders(customHeaders);
@@ -105,6 +105,12 @@ class ApiClient {
       });
 
       if (!response.ok) {
+        // Backend restart / token rotation recovery: attempt one re-auth sync
+        if (response.status === 401 && !isRetry) {
+          await this.initToken(true);
+          return this.request<T>(path, options, true);
+        }
+
         let errData = null;
         try {
           errData = await response.json();
@@ -123,6 +129,41 @@ class ApiClient {
     } catch (err: any) {
       if (err instanceof ApiError) throw err;
       throw new ApiError(err.message || 'Network connection failed', 0, err);
+    }
+  }
+
+  /**
+   * Authenticated streaming request for LLM generation or agent events
+   */
+  public async stream(
+    path: string,
+    body: any,
+    onChunk: (chunk: string) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const url = `${this.baseUrl}${path.startsWith('/') ? path : '/' + path}`;
+    const headers = await this.getHeaders();
+
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal,
+    });
+
+    if (!response.ok) {
+      throw new ApiError(`Stream failed: ${response.statusText}`, response.status);
+    }
+
+    if (!response.body) return;
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const text = decoder.decode(value, { stream: true });
+      onChunk(text);
     }
   }
 
@@ -184,7 +225,7 @@ class ApiClient {
   }
 
   // Agent Missions & Tasks
-  public async getTasks(): Promise<any[]> {
+  public async getTasks(): Promise<any> {
     return this.get('/agent/tasks');
   }
 
@@ -209,7 +250,7 @@ class ApiClient {
   }
 
   // Memory
-  public async getMemories(query?: string): Promise<any[]> {
+  public async getMemories(query?: string): Promise<any> {
     const path = query ? `/memory/search?query=${encodeURIComponent(query)}` : '/memory/list';
     return this.get(path);
   }
@@ -236,15 +277,15 @@ class ApiClient {
     return this.get('/forge/stats');
   }
 
-  public async getForgeTrajectories(): Promise<any[]> {
+  public async getForgeTrajectories(): Promise<any> {
     return this.get('/forge/trajectories');
   }
 
-  public async getForgeSkills(): Promise<any[]> {
+  public async getForgeSkills(): Promise<any> {
     return this.get('/forge/skills');
   }
 
-  public async getForgeJobs(): Promise<any[]> {
+  public async getForgeJobs(): Promise<any> {
     return this.get('/forge/train/jobs');
   }
 
@@ -257,7 +298,7 @@ class ApiClient {
   }
 
   // Conversations & Chat
-  public async getConversations(): Promise<any[]> {
+  public async getConversations(): Promise<any> {
     return this.get('/conversations');
   }
 

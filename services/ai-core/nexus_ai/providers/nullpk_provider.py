@@ -124,32 +124,28 @@ class NullpkProvider(LLMProvider):
         if os.path.exists(target_path):
             try:
                 if self.llama_engine is None or getattr(self, "_loaded_path", None) != target_path:
-                    from llama_cpp import Llama
-                    print(f"[Nullpk] Loading standalone model from {target_path}...")
-                    try:
-                        self.llama_engine = Llama(
-                            model_path=target_path,
-                            n_ctx=4096,
-                            n_gpu_layers=-1, # Automatically offload to GPU if available
-                            chat_format="chatml",
-                            verbose=False
-                        )
-                    except Exception as gpu_err:
-                        print(f"[Nullpk] GPU offload notice ({gpu_err}), running on optimized CPU...")
-                        self.llama_engine = Llama(
-                            model_path=target_path,
-                            n_ctx=4096,
-                            n_gpu_layers=0, # Pure CPU execution
-                            chat_format="chatml",
-                            verbose=False
-                        )
+                    import asyncio
+                    from llama_cpp import Llama, llama_supports_gpu_offload
+                    gpu_supported = llama_supports_gpu_offload()
+                    cpu_threads = max(1, min(8, (os.cpu_count() or 4) - 1))
+                    logger.info(f"[Nullpk] Loading standalone model from {target_path} (GPU offload: {gpu_supported}, threads: {cpu_threads})...")
+                    self.llama_engine = Llama(
+                        model_path=target_path,
+                        n_ctx=2048,
+                        n_threads=cpu_threads,
+                        n_gpu_layers=-1 if gpu_supported else 0,
+                        chat_format="chatml",
+                        verbose=False
+                    )
                     self._loaded_path = target_path
 
+                import asyncio
                 messages = [{"role": m.role, "content": m.content} for m in request.messages]
-                output = self.llama_engine.create_chat_completion(
+                output = await asyncio.to_thread(
+                    self.llama_engine.create_chat_completion,
                     messages=messages,
                     temperature=request.temperature,
-                    max_tokens=request.max_tokens or 2048
+                    max_tokens=request.max_tokens or 1024
                 )
                 content = output["choices"][0]["message"]["content"]
                 return ChatResponse(

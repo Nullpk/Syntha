@@ -26,6 +26,19 @@ class LearningState(str, Enum):
     TASK_FAILED = "TASK_FAILED"
     TASK_CANCELLED = "TASK_CANCELLED"
 
+class EscalationPolicy(str, Enum):
+    LOCAL_ONLY = "LOCAL_ONLY"
+    ASK_BEFORE_ESCALATION = "ASK_BEFORE_ESCALATION"
+    APPROVED_AUTO_ESCALATION = "APPROVED_AUTO_ESCALATION"
+    MANUAL_TEACHER = "MANUAL_TEACHER"
+
+class TeacherExecutionStage(str, Enum):
+    TEACHER_ANSWERED = "TEACHER_ANSWERED"
+    TEACHER_GENERATED_PLAN = "TEACHER_GENERATED_PLAN"
+    TEACHER_CALLED_TOOL = "TEACHER_CALLED_TOOL"
+    TOOL_EXECUTED_SUCCESSFULLY = "TOOL_EXECUTED_SUCCESSFULLY"
+    FINAL_OBJECTIVE_VERIFIED = "FINAL_OBJECTIVE_VERIFIED"
+
 class TeacherSelection(BaseModel):
     provider_id: str
     model_id: str
@@ -127,10 +140,13 @@ class TeacherController:
         missing_capabilities: Optional[List[str]] = None,
         is_training_mode: bool = False,
         teacher_provider: Optional[LLMProvider] = None,
-        teacher_id: Optional[str] = None
+        teacher_id: Optional[str] = None,
+        policy: EscalationPolicy = EscalationPolicy.ASK_BEFORE_ESCALATION,
+        user_has_consented: bool = False
     ) -> EscalationDecision:
         """
         Evaluates whether a task should escalate to a cloud Teacher.
+        Enforces user privacy policy (LOCAL_ONLY, ASK_BEFORE_ESCALATION, APPROVED_AUTO_ESCALATION, MANUAL_TEACHER).
         """
         msg_low = user_message.lower()
         explicit_teacher = "@teacher" in msg_low or msg_low.startswith("teacher:") or "ask teacher" in msg_low
@@ -141,8 +157,24 @@ class TeacherController:
                 reason="No Teacher provider is configured in Nexus settings."
             )
 
+        # 1. LOCAL_ONLY policy strictly prohibits any external cloud escalation
+        if policy == EscalationPolicy.LOCAL_ONLY:
+            return EscalationDecision(
+                should_escalate=False,
+                reason="Escalation blocked: user privacy policy is set to LOCAL_ONLY."
+            )
+
+        # 2. MANUAL_TEACHER: only escalate if user explicitly prompted with teacher prefix/@teacher
+        if policy == EscalationPolicy.MANUAL_TEACHER and not explicit_teacher:
+            return EscalationDecision(
+                should_escalate=False,
+                reason="Escalation blocked: MANUAL_TEACHER policy requires explicit @teacher prompt."
+            )
+
+        selection = self.resolve_teacher_selection(teacher_provider, teacher_id)
+
+        # 3. Explicit request by user
         if explicit_teacher:
-            selection = self.resolve_teacher_selection(teacher_provider, teacher_id)
             return EscalationDecision(
                 should_escalate=True,
                 reason="User explicitly requested Teacher assistance.",
@@ -150,20 +182,19 @@ class TeacherController:
                 target_teacher=selection
             )
 
-        if student_failed and is_training_mode:
-            selection = self.resolve_teacher_selection(teacher_provider, teacher_id)
+        # 4. Student failure or missing capabilities in training mode
+        trigger = (student_failed or bool(missing_capabilities)) and is_training_mode
+        if trigger:
+            if policy == EscalationPolicy.ASK_BEFORE_ESCALATION and not user_has_consented:
+                return EscalationDecision(
+                    should_escalate=False,
+                    reason="User consent required before transferring task data to external Teacher provider.",
+                    requires_consent=True,
+                    target_teacher=selection
+                )
             return EscalationDecision(
                 should_escalate=True,
-                reason="Student encountered execution failure in training mode.",
-                requires_consent=False,
-                target_teacher=selection
-            )
-
-        if missing_capabilities and is_training_mode:
-            selection = self.resolve_teacher_selection(teacher_provider, teacher_id)
-            return EscalationDecision(
-                should_escalate=True,
-                reason=f"Missing local capabilities: {', '.join(missing_capabilities)}",
+                reason="Student failure in training mode; escalation authorized by policy.",
                 requires_consent=False,
                 target_teacher=selection
             )
