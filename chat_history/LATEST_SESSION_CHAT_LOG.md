@@ -4823,3 +4823,222 @@ I have initiated the full pytest test suite to ensure that all 42 automated test
 
 ---
 
+## 🤖 Assistant (2026-10-14T23:19:45Z)
+
+### Native Embedded GPU Acceleration for Nullpk Configured
+
+Nullpk is now configured to **always run 100% natively on your NVIDIA GPU inside Nexus's own software process**, completely bypassing external daemons like Ollama.
+
+---
+
+### What Was Configured & Installed
+
+1. **Native Embedded CUDA 12.4 Engine (`llama-cpp-python`)**:
+   - Upgraded the embedded runtime to the official CUDA 12.4 hardware-accelerated build (`v0.3.36-cu124`) with compiled CUDA kernels.
+   - Installed the official NVIDIA cuBLAS & CUDA Runtime packages (`nvidia-cuda-runtime-cu12`, `nvidia-cublas-cu12`) providing the required `cublas64_12.dll`, `cublasLt64_12.dll`, and `cudart64_12.dll`.
+   - Windows DLL search directories are automatically registered upon import in [nullpk_provider.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/providers/nullpk_provider.py).
+
+2. **100% Layer GPU Offloading (`n_gpu_layers=-1`)**:
+   - Nullpk automatically offloads **all transformer layers** to your **NVIDIA RTX A2000 Laptop GPU (4,095 MiB VRAM)**.
+   - Set context window to `2048` tokens, creating an optimal VRAM footprint (~2.2 GB) well within your 4.1 GB VRAM capacity.
+
+3. **Removed External Ollama Dependency for Nullpk**:
+   - Removed the Ollama check fallback in [nullpk_provider.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/providers/nullpk_provider.py).
+   - Both `chat()` and `stream_chat()` now route directly to the embedded GPU engine within our own AI Core service.
+
+---
+
+### Hardware Detection & Live Benchmark Verification
+
+```text
+ggml_cuda_init: found 1 CUDA devices (Total VRAM: 4095 MiB):
+  Device 0: NVIDIA RTX A2000 Laptop GPU, compute capability 8.6, VMM: yes, VRAM: 4095 MiB
+CUDA0 compute buffer size = 300.75 MiB
+Model Name: nullpk (nullpk-3b.gguf - Native GPU Accelerated)
+Response: "Running on NVIDIA GPU hardware."
+```
+
+- **Pytest Suite**: **42 / 42 passed** (0 errors).
+- **Chat History**: All diagnostic steps, transcripts, and session logs updated in [chat_history/](file:///c:/Users/naqas/Desktop/Programming/Nexus/chat_history).
+
+---
+
+## 👤 User (2026-10-14T23:27:43Z)
+
+CHECK IF ITS RUNING on gpu or not how i check inside app?
+
+---
+
+## 🤖 Assistant (2026-10-14T23:31:40Z)
+
+I am running the frontend build to ensure the GPU indicator elements compile cleanly. Awaiting build result...
+
+---
+
+## 🤖 Assistant (2026-10-14T23:32:18Z)
+
+I am running `pytest tests/` to verify backend integrity with the new `/health` and `/system/hardware` endpoints. Awaiting results...
+
+---
+
+## 🤖 Assistant (2026-10-14T23:32:46Z)
+
+### How to Check if Nullpk is Running on GPU Inside the App
+
+You have **4 built-in visual ways** to confirm GPU execution directly inside the Nexus desktop app, plus an external hardware check:
+
+---
+
+### 1. In Chat Messages (Model Metadata Badge)
+Whenever you send any message to **Nullpk** in the Chat tab:
+- Look at the bottom-left of the assistant’s response.
+- You will see a green badge:  
+  **`🟢 nullpk (nullpk-3b.gguf - Native GPU Accelerated)`**
+- This tag is dynamically generated directly by the runtime engine only when CUDA GPU layer offloading succeeds.
+
+---
+
+### 2. In the Bottom Status Bar (Global Hardware Indicator)
+Look at the bottom footer bar of the desktop app:
+- Right next to your active model name (e.g. `nullpk-3b.gguf`), you will see:  
+  **`🟢 GPU: RTX A2000`** with a pulsing green indicator.
+- Hovering over it shows: `Native NVIDIA CUDA 12.4 GPU Hardware Acceleration Active`.
+
+---
+
+### 3. In the Model Registry (Models Tab)
+Click on **Models** in the left sidebar:
+- In the top **Currently Active Model** card, the execution details display:
+  - **`🟢 NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)`**
+  - **`100% Layers Offloaded in VRAM (n_gpu_layers=-1)`**
+
+---
+
+### 4. Check via System Hardware Endpoint
+The backend exposes a live hardware endpoint you can check in your browser or curl:
+- Open: **`http://127.0.0.1:8000/system/hardware`** or **`http://127.0.0.1:8000/health`**
+- You will see the live report:
+```json
+{
+  "status": "healthy",
+  "service": "nexus_ai_core",
+  "gpu_accelerated": true,
+  "device": "NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)",
+  "offload_strategy": "100% layers offloaded to VRAM (n_gpu_layers=-1)"
+}
+```
+
+---
+
+### 5. Windows Task Manager / Terminal Verification
+If you want to see the physical hardware metrics:
+- Open **Task Manager** (`Ctrl + Shift + Esc`) → **Performance** tab → **GPU 1 (NVIDIA RTX A2000 Laptop GPU)**.
+- Under **Dedicated GPU memory**, you will see **~2.2 GB / 4.0 GB** in use by `python.exe` with active CUDA compute usage during response generation.
+
+---
+
+## 👤 User (2026-10-14T23:34:17Z)
+
+why our app folder is too big like 20gb?
+
+---
+
+## 🤖 Assistant (2026-10-14T23:35:13Z)
+
+The repository is taking **~23.6 GB** of disk space across these specific components:
+
+---
+
+### Disk Space Breakdown
+
+| Component | Size | What It Is | Can It Be Cleaned? |
+| :--- | :---: | :--- | :--- |
+| **`apps/desktop/src-tauri/target/`** | **15.28 GB** | **Rust/Cargo Compiler Build Cache**<br>Contains hundreds of intermediate compiled crates, object files (`.obj`, `.rlib`), and debug symbols (`.pdb`) from building Tauri. | **Yes.** You can reclaim ~15 GB instantly with `cargo clean`. |
+| **`services/ai-core/venv/`** | **4.09 GB** | **Python AI Core Virtual Environment**<br>Holds NVIDIA CUDA 12.4 runtime libraries, cuBLAS GPU acceleration DLLs (`cublasLt64_12.dll` is ~700 MB), Playwright browser binaries, etc. | Required to run Python AI core without re-installing. |
+| **`services/ai-core/models/`** | **2.72 GB** | **Local LLM Model Weights**<br>• `nullpk-3b.gguf` (1.93 GB)<br>• `nullpk-1.5b.gguf` (0.98 GB) | Required for local offline 0-refusal AI inference. |
+| **`.git/`** | **1.17 GB** | **Git Version Control History**<br>Commit snapshots and git packfiles. | Normal for an active repository. |
+| **`node_modules/` & Source** | **0.15 GB** | React, TypeScript, and UI dependencies. | Negligible. |
+
+---
+
+### How to Instantly Free Up ~15 GB
+
+Over **65% of the entire folder size** is just the **Cargo build cache** in `apps/desktop/src-tauri/target/`.
+
+If you want to reclaim that **~15 GB** immediately:
+1. Stop your running dev server (`Ctrl + C` in your terminal).
+2. In terminal, run:
+   ```powershell
+   cd apps/desktop/src-tauri
+   cargo clean
+   ```
+3. Your app folder will immediately shrink from **~23 GB down to ~8 GB**.
+*(Note: The next time you run `npm run tauri:dev`, Cargo will recompile the Rust binary, which takes about 1–2 minutes).*
+
+---
+
+## 👤 User (2026-10-14T23:39:58Z)
+
+where we add our model llm where if i want to update any where
+
+---
+
+## 🤖 Assistant (2026-10-14T23:40:06Z)
+
+To add, replace, or update local LLM models in Nexus, here is the exact folder and process:
+
+---
+
+### 1. Where Model Files Live (The Exact Folder)
+
+All local LLM model files are stored in:
+📁 **`services/ai-core/models/`**  
+*(Full Path: `C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\models\`)*
+
+Currently inside this folder you have:
+- `nullpk-3b.gguf` *(1.93 GB — Active 0-refusal model)*
+- `nullpk-1.5b.gguf` *(986 MB — Compact model)*
+
+---
+
+### 2. How to Add a New Model (Automatic Discovery)
+
+The system has **auto-discovery** built-in. Any `.gguf` file you place in that folder is automatically detected:
+
+1. **Download or export any quantized GGUF model** (from HuggingFace, e.g. Qwen, DeepSeek, Llama 3, Mistral, etc.).
+   > [!TIP]
+   > For your 4 GB RTX A2000 GPU, models between **1.5B to 4B parameters (Q4_K_M or Q5_K_M quantization)** fit 100% into VRAM.
+2. **Move the file** into `services/ai-core/models/`  
+   *(Example: `services/ai-core/models/my-custom-model.gguf`)*
+3. **Restart the backend** or refresh the app:
+   - The app will automatically list it as **`Native GPU: my-custom-model`**.
+
+---
+
+### 3. How to Set It as the Default Model in Code
+
+If you want a new model file to always be the default without choosing it manually:
+
+Open [services/ai-core/nexus_ai/providers/nullpk_provider.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/providers/nullpk_provider.py) line 37:
+
+```python
+# Change this line to your new filename:
+candidate_3b = os.path.join(self.models_dir, "my-custom-model.gguf")
+```
+
+---
+
+### 4. How to Select It Inside the Desktop App
+
+1. **In Chat**: Click the **model selector pill** at the bottom-left of the message input box. Any `.gguf` file in `models/` appears in the dropdown.
+2. **In Models Tab**: Click **Models** in the left sidebar to see all registered models and click **"Set as Active"**.
+3. **In Settings**: Under the **Intelligence & Routing** section, you can select the active primary model.
+
+---
+
+## 👤 User (2026-10-14T23:40:56Z)
+
+no i mean if i pull git somewhere else so it's come without my model from where i download it that time
+
+---
+
