@@ -98,11 +98,11 @@ export function McpView() {
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">
       {/* Top Header */}
-      <div className="h-12 px-6 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-main)] shrink-0">
-        <div className="flex items-center gap-3">
-          <h2 className="nexus-h2 text-[15px]">Model Context Protocol (MCP) & Tool Integrations</h2>
+      <div className="h-auto min-h-12 py-2 px-3 sm:px-6 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-main)] shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <h2 className="nexus-h2 text-[14px] sm:text-[15px]">Model Context Protocol (MCP) & Tool Integrations</h2>
           <Badge variant="neutral" size="sm">
-            {servers.length} Connected Servers
+            {servers.length} Servers
           </Badge>
         </div>
 
@@ -126,8 +126,8 @@ export function McpView() {
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-5xl mx-auto space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6">
           {/* Info Card */}
           <Card className="p-4 bg-[var(--bg-surface-elevated)] border-[var(--border-subtle)]">
             <div className="flex items-start gap-3">
@@ -160,7 +160,7 @@ export function McpView() {
                 const isExpanded = expandedServer === srv.id;
                 return (
                   <Card key={srv.id} className="overflow-hidden">
-                    <div className="p-4 flex items-center justify-between">
+                    <div className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-0">
                       <div className="flex items-center gap-3">
                         <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-primary)] font-mono text-[11px]">
                           RPC

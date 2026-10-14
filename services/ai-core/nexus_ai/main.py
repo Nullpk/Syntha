@@ -1,4 +1,6 @@
 import os
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
 import asyncio
 
 # Native zero-dependency .env loader
@@ -33,6 +35,8 @@ from nexus_ai.security import auth_manager, ExecutionMode
 from nexus_ai.vision.vlm import vlm_engine
 from nexus_ai.voice.realtime import omni_server
 from nexus_ai.agent.memory import MemoryScope
+import time
+from nexus_ai.agent.conversation_store import conversation_store
 from fastapi.responses import Response
 from typing import List, Dict, Any, Optional
 
@@ -138,10 +142,22 @@ class ConfigRequest(BaseModel):
     artbloom_api_key: str = None
     gemini_api_key: str = None
 
+@app.get("/config")
+async def get_config():
+    return {
+        "openai_api_key": os.environ.get("OPENAI_API_KEY", "") or getattr(providers.get("openai"), "api_key", "") or "",
+        "claude_api_key": os.environ.get("ANTHROPIC_API_KEY", "") or getattr(providers.get("claude"), "api_key", "") or "",
+        "gemini_api_key": os.environ.get("GEMINI_API_KEY", "") or getattr(providers.get("gemini"), "api_key", "") or "",
+        "artbloom_api_key": os.environ.get("ARTBLOOM_API_KEY", "") or getattr(providers.get("artbloom"), "api_key", "") or "",
+    }
+
 @app.post("/config")
 async def update_config(request: ConfigRequest):
+    env_updates = {}
+
     if request.openai_api_key:
         providers["openai"] = OpenAIProvider(api_key=request.openai_api_key)
+        env_updates["OPENAI_API_KEY"] = request.openai_api_key
         if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "openai":
             router.teacher_provider = providers["openai"]
         if router.provider.id == "openai":
@@ -149,16 +165,44 @@ async def update_config(request: ConfigRequest):
             
     if request.claude_api_key:
         providers["claude"] = ClaudeProvider(api_key=request.claude_api_key)
+        env_updates["ANTHROPIC_API_KEY"] = request.claude_api_key
         if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "claude":
             router.teacher_provider = providers["claude"]
             
     if request.artbloom_api_key:
         providers["artbloom"] = ArtbloomProvider(api_key=request.artbloom_api_key)
+        env_updates["ARTBLOOM_API_KEY"] = request.artbloom_api_key
         
     if request.gemini_api_key:
         providers["gemini"] = GeminiProvider(api_key=request.gemini_api_key)
+        env_updates["GEMINI_API_KEY"] = request.gemini_api_key
         if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "gemini":
             router.teacher_provider = providers["gemini"]
+
+    # Persist to .env file
+    if env_updates and os.path.exists(_env_path):
+        try:
+            with open(_env_path, "r", encoding="utf-8") as f:
+                lines = f.readlines()
+            new_lines = []
+            seen = set()
+            for line in lines:
+                matched = False
+                for k, v in env_updates.items():
+                    if line.strip().startswith(f"{k}="):
+                        new_lines.append(f"{k}={v}\n")
+                        seen.add(k)
+                        matched = True
+                        break
+                if not matched:
+                    new_lines.append(line)
+            for k, v in env_updates.items():
+                if k not in seen:
+                    new_lines.append(f"{k}={v}\n")
+            with open(_env_path, "w", encoding="utf-8") as f:
+                f.writelines(new_lines)
+        except Exception as e:
+            print(f"[Config] Notice: failed to persist to .env: {e}")
         
     return {"status": "success"}
 
@@ -274,6 +318,56 @@ class AgentChatRequest(BaseModel):
     provider_id: str = "openai"
     teacher_id: str = "claude"
     training_mode: bool = False
+    conversation_id: Optional[str] = None
+    model: Optional[str] = None
+
+class CreateConversationRequest(BaseModel):
+    id: Optional[str] = None
+    title: Optional[str] = "New Conversation"
+    model: Optional[str] = "nullpk-3b.gguf"
+    messages: Optional[List[Dict[str, Any]]] = None
+
+class UpdateConversationRequest(BaseModel):
+    title: str
+
+@app.get("/conversations")
+async def list_conversations():
+    return {"conversations": conversation_store.list_conversations()}
+
+@app.get("/conversations/{conv_id}")
+async def get_conversation(conv_id: str):
+    conv = conversation_store.get_conversation(conv_id)
+    if not conv:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return conv
+
+@app.post("/conversations")
+async def create_conversation(req: CreateConversationRequest):
+    conv_id = req.id or f"conv-{int(time.time()*1000)}"
+    conv = conversation_store.create_conversation(
+        conv_id=conv_id,
+        title=req.title or "New Conversation",
+        model=req.model or "nullpk-3b.gguf",
+        initial_messages=req.messages
+    )
+    return conv
+
+@app.put("/conversations/{conv_id}")
+async def update_conversation(conv_id: str, req: UpdateConversationRequest):
+    success = conversation_store.update_title(conv_id, req.title)
+    if not success:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {"status": "success"}
+
+@app.delete("/conversations/{conv_id}")
+async def delete_conversation(conv_id: str):
+    success = conversation_store.delete_conversation(conv_id)
+    return {"status": "success", "deleted": success}
+
+@app.delete("/conversations/{conv_id}/messages")
+async def clear_conversation_messages(conv_id: str):
+    conversation_store.clear_messages(conv_id)
+    return {"status": "success"}
 
 @app.post("/agent/memory")
 async def add_memory(request: MemoryFactRequest):
@@ -291,20 +385,43 @@ async def health_check():
 
 @app.post("/agent/chat")
 async def agent_chat(request: AgentChatRequest):
+    print(f"[agent_chat] Received request: provider={request.provider_id}, model={request.model}")
     provider = providers.get(request.provider_id)
     if not provider:
         return ChatResponse(content=f"Provider '{request.provider_id}' not found.", model="error")
         
     teacher_provider = providers.get(request.teacher_id, providers.get("claude", providers.get("openai")))
     try:
+        if request.conversation_id:
+            conversation_store.append_message(
+                request.conversation_id, 
+                {"role": "user", "content": request.user_message}
+            )
+
+        print(f"[agent_chat] Calling router.process_message with provider {provider.name}...")
         response = await router.process_message(
             request.user_message,
             session_history=request.session_history,
             training_mode=request.training_mode,
             teacher_id=request.teacher_id,
             provider=provider,
-            teacher_provider=teacher_provider
+            teacher_provider=teacher_provider,
+            model=request.model
         )
+
+        # Record assistant response in backend SQLite if conversation_id provided
+        if request.conversation_id:
+            tools_used = getattr(response, "tools_used", None)
+            conversation_store.append_message(
+                request.conversation_id,
+                {
+                    "role": "assistant",
+                    "content": response.content,
+                    "model": response.model,
+                    "toolsUsed": tools_used
+                }
+            )
+
         return response
     except Exception as e:
         print(f"[AI-Core Error in agent_chat]: {e}")

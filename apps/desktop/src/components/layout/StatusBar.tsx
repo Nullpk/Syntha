@@ -42,40 +42,40 @@ export function StatusBar({
 
         {/* Active agent tasks */}
         {activeTasksCount > 0 && (
-          <div className="flex items-center gap-1 text-[var(--accent-primary)] font-medium">
+          <div className="hidden sm:flex items-center gap-1 text-[var(--accent-primary)] font-medium">
             <Activity size={12} className="animate-spin" />
-            <span>{activeTasksCount} Agent Task{activeTasksCount > 1 ? 's' : ''} Active</span>
+            <span>{activeTasksCount} Active</span>
           </div>
         )}
 
         {/* Forge training */}
         {isTrainingActive && (
-          <div className="flex items-center gap-1 text-[var(--status-warning)] font-medium">
+          <div className="hidden md:flex items-center gap-1 text-[var(--status-warning)] font-medium">
             <Cpu size={12} className="animate-pulse" />
             <span>Training Active (QLoRA)</span>
           </div>
         )}
       </div>
 
-      <div className="flex items-center gap-4">
+      <div className="flex items-center gap-2 sm:gap-4">
         {isVisionActive && (
-          <span className="text-[10px] text-[var(--accent-primary)] flex items-center gap-1">
+          <span className="text-[10px] text-[var(--accent-primary)] hidden md:flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent-primary)] animate-ping" />
-            Vision Stream (xcap)
+            Vision (xcap)
           </span>
         )}
 
         {isVoiceActive && (
           <span className="text-[10px] text-[var(--status-error)] flex items-center gap-1">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-error)]" />
-            Omni Voice Realtime
+            Voice Active
           </span>
         )}
 
         {/* Security & Isolation */}
-        <div className="flex items-center gap-1 text-[var(--text-secondary)]">
+        <div className="hidden sm:flex items-center gap-1 text-[var(--text-secondary)]">
           <ShieldCheck size={12} className="text-[var(--status-success)]" />
-          <span>Local-First Encrypted</span>
+          <span>Encrypted</span>
         </div>
       </div>
     </footer>

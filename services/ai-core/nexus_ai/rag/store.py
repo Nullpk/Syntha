@@ -26,23 +26,29 @@ class VectorStore:
         )
 
     def search(self, query: str, limit: int = 5, where_filter: Dict[str, Any] = None) -> List[Dict[str, Any]]:
-        results = self.collection.query(
-            query_texts=[query],
-            n_results=limit,
-            where=where_filter
-        )
-        
-        # Format results
-        formatted_results = []
-        if results and "documents" in results and results["documents"]:
-            for i, doc in enumerate(results["documents"][0]):
-                meta = results["metadatas"][0][i] if "metadatas" in results and results["metadatas"] else {}
-                formatted_results.append({
-                    "content": doc,
-                    "metadata": meta,
-                    "distance": results["distances"][0][i] if "distances" in results else None
-                })
-        return formatted_results
+        try:
+            if self.collection.count() == 0:
+                return []
+            results = self.collection.query(
+                query_texts=[query],
+                n_results=limit,
+                where=where_filter
+            )
+            
+            # Format results
+            formatted_results = []
+            if results and "documents" in results and results["documents"]:
+                for i, doc in enumerate(results["documents"][0]):
+                    meta = results["metadatas"][0][i] if "metadatas" in results and results["metadatas"] else {}
+                    formatted_results.append({
+                        "content": doc,
+                        "metadata": meta,
+                        "distance": results["distances"][0][i] if "distances" in results else None
+                    })
+            return formatted_results
+        except Exception as e:
+            print(f"[VectorStore] search notice: {e}")
+            return []
 
     def ingest_directory(self, directory_path: str, extensions: List[str] = [".md", ".txt", ".py", ".ts", ".js", ".rs"]):
         chunks = []

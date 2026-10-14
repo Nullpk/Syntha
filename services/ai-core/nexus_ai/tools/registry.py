@@ -15,7 +15,8 @@ from nexus_ai.tools.builtin.system_tools import (
 )
 from nexus_ai.tools.builtin.browser_tools import (
     get_browser_tools_definitions,
-    execute_browse_page
+    execute_browse_page,
+    execute_open_browser
 )
 from nexus_ai.tools.builtin.cad_tools import (
     get_cad_tools_definitions,
@@ -53,6 +54,8 @@ class ToolRegistry:
         for tool_def in get_browser_tools_definitions():
             if tool_def.name == "browse_page":
                 self.register(tool_def, execute_browse_page)
+            elif tool_def.name == "open_browser":
+                self.register(tool_def, execute_open_browser)
 
         # CAD tools
         for tool_def in get_cad_tools_definitions():

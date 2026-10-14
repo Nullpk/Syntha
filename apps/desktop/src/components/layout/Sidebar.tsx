@@ -76,30 +76,47 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        'h-full bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex flex-col shrink-0 transition-all duration-200 select-none z-20',
-        isOpen ? 'w-[230px]' : 'w-[52px]'
+        'h-full bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex flex-col shrink-0 transition-all duration-200 select-none',
+        isOpen
+          ? 'w-[230px] fixed md:relative z-40 md:z-20 shadow-lg md:shadow-none'
+          : 'w-0 md:w-[52px] overflow-hidden'
       )}
     >
       {/* Workspace / Brand Header */}
-      <div className="h-12 border-b border-[var(--border-subtle)] px-3 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2 overflow-hidden">
-          <div className="w-6 h-6 rounded-[var(--radius-sm)] bg-[var(--accent-primary)] flex items-center justify-center text-white shrink-0 font-semibold text-[11px] shadow-xs">
-            N
-          </div>
-          {isOpen && (
-            <div className="truncate">
-              <span className="text-[13px] font-semibold text-[var(--text-primary)] tracking-tight">NEXUS</span>
-              <span className="text-[10px] text-[var(--text-muted)] font-mono ml-1.5 px-1 py-0.2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-xs)]">v0.1</span>
+      <div
+        className={cn(
+          "h-12 border-b border-[var(--border-subtle)] flex items-center shrink-0",
+          isOpen ? "px-3 justify-between" : "px-0 justify-center"
+        )}
+      >
+        {isOpen ? (
+          <>
+            <div className="flex items-center gap-2 overflow-hidden">
+              <div className="w-6 h-6 rounded-[var(--radius-sm)] bg-[var(--accent-primary)] flex items-center justify-center text-white shrink-0 font-semibold text-[11px] shadow-xs">
+                N
+              </div>
+              <div className="truncate">
+                <span className="text-[13px] font-semibold text-[var(--text-primary)] tracking-tight">NEXUS</span>
+                <span className="text-[10px] text-[var(--text-muted)] font-mono ml-1.5 px-1 py-0.2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-xs)]">v0.1</span>
+              </div>
             </div>
-          )}
-        </div>
-        <button
-          onClick={onToggleOpen}
-          title={isOpen ? 'Collapse sidebar' : 'Expand sidebar'}
-          className="p-1 rounded-[var(--radius-xs)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
-        >
-          {isOpen ? <ChevronLeft size={14} /> : <ChevronRight size={14} />}
-        </button>
+            <button
+              onClick={onToggleOpen}
+              title="Collapse sidebar"
+              className="p-1.5 rounded-[var(--radius-xs)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors flex items-center justify-center cursor-pointer"
+            >
+              <ChevronLeft size={14} />
+            </button>
+          </>
+        ) : (
+          <button
+            onClick={onToggleOpen}
+            title="Expand sidebar"
+            className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--accent-primary)] flex items-center justify-center text-white shrink-0 font-semibold text-[12px] shadow-xs hover:opacity-90 hover:scale-105 transition-all cursor-pointer"
+          >
+            N
+          </button>
+        )}
       </div>
 
       {/* Navigation Groups */}

@@ -23,8 +23,7 @@ def parent_watchdog():
 if __name__ == "__main__":
     multiprocessing.freeze_support()
     
-    # Start the watchdog to strictly prevent ghost processes
     watchdog = threading.Thread(target=parent_watchdog, daemon=True)
     watchdog.start()
-    uvicorn.run("nexus_ai.main:app", host="127.0.0.1", port=8000, reload=True)
+    uvicorn.run(app, host="127.0.0.1", port=8000)
 

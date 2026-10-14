@@ -13,6 +13,7 @@ import {
   Plus, 
   FileText, 
   ChevronRight,
+  ChevronLeft,
   Filter,
   Check,
   X
@@ -88,6 +89,7 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
   const [filterStatus, setFilterStatus] = useState<string>("ALL");
+  const [mobileDetailView, setMobileDetailView] = useState(false);
 
   const fetchTasks = async () => {
     setIsLoading(true);
@@ -193,28 +195,28 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">
       {/* Top Header */}
-      <div className="h-12 px-6 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-main)] shrink-0">
-        <div className="flex items-center gap-3">
-          <h2 className="nexus-h2 text-[15px]">Agent Mission Control</h2>
+      <div className="h-auto min-h-12 py-2 px-3 sm:px-6 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-main)] shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <h2 className="nexus-h2 text-[14px] sm:text-[15px]">Agent Mission Control</h2>
           <Badge variant="neutral" size="sm">
             {tasks.length} Total
           </Badge>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Status Filter */}
-          <div className="flex items-center gap-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[11px]">
+          <div className="flex items-center gap-0.5 sm:gap-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[10px] sm:text-[11px] overflow-x-auto">
             {['ALL', 'RUNNING', 'WAITING_FOR_APPROVAL', 'COMPLETED'].map((st) => (
               <button
                 key={st}
                 onClick={() => setFilterStatus(st)}
-                className={`px-2 py-0.5 rounded-[var(--radius-xs)] font-medium transition-colors ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-[var(--radius-xs)] font-medium transition-colors whitespace-nowrap ${
                   filterStatus === st
                     ? 'bg-[var(--accent-primary)] text-white'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                {st === 'ALL' ? 'All' : st.replace(/_/g, ' ')}
+                {st === 'ALL' ? 'All' : st === 'WAITING_FOR_APPROVAL' ? 'Approval' : st.replace(/_/g, ' ')}
               </button>
             ))}
           </div>
@@ -241,7 +243,9 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
       {/* Main Split Layout: Tasks List on Left, Selected Task Detail on Right */}
       <div className="flex-1 flex overflow-hidden">
         {/* Left List */}
-        <div className="w-[380px] border-r border-[var(--border-subtle)] overflow-y-auto p-3 space-y-2 bg-[var(--bg-sidebar)]">
+        <div className={`w-full md:w-[300px] lg:w-[360px] border-r border-[var(--border-subtle)] overflow-y-auto p-3 space-y-2 bg-[var(--bg-sidebar)] shrink-0 ${
+          mobileDetailView ? 'hidden md:block' : 'block'
+        }`}>
           {filteredTasks.length === 0 ? (
             <div className="py-16 text-center text-[13px] text-[var(--text-muted)]">
               No tasks found. Create a mission to deploy autonomous agents.
@@ -252,7 +256,10 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
               return (
                 <div
                   key={task.id}
-                  onClick={() => setSelectedTask(task)}
+                  onClick={() => {
+                    setSelectedTask(task);
+                    setMobileDetailView(true);
+                  }}
                   className={`p-3 rounded-[var(--radius-md)] border cursor-pointer transition-colors ${
                     isSelected
                       ? 'bg-[var(--bg-surface)] border-[var(--accent-primary)] shadow-xs'
@@ -279,9 +286,22 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
         </div>
 
         {/* Right Detail Panel */}
-        <div className="flex-1 overflow-y-auto p-6 bg-[var(--bg-main)]">
+        <div className={`flex-1 overflow-y-auto p-4 sm:p-6 bg-[var(--bg-main)] ${
+          !mobileDetailView ? 'hidden md:block' : 'block'
+        }`}>
           {selectedTask ? (
-            <div className="max-w-3xl space-y-6">
+            <div className="max-w-3xl space-y-4 sm:space-y-6">
+              {/* Mobile Back Button */}
+              <div className="md:hidden">
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  icon={<ChevronLeft size={13} />}
+                  onClick={() => setMobileDetailView(false)}
+                >
+                  Back to Missions List
+                </Button>
+              </div>
               {/* Task Header */}
               <div className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-lg)] p-5">
                 <div className="flex items-start justify-between gap-4">

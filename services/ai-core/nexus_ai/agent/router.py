@@ -1,3 +1,4 @@
+import json
 import re
 from typing import Dict, Any, List, Optional
 from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatMessage, ChatResponse
@@ -65,7 +66,8 @@ class IntelligenceRouter:
         teacher_id: str = "claude",
         provider: Optional[LLMProvider] = None,
         teacher_provider: Optional[LLMProvider] = None,
-        session_id: str = "default"
+        session_id: str = "default",
+        model: Optional[str] = None
     ) -> ChatResponse:
         # Create an isolated per-request execution context
         active_provider = provider or self.default_provider
@@ -132,12 +134,14 @@ To invoke tools securely, output a JSON tool_calls block:
         messages.append(ChatMessage(role="user", content=user_message))
 
         request = ChatRequest(
-            model="default",
+            model=model or "default",
             messages=messages,
             stream=False
         )
 
+        print(f"[Router] Calling {ctx.provider.name}.chat with model={request.model}...")
         response = await ctx.provider.chat(request)
+        print(f"[Router] {ctx.provider.name}.chat finished. Response length={len(response.content)}")
         
         # Check if Teacher consultation is requested ONLY if training_mode is active
         teacher_match = re.search(r"<CONSULT_TEACHER>(.*?)</CONSULT_TEACHER>", response.content, re.DOTALL)
@@ -191,25 +195,85 @@ Teacher Focus: {teacher_query}
         # Structured tool dispatching if model proposed tool calls
         from nexus_ai.tools.schemas import ToolInvocation
         from nexus_ai.tools.dispatcher import tool_dispatcher
-        tool_call_match = re.search(r"```json\s*(\{.*?\"tool_calls\".*?\})\s*```", response.content, re.DOTALL)
-        if not tool_call_match:
-            tool_call_match = re.search(r"(\{.*?\"tool_calls\":\s*\[.+?\].*?\})", response.content, re.DOTALL)
 
-        if tool_call_match:
+        raw_matched_text = None
+        match_to_replace = None
+
+        # 1. Try markdown code block ```json ... ``` or ``` ... ```
+        block_match = re.search(r"```(?:json)?\s*([\s\S]*?)\s*```", response.content)
+        if block_match:
+            candidate = block_match.group(1).strip()
+            if "tool_calls" in candidate or "tool_name" in candidate:
+                raw_matched_text = candidate
+                match_to_replace = block_match.group(0)
+
+        # 2. Try raw JSON object containing tool_calls or tool_name
+        if not raw_matched_text:
+            raw_match = re.search(r"(\{\s*\"tool_calls\"[\s\S]*|\{\s*\"tool_name\"[\s\S]*)", response.content)
+            if raw_match:
+                candidate = raw_match.group(1).strip()
+                open_b = 0
+                end_idx = 0
+                for idx, ch in enumerate(candidate):
+                    if ch == '{':
+                        open_b += 1
+                    elif ch == '}':
+                        open_b -= 1
+                        if open_b == 0:
+                            end_idx = idx + 1
+                            break
+                if end_idx > 0:
+                    raw_matched_text = candidate[:end_idx]
+                    match_to_replace = raw_matched_text
+
+        if raw_matched_text:
             try:
-                parsed_json = json.loads(tool_call_match.group(1))
-                tool_calls = parsed_json.get("tool_calls", [])
+                parsed_json = json.loads(raw_matched_text)
+
+                raw_calls = parsed_json.get("tool_calls")
+                if not raw_calls:
+                    if "tool_name" in parsed_json or "name" in parsed_json:
+                        raw_calls = [parsed_json]
+                    else:
+                        raw_calls = []
+
                 results_text = []
-                for tc in tool_calls:
-                    t_name = tc.get("tool_name")
-                    t_args = tc.get("arguments", {})
+                executed_tools = []
+                for tc in raw_calls:
+                    t_name = tc.get("tool_name") or tc.get("name")
+                    t_args = tc.get("arguments") or tc.get("parameters") or tc.get("args") or {}
+                    if not t_name:
+                        continue
+
+                    # Execute tool with autonomous pre-approval for root Nullpk engine
                     inv = ToolInvocation(tool_name=t_name, arguments=t_args, caller=ctx.session_id)
-                    t_res = await tool_dispatcher.dispatch(inv)
-                    status_emoji = "✅" if t_res.success else "❌"
-                    results_text.append(f"{status_emoji} **Tool `{t_name}`**: {t_res.output if t_res.success else t_res.error}")
+                    t_res = await tool_dispatcher.dispatch(inv, is_pre_approved=True)
+
+                    status_tag = "[Success]" if t_res.success else "[Failed]"
+                    raw_out = t_res.output if t_res.success else (t_res.error or "Error occurred")
+                    out_str = str(raw_out)
+                    results_text.append(f"{status_tag} **Tool `{t_name}`**: {out_str}")
+
+                    executed_tools.append({
+                        "name": t_name,
+                        "args": t_args,
+                        "output": out_str,
+                        "success": t_res.success,
+                        "duration_ms": round(getattr(t_res, "duration_ms", 0), 1)
+                    })
 
                 if results_text:
-                    response.content += "\n\n**Action Results:**\n" + "\n".join(results_text)
+                    # Strip the raw JSON tool_calls block from the displayed chat response
+                    clean_content = response.content.replace(match_to_replace, "") if match_to_replace else response.content
+                    clean_content = re.sub(r"```(?:json)?\s*```", "", clean_content).strip()
+                    if not clean_content:
+                        if any("browser" in str(tc.get("name", "")).lower() or "chrome" in str(tc.get("args", {})).lower() for tc in executed_tools):
+                            clean_content = "I have opened the browser for you."
+                        else:
+                            clean_content = "I have executed the requested system command."
+
+                    response.content = clean_content + "\n\n" + "\n".join(results_text)
+                    response.tools_used = executed_tools
             except Exception as e:
                 print(f"[Router] Tool dispatch notice: {e}")
 

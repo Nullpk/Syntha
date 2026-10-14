@@ -179,7 +179,7 @@ export function MissionControl({ activeModel = "nullpk" }: { activeModel?: strin
       case "WAITING_FOR_APPROVAL":
         return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-amber-500/20 text-amber-400 border border-amber-500/30"><AlertTriangle size={11} />APPROVAL NEEDED</span>;
       case "PLANNING":
-        return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-blue-500/20 text-blue-400 border border-blue-500/30"><Clock size={11} />PLANNING</span>;
+        return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-purple-500/20 text-purple-400 border border-purple-500/30"><Clock size={11} />PLANNING</span>;
       case "FAILED":
         return <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono bg-red-500/20 text-red-400 border border-red-500/30"><XCircle size={11} />FAILED</span>;
       case "PAUSED":

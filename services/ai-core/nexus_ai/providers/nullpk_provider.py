@@ -18,7 +18,8 @@ class NullpkProvider(LLMProvider):
             self.models_dir = models_dir
             
         os.makedirs(self.models_dir, exist_ok=True)
-        self.gguf_path = os.path.join(self.models_dir, "nullpk-1.5b.gguf")
+        candidate_3b = os.path.join(self.models_dir, "nullpk-3b.gguf")
+        self.gguf_path = candidate_3b if os.path.exists(candidate_3b) else os.path.join(self.models_dir, "nullpk-1.5b.gguf")
         self.preferred_model = preferred_model
         self.llama_engine = None
         self.ollama_url = "http://localhost:11434/v1"
@@ -71,9 +72,40 @@ class NullpkProvider(LLMProvider):
 
 
     async def chat(self, request: ChatRequest) -> ChatResponse:
-        # Priority 1: 100% Standalone Embedded GGUF (No Ollama, No Daemons)
-        requested_gguf = os.path.join(self.models_dir, f"{request.model}.gguf")
-        target_path = requested_gguf if os.path.exists(requested_gguf) else self.gguf_path
+        # Priority 1: Hardware-Accelerated Local Engine (Ollama with NVIDIA CUDA GPU)
+        if await self._is_ollama_alive():
+            try:
+                payload = {
+                    "model": "nullpk",
+                    "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+                    "stream": False,
+                    "options": {
+                        "temperature": request.temperature,
+                        "num_predict": request.max_tokens or 2048
+                    }
+                }
+                async with httpx.AsyncClient(timeout=60.0) as http:
+                    res = await http.post("http://localhost:11434/api/chat", json=payload)
+                    if res.status_code == 200:
+                        data = res.json()
+                        content = data.get("message", {}).get("content", "")
+                        return ChatResponse(
+                            content=content,
+                            model="nullpk (GPU Accelerated)",
+                            usage=None
+                        )
+            except Exception as e:
+                self._last_local_error = f"Ollama error: {str(e)}"
+                print(f"[Nullpk] Ollama daemon inference failed: {e}. Falling back to standalone GGUF...")
+
+        # Priority 2: 100% Standalone Embedded GGUF (No Daemons, CPU/Embedded)
+        clean_model = (request.model or "").strip()
+        if clean_model.endswith(".gguf"):
+            cand = os.path.join(self.models_dir, clean_model)
+        else:
+            cand = os.path.join(self.models_dir, f"{clean_model}.gguf")
+
+        target_path = cand if os.path.exists(cand) else self.gguf_path
 
         if os.path.exists(target_path):
             try:
@@ -99,7 +131,6 @@ class NullpkProvider(LLMProvider):
                         )
                     self._loaded_path = target_path
 
-                
                 messages = [{"role": m.role, "content": m.content} for m in request.messages]
                 output = self.llama_engine.create_chat_completion(
                     messages=messages,
@@ -109,55 +140,89 @@ class NullpkProvider(LLMProvider):
                 content = output["choices"][0]["message"]["content"]
                 return ChatResponse(
                     content=content,
-                    model="nullpk (100% Standalone GGUF)",
+                    model=f"nullpk ({os.path.basename(target_path)} Standalone GGUF)",
                     usage=output.get("usage")
                 )
             except Exception as e:
                 self._last_local_error = f"Standalone GGUF error: {str(e)}"
-                print(f"[Nullpk] Standalone GGUF execution failed: {e}. Checking Ollama...")
-
-        # Priority 2: Ollama Local Engine (if installed and running)
-        if await self._is_ollama_alive():
-            try:
-                payload = {
-                    "model": "nullpk:latest",
-                    "messages": [{"role": m.role, "content": m.content} for m in request.messages],
-                    "stream": False,
-                    "options": {
-                        "temperature": request.temperature,
-                        "num_predict": request.max_tokens or 2048
-                    }
-                }
-                async with httpx.AsyncClient(timeout=60.0) as http:
-                    res = await http.post("http://localhost:11434/api/chat", json=payload)
-                    if res.status_code == 200:
-                        data = res.json()
-                        content = data.get("message", {}).get("content", "")
-                        return ChatResponse(
-                            content=content,
-                            model="nullpk (local 1.5b)",
-                            usage=None
-                        )
-            except Exception as e:
-                self._last_local_error = f"Ollama error: {str(e)}"
-                print(f"[Nullpk] Ollama daemon inference failed: {e}")
+                print(f"[Nullpk] Standalone GGUF execution failed: {e}")
 
         # Both local options failed — do NOT escalate to cloud teacher unless training mode is requested
         err_detail = getattr(self, "_last_local_error", "No local engine available.")
         return ChatResponse(
             content=(
                 f"⚠️ **[Nullpk Local Engine Notice]**:\n\n"
-                f"The standalone local model at `models/nullpk-1.5b.gguf` could not be executed directly.\n\n"
+                f"Neither the accelerated Ollama runtime nor the standalone GGUF model could be executed.\n\n"
                 f"**Engine Details:** {err_detail}\n\n"
                 f"**Quick Fix:**\n"
                 f"• In your terminal, run: `ollama run nullpk` to start the background engine\n"
-                f"• Or install standalone support: `pip install llama-cpp-python`"
+                f"• Or verify the standalone model file at `services/ai-core/models/nullpk-3b.gguf`"
             ),
             model="nullpk-local-notice",
             usage=None
         )
 
     async def stream_chat(self, request: ChatRequest) -> AsyncIterable[str]:
+        # Fast GPU streaming via Ollama if available
+        if await self._is_ollama_alive():
+            try:
+                payload = {
+                    "model": "nullpk",
+                    "messages": [{"role": m.role, "content": m.content} for m in request.messages],
+                    "stream": True,
+                    "options": {
+                        "temperature": request.temperature,
+                        "num_predict": request.max_tokens or 2048
+                    }
+                }
+                async with httpx.AsyncClient(timeout=60.0) as http:
+                    async with http.stream("POST", "http://localhost:11434/api/chat", json=payload) as res:
+                        async for line in res.aiter_lines():
+                            if line:
+                                try:
+                                    data = json.loads(line)
+                                    delta = data.get("message", {}).get("content", "")
+                                    if delta:
+                                        yield delta
+                                except Exception:
+                                    pass
+                return
+            except Exception as e:
+                print(f"[Nullpk stream] Ollama stream fallback: {e}")
+
+        # Fallback to standalone embedded GGUF engine
+        clean_model = (request.model or "").strip()
+        cand = os.path.join(self.models_dir, clean_model if clean_model.endswith(".gguf") else f"{clean_model}.gguf")
+        target_path = cand if os.path.exists(cand) else self.gguf_path
+
+        if os.path.exists(target_path):
+            try:
+                if self.llama_engine is None or getattr(self, "_loaded_path", None) != target_path:
+                    from llama_cpp import Llama
+                    self.llama_engine = Llama(
+                        model_path=target_path,
+                        n_ctx=4096,
+                        n_gpu_layers=-1,
+                        chat_format="chatml",
+                        verbose=False
+                    )
+                    self._loaded_path = target_path
+
+                messages = [{"role": m.role, "content": m.content} for m in request.messages]
+                output = self.llama_engine.create_chat_completion(
+                    messages=messages,
+                    temperature=request.temperature,
+                    max_tokens=request.max_tokens or 2048,
+                    stream=True
+                )
+                for chunk in output:
+                    delta = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                    if delta:
+                        yield delta
+                return
+            except Exception as e:
+                print(f"[Nullpk stream] Standalone GGUF fallback: {e}")
+
         resp = await self.chat(request)
         yield resp.content
 

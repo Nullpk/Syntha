@@ -16,7 +16,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     content: str
     model: str
-    usage: Optional[Dict[str, int]] = None
+    usage: Optional[Dict[str, Any]] = None
+    tools_used: Optional[List[Dict[str, Any]]] = None
 
 class LLMProvider(ABC):
     @property

@@ -9,7 +9,11 @@ import {
   CheckCircle2, 
   RefreshCw, 
   Terminal,
-  Activity
+  Activity,
+  GraduationCap,
+  Sparkles,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -21,6 +25,12 @@ interface SettingsViewProps {
   activeModel: string;
   onSelectActiveModel: (m: string) => void;
   backendConnected: boolean;
+  isTeacherModeActive?: boolean;
+  onToggleTeacherMode?: () => void;
+  isTrainingModeActive?: boolean;
+  onToggleTrainingMode?: () => void;
+  teacherModel?: string;
+  onSelectTeacherModel?: (m: string) => void;
 }
 
 export function SettingsView({
@@ -28,16 +38,43 @@ export function SettingsView({
   onToggleTheme,
   activeModel,
   onSelectActiveModel,
-  backendConnected
+  backendConnected,
+  isTeacherModeActive = false,
+  onToggleTeacherMode,
+  isTrainingModeActive = false,
+  onToggleTrainingMode,
+  teacherModel = 'claude',
+  onSelectTeacherModel
 }: SettingsViewProps) {
   const [activeCategory, setActiveCategory] = useState<'general' | 'intelligence' | 'privacy' | 'providers' | 'diagnostics'>('general');
   const [openaiKey, setOpenaiKey] = useState('');
   const [claudeKey, setClaudeKey] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
   const [artbloomKey, setArtbloomKey] = useState('');
+  const [showOpenai, setShowOpenai] = useState(false);
+  const [showClaude, setShowClaude] = useState(false);
+  const [showGemini, setShowGemini] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [routingPolicy, setRoutingPolicy] = useState('LOCAL_PREFERRED');
+
+  useEffect(() => {
+    const fetchSavedKeys = async () => {
+      try {
+        const res = await fetch('http://127.0.0.1:8000/config');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.openai_api_key) setOpenaiKey(data.openai_api_key);
+          if (data.claude_api_key) setClaudeKey(data.claude_api_key);
+          if (data.gemini_api_key) setGeminiKey(data.gemini_api_key);
+          if (data.artbloom_api_key) setArtbloomKey(data.artbloom_api_key);
+        }
+      } catch (err) {
+        console.warn('Nexus: Unable to fetch saved keys from backend daemon', err);
+      }
+    };
+    fetchSavedKeys();
+  }, []);
 
   const handleSaveKeys = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -75,10 +112,10 @@ export function SettingsView({
   ];
 
   return (
-    <div className="h-full flex bg-[var(--bg-main)]">
+    <div className="h-full flex flex-col md:flex-row bg-[var(--bg-main)]">
       {/* Category Sidebar */}
-      <div className="w-56 border-r border-[var(--border-subtle)] p-3 space-y-1 bg-[var(--bg-sidebar)] shrink-0">
-        <div className="px-2.5 py-2 text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+      <div className="w-full md:w-56 border-b md:border-b-0 md:border-r border-[var(--border-subtle)] p-2 md:p-3 flex md:flex-col overflow-x-auto space-x-1 md:space-x-0 md:space-y-1 bg-[var(--bg-sidebar)] shrink-0">
+        <div className="hidden md:block px-2.5 py-2 text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
           Preferences
         </div>
         {categories.map((cat) => {
@@ -88,7 +125,7 @@ export function SettingsView({
             <button
               key={cat.key}
               onClick={() => setActiveCategory(cat.key)}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-[var(--radius-sm)] text-[13px] font-medium transition-colors ${
+              className={`flex items-center gap-2 px-3 py-1.5 md:py-2 rounded-[var(--radius-sm)] text-[12px] md:text-[13px] font-medium transition-colors whitespace-nowrap shrink-0 ${
                 isActive
                   ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] shadow-xs'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
@@ -102,7 +139,7 @@ export function SettingsView({
       </div>
 
       {/* Main Settings Panel */}
-      <div className="flex-1 overflow-y-auto p-8">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-8">
         <div className="max-w-2xl space-y-6">
           {activeCategory === 'general' && (
             <div className="space-y-6">
@@ -138,8 +175,11 @@ export function SettingsView({
                   onChange={(e) => onSelectActiveModel(e.target.value)}
                   className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-1.5 outline-none font-mono"
                 >
-                  <option value="nullpk-1.5b.gguf">nullpk-1.5b.gguf (In-Process)</option>
+                  <option value="nullpk-3b.gguf">nullpk-3b.gguf (In-Process 3B Abliterated)</option>
+                  <option value="nullpk-1.5b.gguf">nullpk-1.5b.gguf (In-Process 1.5B)</option>
                   <option value="nullpk-coder:latest">nullpk-coder:latest (Ollama)</option>
+                  <option value="gemini-4-argon">gemini-4-argon (Google SOTA)</option>
+                  <option value="gemini-3.8-flash">gemini-3.8-flash (Google Agentic Flash)</option>
                   <option value="gpt-4o">gpt-4o (OpenAI)</option>
                   <option value="claude-3-5-sonnet-20241022">claude-3-5-sonnet (Claude)</option>
                 </select>
@@ -152,13 +192,77 @@ export function SettingsView({
               <div>
                 <h3 className="nexus-h2 text-[16px]">Intelligence & Model Routing</h3>
                 <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
-                  Control hardware-aware model routing policies and teacher model distillation.
+                  Control teacher distillation, autonomous escalation, and training dataset capture.
                 </p>
               </div>
 
+              {/* Teacher Mode Card */}
+              <Card className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-[13px] font-medium text-[var(--text-primary)] flex items-center gap-2">
+                      <GraduationCap size={16} className="text-[var(--accent-primary)]" />
+                      <span>Teacher Mode (Autonomous Escalation)</span>
+                    </div>
+                    <div className="text-[12px] text-[var(--text-muted)] mt-1">
+                      When enabled, Nullpk automatically escalates complex tasks or zero-refusal queries to the teacher frontier model and saves verified solutions.
+                    </div>
+                  </div>
+                  {onToggleTeacherMode && (
+                    <Button
+                      variant={isTeacherModeActive ? 'primary' : 'secondary'}
+                      size="sm"
+                      onClick={onToggleTeacherMode}
+                    >
+                      {isTeacherModeActive ? 'Active' : 'Disabled'}
+                    </Button>
+                  )}
+                </div>
+
+                <div className="pt-2 border-t border-[var(--border-subtle)] flex items-center justify-between">
+                  <div>
+                    <div className="text-[12px] font-medium text-[var(--text-primary)]">Designated Teacher Provider</div>
+                    <div className="text-[11px] text-[var(--text-muted)]">Frontier model to query when Nullpk requires teacher guidance.</div>
+                  </div>
+                  <select
+                    value={teacherModel}
+                    onChange={(e) => onSelectTeacherModel && onSelectTeacherModel(e.target.value)}
+                    className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-1.5 outline-none font-mono"
+                  >
+                    <option value="gemini">Gemini 4 Argon (Google SOTA Flagship)</option>
+                    <option value="claude">Claude 3.5 Sonnet (Anthropic)</option>
+                    <option value="openai">GPT-4o (OpenAI)</option>
+                  </select>
+                </div>
+              </Card>
+
+              {/* Training Mode Card */}
+              <Card className="p-4 space-y-3">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <div className="text-[13px] font-medium text-[var(--text-primary)] flex items-center gap-2">
+                      <Sparkles size={16} className="text-[var(--status-warning)]" />
+                      <span>Training Mode (Forge Trajectory Collector)</span>
+                    </div>
+                    <div className="text-[12px] text-[var(--text-muted)] mt-1">
+                      Live interaction traces, tool actions, and verified answers are automatically recorded into The Forge dataset for local QLoRA fine-tuning.
+                    </div>
+                  </div>
+                  {onToggleTrainingMode && (
+                    <Button
+                      variant={isTrainingModeActive ? 'primary' : 'secondary'}
+                      size="sm"
+                      onClick={onToggleTrainingMode}
+                    >
+                      {isTrainingModeActive ? 'Recording' : 'Off'}
+                    </Button>
+                  )}
+                </div>
+              </Card>
+
               <Card className="p-4 space-y-3">
                 <div className="text-[13px] font-medium text-[var(--text-primary)]">Routing Policy</div>
-                <div className="grid grid-cols-2 gap-2 text-[12px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
                   {[
                     { key: 'LOCAL_ONLY', label: 'Local Only', desc: '100% offline, never call external APIs' },
                     { key: 'LOCAL_PREFERRED', label: 'Local Preferred', desc: 'Local first, escalate to cloud for hard tasks' },
@@ -222,42 +326,93 @@ export function SettingsView({
 
               <form onSubmit={handleSaveKeys} className="space-y-4">
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    OpenAI API Key
-                  </label>
-                  <input
-                    type="password"
-                    value={openaiKey}
-                    onChange={(e) => setOpenaiKey(e.target.value)}
-                    placeholder="sk-proj-..."
-                    className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)]"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                      OpenAI API Key
+                    </label>
+                    {openaiKey ? (
+                      <Badge variant="success" size="sm">Configured ✓</Badge>
+                    ) : (
+                      <Badge variant="neutral" size="sm">Not Set</Badge>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showOpenai ? 'text' : 'password'}
+                      value={openaiKey}
+                      onChange={(e) => setOpenaiKey(e.target.value)}
+                      placeholder="sk-proj-..."
+                      className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] py-2 pl-3 pr-10 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)] transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowOpenai(!showOpenai)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors p-1"
+                      title={showOpenai ? "Hide Key" : "Show Key"}
+                    >
+                      {showOpenai ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    Anthropic Claude API Key
-                  </label>
-                  <input
-                    type="password"
-                    value={claudeKey}
-                    onChange={(e) => setClaudeKey(e.target.value)}
-                    placeholder="sk-ant-..."
-                    className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)]"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                      Anthropic Claude API Key
+                    </label>
+                    {claudeKey ? (
+                      <Badge variant="success" size="sm">Configured ✓</Badge>
+                    ) : (
+                      <Badge variant="neutral" size="sm">Not Set</Badge>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showClaude ? 'text' : 'password'}
+                      value={claudeKey}
+                      onChange={(e) => setClaudeKey(e.target.value)}
+                      placeholder="sk-ant-..."
+                      className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] py-2 pl-3 pr-10 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)] transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowClaude(!showClaude)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors p-1"
+                      title={showClaude ? "Hide Key" : "Show Key"}
+                    >
+                      {showClaude ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-                    Google Gemini API Key
-                  </label>
-                  <input
-                    type="password"
-                    value={geminiKey}
-                    onChange={(e) => setGeminiKey(e.target.value)}
-                    placeholder="AIzaSy..."
-                    className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)]"
-                  />
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[12px] font-medium text-[var(--text-secondary)]">
+                      Google Gemini API Key
+                    </label>
+                    {geminiKey ? (
+                      <Badge variant="success" size="sm">Configured ✓</Badge>
+                    ) : (
+                      <Badge variant="neutral" size="sm">Not Set</Badge>
+                    )}
+                  </div>
+                  <div className="relative">
+                    <input
+                      type={showGemini ? 'text' : 'password'}
+                      value={geminiKey}
+                      onChange={(e) => setGeminiKey(e.target.value)}
+                      placeholder="AIzaSy... or AQ...."
+                      className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] py-2 pl-3 pr-10 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)] transition-colors"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGemini(!showGemini)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors p-1"
+                      title={showGemini ? "Hide Key" : "Show Key"}
+                    >
+                      {showGemini ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
                 </div>
 
                 {saveStatus && (

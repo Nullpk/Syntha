@@ -116,7 +116,7 @@ export function ForgeView() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          base_model: 'nullpk-1.5b.gguf',
+          base_model: 'nullpk-3b.gguf',
           epochs: 3,
           learning_rate: 0.0002,
           lora_r: 16
@@ -171,7 +171,7 @@ export function ForgeView() {
       <div className="flex-1 overflow-y-auto p-6">
         <div className="max-w-5xl mx-auto space-y-6">
           {/* Top Metrics Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <Card className="p-4 space-y-1">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 Verified Trajectories
@@ -218,15 +218,15 @@ export function ForgeView() {
           {/* Tab Views */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
-              <Card className="p-5 space-y-4">
-                <div className="flex items-center justify-between">
+              <Card className="p-4 sm:p-5 space-y-4">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
                   <div>
                     <h3 className="nexus-h2 text-[15px]">Autonomous Self-Distillation Engine</h3>
                     <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
                       Nexus records real verified agent executions, scrubs sensitive credentials, curates balanced 80/20 train/eval datasets, and fine-tunes local models with verifiable rollback safety.
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     <Button
                       variant="secondary"
                       size="sm"
@@ -247,10 +247,10 @@ export function ForgeView() {
                   </div>
                 </div>
 
-                <div className="border-t border-[var(--border-subtle)] pt-4 grid grid-cols-3 gap-4 text-[12px]">
+                <div className="border-t border-[var(--border-subtle)] pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 text-[12px]">
                   <div>
                     <span className="text-[var(--text-muted)]">Base Weights:</span>
-                    <div className="font-mono font-medium text-[var(--text-primary)]">nullpk-1.5b.gguf</div>
+                    <div className="font-mono font-medium text-[var(--text-primary)]">nullpk-3b.gguf</div>
                   </div>
                   <div>
                     <span className="text-[var(--text-muted)]">Format:</span>
@@ -332,7 +332,7 @@ export function ForgeView() {
                   No skills compiled yet. Click "Curate Dataset" to synthesize repeated successful action sequences into skills.
                 </Card>
               ) : (
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {skills.map((skill, idx) => (
                     <Card key={idx} className="p-4 space-y-1.5 text-[12px]">
                       <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">

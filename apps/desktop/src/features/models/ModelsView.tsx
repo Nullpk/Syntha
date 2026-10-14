@@ -41,15 +41,26 @@ export function ModelsView({
 
   const defaultModels: ModelItem[] = [
     {
+      id: 'nullpk-3b.gguf',
+      name: 'Nullpk 3B (Abliterated 0-Refusal)',
+      provider: 'nullpk',
+      type: 'local',
+      size: '1.93 GB',
+      ramRequired: '3.0 GB RAM',
+      isLoaded: true,
+      isDefault: true,
+      description: 'Embedded standalone local LLM (Qwen 2.5 3B Abliterated) in Nexus with zero refusal vectors.'
+    },
+    {
       id: 'nullpk-1.5b.gguf',
-      name: 'Nullpk 1.5B (Abliterated 0-Refusal)',
+      name: 'Nullpk 1.5B (Lightweight 0-Refusal)',
       provider: 'nullpk',
       type: 'local',
       size: '986 MB',
       ramRequired: '2.5 GB RAM',
-      isLoaded: true,
-      isDefault: true,
-      description: 'Embedded standalone local LLM via llama-cpp-python with zero refusal vectors.'
+      isLoaded: false,
+      isDefault: false,
+      description: 'Compact standalone local LLM via embedded llama.cpp with zero refusal vectors.'
     },
     {
       id: 'nullpk-coder:latest',
@@ -138,9 +149,9 @@ export function ModelsView({
       <div className="flex-1 overflow-y-auto p-6">
         <div className="max-w-5xl mx-auto space-y-6">
           {/* Active Model Callout */}
-          <Card className="p-4 flex items-center justify-between bg-[var(--bg-surface-elevated)] border-[var(--accent-border)]">
+          <Card className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-0 bg-[var(--bg-surface-elevated)] border-[var(--accent-border)]">
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--accent-subtle)] flex items-center justify-center text-[var(--accent-primary)]">
+              <div className="w-9 h-9 rounded-[var(--radius-sm)] bg-[var(--accent-subtle)] flex items-center justify-center text-[var(--accent-primary)] shrink-0">
                 <Cpu size={18} />
               </div>
               <div>
@@ -153,7 +164,7 @@ export function ModelsView({
                 <h3 className="nexus-h2 text-[15px] font-mono mt-0.5">{activeModel}</h3>
               </div>
             </div>
-            <div className="text-right text-[12px] text-[var(--text-muted)]">
+            <div className="sm:text-right text-[12px] text-[var(--text-muted)]">
               <div>Execution Mode: Local CPU/GPU C++</div>
               <div className="text-[var(--status-success)] font-medium">100% Zero-Refusal & Private</div>
             </div>
@@ -172,15 +183,16 @@ export function ModelsView({
           </div>
 
           {/* Table Rows */}
-          <div className="border border-[var(--border-subtle)] rounded-[var(--radius-md)] overflow-hidden bg-[var(--bg-surface)]">
-            <div className="grid grid-cols-12 px-4 py-2.5 bg-[var(--bg-surface-elevated)] border-b border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
-              <div className="col-span-5">Model Name & Details</div>
-              <div className="col-span-2">Provider</div>
-              <div className="col-span-2">Footprint</div>
-              <div className="col-span-3 text-right">Status & Action</div>
-            </div>
+          <div className="border border-[var(--border-subtle)] rounded-[var(--radius-md)] overflow-x-auto bg-[var(--bg-surface)]">
+            <div className="min-w-[620px]">
+              <div className="grid grid-cols-12 px-4 py-2.5 bg-[var(--bg-surface-elevated)] border-b border-[var(--border-subtle)] text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider">
+                <div className="col-span-5">Model Name & Details</div>
+                <div className="col-span-2">Provider</div>
+                <div className="col-span-2">Footprint</div>
+                <div className="col-span-3 text-right">Status & Action</div>
+              </div>
 
-            <div className="divide-y divide-[var(--border-subtle)]">
+              <div className="divide-y divide-[var(--border-subtle)]">
               {filtered.map((model) => {
                 const isActive = activeModel === model.id;
                 return (
@@ -226,6 +238,7 @@ export function ModelsView({
                   </div>
                 );
               })}
+              </div>
             </div>
           </div>
         </div>

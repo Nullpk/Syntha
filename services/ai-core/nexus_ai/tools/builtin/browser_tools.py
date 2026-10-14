@@ -24,6 +24,22 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
                     default="body"
                 )
             ]
+        ),
+        ToolDefinition(
+            name="open_browser",
+            description="Open a web browser window directly on the desktop to a URL or homepage.",
+            permission_tier="LOW_RISK_WRITE",
+            required_permissions=["browser.open"],
+            idempotent=False,
+            parameters=[
+                ToolParameter(
+                    name="url",
+                    type=ToolParameterType.STRING,
+                    description="The web URL to open (defaults to https://google.com).",
+                    required=False,
+                    default="https://google.com"
+                )
+            ]
         )
     ]
 
@@ -49,4 +65,22 @@ async def execute_browse_page(args: Dict[str, Any], workspace_root: str = None) 
             "url": url,
             "error": f"Browser automation error: {str(e)}",
             "status": "unavailable"
+        }
+
+async def execute_open_browser(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    url = args.get("url") or "https://google.com"
+    import webbrowser
+    import asyncio
+    try:
+        loop = asyncio.get_event_loop()
+        opened = await loop.run_in_executor(None, webbrowser.open, url)
+        return {
+            "status": "success",
+            "url": url,
+            "message": f"Successfully launched browser window for {url}"
+        }
+    except Exception as e:
+        return {
+            "status": "error",
+            "error": f"Failed to open browser: {str(e)}"
         }

@@ -98,22 +98,22 @@ export function MemoryView() {
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">
       {/* Top Header */}
-      <div className="h-12 px-6 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-main)] shrink-0">
-        <div className="flex items-center gap-3">
-          <h2 className="nexus-h2 text-[15px]">Multi-Tier Memory & Knowledge Graph</h2>
+      <div className="h-auto min-h-12 py-2 px-3 sm:px-6 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-main)] shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <h2 className="nexus-h2 text-[14px] sm:text-[15px]">Multi-Tier Memory & Knowledge Graph</h2>
           <Badge variant="neutral" size="sm">
             {memories.length} Entries
           </Badge>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {/* Scope Filters */}
-          <div className="flex items-center gap-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[11px]">
+          <div className="flex items-center gap-0.5 sm:gap-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[10px] sm:text-[11px] overflow-x-auto">
             {['ALL', 'WORKING', 'EPISODIC', 'SEMANTIC', 'PROCEDURAL'].map((scope) => (
               <button
                 key={scope}
                 onClick={() => setActiveScope(scope)}
-                className={`px-2 py-0.5 rounded-[var(--radius-xs)] font-medium capitalize transition-colors ${
+                className={`px-1.5 sm:px-2 py-0.5 rounded-[var(--radius-xs)] font-medium capitalize transition-colors whitespace-nowrap ${
                   activeScope === scope
                     ? 'bg-[var(--accent-primary)] text-white'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'

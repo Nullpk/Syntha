@@ -83,9 +83,17 @@ class ComputerControl:
 
         # 5. Execute with controlled shell usage for builtins/pipelines
         try:
-            windows_builtins = {"echo", "dir", "type", "cls", "cd", "set", "copy", "del", "ren", "md", "rd", "ver"}
+            windows_builtins = {
+                "start", "echo", "dir", "type", "cls", "cd", "set", "copy",
+                "del", "ren", "md", "rd", "ver", "cmd", "explorer", "powershell"
+            }
             is_win_builtin = os.name == 'nt' and tokens[0].lower() in windows_builtins
             use_shell = is_win_builtin or any(op in raw_cmd for op in ["|", "&&", "||", ">", "<", ";"])
+
+            # Handle special case: 'start chrome' or 'start browser' on Windows
+            if os.name == 'nt' and tokens[0].lower() == "start":
+                use_shell = True
+
             if use_shell:
                 proc = await asyncio.create_subprocess_shell(
                     raw_cmd,
