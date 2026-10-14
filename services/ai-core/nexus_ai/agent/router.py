@@ -87,12 +87,13 @@ class IntelligenceRouter:
         facts = self.memory_manager.get_relevant_facts(user_message)
         memory_context = "User Facts:\n- " + "\n- ".join(facts) if facts else "No known user facts."
 
-        # Step 2: Inject Knowledge (RAG)
+        # Step 2: Inject Knowledge (RAG) with context budget limit
         rag_results = self.vector_store.search(user_message, limit=3)
         knowledge_context = "Project Knowledge & Past Trajectories:\n"
         if rag_results:
             for idx, res in enumerate(rag_results):
-                knowledge_context += f"Document {idx+1}:\n{res['content']}\n"
+                content_snip = res['content'][:1000] if len(res['content']) > 1000 else res['content']
+                knowledge_context += f"Document {idx+1}:\n{content_snip}\n"
         else:
             knowledge_context += "No project knowledge found."
 
@@ -167,7 +168,9 @@ Application & MCP Actions:
         messages = [ChatMessage(role="system", content=system_prompt)]
         
         if session_history:
-            for msg in session_history:
+            # Sliding window of last 10 messages to keep prompt well within context window
+            recent_history = session_history[-10:] if len(session_history) > 10 else session_history
+            for msg in recent_history:
                 messages.append(ChatMessage(role=msg["role"], content=msg["content"]))
                 
         messages.append(ChatMessage(role="user", content=user_message))

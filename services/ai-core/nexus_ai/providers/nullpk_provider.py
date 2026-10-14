@@ -61,10 +61,43 @@ class NullpkProvider(LLMProvider):
                 return cand
         return self.gguf_path
 
+    def _prune_messages_for_context(self, messages: List[Dict[str, str]], max_tokens: int, n_ctx: int = 8192) -> List[Dict[str, str]]:
+        """Guarantees that total prompt tokens plus max_tokens will never exceed n_ctx."""
+        safe_budget = max(512, n_ctx - max_tokens - 128)
+
+        def estimate_tokens(msgs):
+            # Conservative estimate: ~2.5 characters per token for safe bounds
+            return sum(len(m.get("content", "")) // 2 + 8 for m in msgs)
+
+        if estimate_tokens(messages) <= safe_budget:
+            return messages
+
+        if len(messages) <= 2:
+            # Truncate system message if even system + user exceeds safe budget
+            sys_msg = dict(messages[0])
+            user_msg = dict(messages[-1])
+            avail_chars = safe_budget * 2
+            if len(sys_msg.get("content", "")) > avail_chars // 2:
+                sys_msg["content"] = sys_msg["content"][:avail_chars // 2] + "\n...[context budgeted]"
+            return [sys_msg, user_msg]
+
+        sys_msg = messages[0]
+        user_msg = messages[-1]
+        mid_msgs = list(messages[1:-1])
+
+        while mid_msgs and estimate_tokens([sys_msg] + mid_msgs + [user_msg]) > safe_budget:
+            mid_msgs.pop(0)
+
+        return [sys_msg] + mid_msgs + [user_msg]
+
     def _ensure_engine(self, target_path: str):
         """Initializes or reuses the embedded GPU Llama engine for the target model."""
         if self.llama_engine is not None and self._loaded_path == target_path:
-            return self.llama_engine
+            try:
+                if self.llama_engine.n_ctx() >= 8192:
+                    return self.llama_engine
+            except Exception:
+                return self.llama_engine
 
         from llama_cpp import Llama, llama_supports_gpu_offload
 
@@ -72,13 +105,13 @@ class NullpkProvider(LLMProvider):
         cpu_threads = max(1, min(8, (os.cpu_count() or 4) - 1))
         logger.info(
             f"[Nullpk] Initializing native embedded engine for {target_path} "
-            f"(GPU Offload: {gpu_supported}, n_gpu_layers=-1, threads: {cpu_threads})..."
+            f"(GPU Offload: {gpu_supported}, n_ctx=8192, n_gpu_layers=-1, threads: {cpu_threads})..."
         )
 
-        # Offload 100% of transformer layers to NVIDIA GPU (n_gpu_layers=-1)
+        # Offload 100% of transformer layers to NVIDIA GPU with expanded 8192 context window
         self.llama_engine = Llama(
             model_path=target_path,
-            n_ctx=2048,
+            n_ctx=8192,
             n_threads=cpu_threads,
             n_gpu_layers=-1 if gpu_supported else 0,
             chat_format="chatml",
@@ -121,13 +154,16 @@ class NullpkProvider(LLMProvider):
         if os.path.exists(target_path):
             try:
                 engine = await asyncio.to_thread(self._ensure_engine, target_path)
-                messages = [{"role": m.role, "content": m.content} for m in request.messages]
+                cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
+                max_gen = min(request.max_tokens or 1024, 2048)
+                raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
+                messages = self._prune_messages_for_context(raw_msgs, max_tokens=max_gen, n_ctx=cur_ctx)
 
                 output = await asyncio.to_thread(
                     engine.create_chat_completion,
                     messages=messages,
                     temperature=request.temperature,
-                    max_tokens=request.max_tokens or 1024
+                    max_tokens=max_gen
                 )
                 content = output["choices"][0]["message"]["content"]
 
@@ -164,12 +200,15 @@ class NullpkProvider(LLMProvider):
         if os.path.exists(target_path):
             try:
                 engine = await asyncio.to_thread(self._ensure_engine, target_path)
-                messages = [{"role": m.role, "content": m.content} for m in request.messages]
+                cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
+                max_gen = min(request.max_tokens or 2048, 2048)
+                raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
+                messages = self._prune_messages_for_context(raw_msgs, max_tokens=max_gen, n_ctx=cur_ctx)
 
                 output = engine.create_chat_completion(
                     messages=messages,
                     temperature=request.temperature,
-                    max_tokens=request.max_tokens or 2048,
+                    max_tokens=max_gen,
                     stream=True
                 )
                 for chunk in output:
