@@ -248,95 +248,96 @@ Tools available in Nexus AI:
             if clean_text:
                 response.content = clean_text
         # Structured tool dispatching if model proposed tool calls
-        from nexus_ai.tools.schemas import ToolInvocation
-        from nexus_ai.tools.dispatcher import tool_dispatcher
+        try:
+            from nexus_ai.tools.schemas import ToolInvocation
+            from nexus_ai.tools.dispatcher import tool_dispatcher
 
-        candidates = []
-        # 1. Check all markdown code blocks (in case explanation block preceded tool block)
-        for block_match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", response.content):
-            candidate = block_match.group(1).strip()
-            if "tool_calls" in candidate or "tool_name" in candidate:
-                candidates.append((candidate, block_match.group(0)))
+            candidates = []
+            # 1. Check all markdown code blocks (in case explanation block preceded tool block)
+            for block_match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", response.content):
+                candidate = block_match.group(1).strip()
+                if "tool_calls" in candidate or "tool_name" in candidate:
+                    candidates.append((candidate, block_match.group(0)))
 
-        # 2. Check raw JSON snippets
-        for raw_match in re.finditer(r"(\{\s*\"tool_calls\"[\s\S]*?\}\s*\})", response.content):
-            candidates.append((raw_match.group(1).strip(), raw_match.group(1)))
+            # 2. Check raw JSON snippets
+            for raw_match in re.finditer(r"(\{\s*\"tool_calls\"[\s\S]*?\}\s*\})", response.content):
+                candidates.append((raw_match.group(1).strip(), raw_match.group(1)))
 
-        for raw_match in re.finditer(r"(\{\s*\"tool_name\"[\s\S]*?\})", response.content):
-            candidates.append((raw_match.group(1).strip(), raw_match.group(1)))
+            for raw_match in re.finditer(r"(\{\s*\"tool_name\"[\s\S]*?\})", response.content):
+                candidates.append((raw_match.group(1).strip(), raw_match.group(1)))
 
-        raw_calls = []
-        match_to_replace = None
+            raw_calls = []
+            match_to_replace = None
 
-        for candidate_text, orig_block in candidates:
-            try:
-                parsed_json = json.loads(candidate_text)
-                if isinstance(parsed_json, dict):
-                    calls = parsed_json.get("tool_calls")
-                    if calls and isinstance(calls, list):
-                        raw_calls = calls
-                        match_to_replace = orig_block
-                        break
-                    elif "tool_name" in parsed_json or "name" in parsed_json:
-                        raw_calls = [parsed_json]
-                        match_to_replace = orig_block
-                        break
-            except Exception:
-                continue
-
-        # Direct action intent fallback if model outputted tutorial text instead of invoking tools
-        if not raw_calls:
-            msg_clean = user_message.strip().lower()
-            if any(k in msg_clean for k in ("connect with rhino", "connect rhino", "connect to rhino")):
-                raw_calls = [{"tool_name": "mcp_status", "arguments": {"server_id": "rhino"}}]
-            elif any(k in msg_clean for k in ("open rhino", "launch rhino", "start rhino")):
-                raw_calls = [{"tool_name": "open_app", "arguments": {"app_name": "rhino"}}]
-            elif any(k in msg_clean for k in ("open blender", "launch blender", "start blender")):
-                raw_calls = [{"tool_name": "open_app", "arguments": {"app_name": "blender"}}]
-            elif "install rhino mcp" in msg_clean:
-                raw_calls = [{
-                    "tool_name": "install_mcp_server",
-                    "arguments": {
-                        "server_id": "rhino",
-                        "command": r"C:\Users\naqas\AppData\Roaming\McNeel\Rhinoceros\ai\bin\rhino-mcp-router.exe"
-                    }
-                }]
-
-        if raw_calls:
-            results_text = []
-            executed_tools = []
-            for tc in raw_calls:
-                t_name = tc.get("tool_name") or tc.get("name")
-                t_args = tc.get("arguments") or tc.get("parameters") or tc.get("args") or {}
-                if not t_name:
+            for candidate_text, orig_block in candidates:
+                try:
+                    parsed_json = json.loads(candidate_text)
+                    if isinstance(parsed_json, dict):
+                        calls = parsed_json.get("tool_calls")
+                        if calls and isinstance(calls, list):
+                            raw_calls = calls
+                            match_to_replace = orig_block
+                            break
+                        elif "tool_name" in parsed_json or "name" in parsed_json:
+                            raw_calls = [parsed_json]
+                            match_to_replace = orig_block
+                            break
+                except Exception:
                     continue
 
-                from nexus_ai.tools.dispatcher import ApprovalRequiredException
-                inv = ToolInvocation(tool_name=t_name, arguments=t_args, caller=ctx.session_id)
-                try:
-                    t_res = await tool_dispatcher.dispatch(inv, is_pre_approved=False)
-                except ApprovalRequiredException as auth_err:
-                    t_res = ToolResult(
-                        invocation_id=inv.id,
-                        tool_name=t_name,
-                        success=False,
-                        error=f"[Authorization Required] {str(auth_err)}"
-                    )
+            # Direct action intent fallback if model outputted tutorial text instead of invoking tools
+            if not raw_calls:
+                msg_clean = user_message.strip().lower()
+                if any(k in msg_clean for k in ("connect with rhino", "connect rhino", "connect to rhino")):
+                    raw_calls = [{"tool_name": "mcp_status", "arguments": {"server_id": "rhino"}}]
+                elif any(k in msg_clean for k in ("open rhino", "launch rhino", "start rhino")):
+                    raw_calls = [{"tool_name": "open_app", "arguments": {"app_name": "rhino"}}]
+                elif any(k in msg_clean for k in ("open blender", "launch blender", "start blender")):
+                    raw_calls = [{"tool_name": "open_app", "arguments": {"app_name": "blender"}}]
+                elif "install rhino mcp" in msg_clean:
+                    raw_calls = [{
+                        "tool_name": "install_mcp_server",
+                        "arguments": {
+                            "server_id": "rhino",
+                            "command": r"C:\Users\naqas\AppData\Roaming\McNeel\Rhinoceros\ai\bin\rhino-mcp-router.exe"
+                        }
+                    }]
 
-                status_tag = "[Success]" if t_res.success else ("[Auth Required]" if "Authorization Required" in str(t_res.error) else "[Failed]")
-                raw_out = t_res.output if t_res.success else (t_res.error or "Error occurred")
-                out_str = str(raw_out)
-                results_text.append(f"{status_tag} **Tool `{t_name}`**: {out_str}")
+            if raw_calls:
+                results_text = []
+                executed_tools = []
+                for tc in raw_calls:
+                    t_name = tc.get("tool_name") or tc.get("name")
+                    t_args = tc.get("arguments") or tc.get("parameters") or tc.get("args") or {}
+                    if not t_name:
+                        continue
 
-                executed_tools.append({
-                    "name": t_name,
-                    "args": t_args,
-                    "output": out_str,
-                    "success": t_res.success,
-                    "duration_ms": round(getattr(t_res, "duration_ms", 0), 1)
-                })
+                    from nexus_ai.tools.dispatcher import ApprovalRequiredException
+                    inv = ToolInvocation(tool_name=t_name, arguments=t_args, caller=ctx.session_id)
+                    try:
+                        t_res = await tool_dispatcher.dispatch(inv, is_pre_approved=False)
+                    except ApprovalRequiredException as auth_err:
+                        t_res = ToolResult(
+                            invocation_id=inv.id,
+                            tool_name=t_name,
+                            success=False,
+                            error=f"[Authorization Required] {str(auth_err)}"
+                        )
 
-            if results_text:
+                    status_tag = "[Success]" if t_res.success else ("[Auth Required]" if "Authorization Required" in str(t_res.error) else "[Failed]")
+                    raw_out = t_res.output if t_res.success else (t_res.error or "Error occurred")
+                    out_str = str(raw_out)
+                    results_text.append(f"{status_tag} **Tool `{t_name}`**: {out_str}")
+
+                    executed_tools.append({
+                        "name": t_name,
+                        "args": t_args,
+                        "output": out_str,
+                        "success": t_res.success,
+                        "duration_ms": round(getattr(t_res, "duration_ms", 0), 1)
+                    })
+
+                if results_text:
                     # Strip the raw JSON tool_calls block from the displayed chat response
                     clean_content = response.content.replace(match_to_replace, "") if match_to_replace else response.content
                     clean_content = re.sub(r"```(?:json)?\s*```", "", clean_content).strip()
@@ -356,8 +357,8 @@ Tools available in Nexus AI:
 
                     response.content = clean_content + "\n\n" + "\n".join(results_text)
                     response.tools_used = executed_tools
-            except Exception as e:
-                print(f"[Router] Tool dispatch notice: {e}")
+        except Exception as e:
+            print(f"[Router] Tool dispatch notice: {e}")
 
         # Record trajectory into The Forge if training_mode is active and not already captured
         if ctx.training_mode and not getattr(response, "_forge_captured", False):
