@@ -17,6 +17,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { api } from '../../services/api';
 
 export function ForgeView() {
   const [activeTab, setActiveTab] = useState<'overview' | 'trajectories' | 'skills' | 'training'>('overview');
@@ -36,11 +37,8 @@ export function ForgeView() {
 
   const fetchStats = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/forge/stats');
-      if (res.ok) {
-        const data = await res.json();
-        setStats(data);
-      }
+      const data = await api.getForgeStats();
+      if (data) setStats(data);
     } catch (e) {
       console.warn('Forge stats offline', e);
     }
@@ -48,11 +46,8 @@ export function ForgeView() {
 
   const fetchTrajectories = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/forge/trajectories');
-      if (res.ok) {
-        const data = await res.json();
-        setTrajectories(data.trajectories || []);
-      }
+      const data = await api.getForgeTrajectories();
+      if (data) setTrajectories(data.trajectories || []);
     } catch (e) {
       console.warn('Trajectories fetch offline', e);
     }
@@ -60,11 +55,8 @@ export function ForgeView() {
 
   const fetchSkills = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/forge/skills');
-      if (res.ok) {
-        const data = await res.json();
-        setSkills(data.skills || []);
-      }
+      const data = await api.getForgeSkills();
+      if (data) setSkills(data.skills || []);
     } catch (e) {
       console.warn('Skills fetch offline', e);
     }
@@ -72,11 +64,8 @@ export function ForgeView() {
 
   const fetchJobs = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/forge/train/jobs');
-      if (res.ok) {
-        const data = await res.json();
-        setTrainingJobs(data.jobs || []);
-      }
+      const data = await api.getForgeJobs();
+      if (data) setTrainingJobs(data.jobs || []);
     } catch (e) {
       console.warn('Training jobs fetch offline', e);
     }
@@ -96,11 +85,7 @@ export function ForgeView() {
   const handleCurateDataset = async () => {
     setIsSubmitting(true);
     try {
-      await fetch('http://127.0.0.1:8000/forge/dataset/curate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ min_success_rate: 1.0 })
-      });
+      await api.curateDataset(0.85, 500);
       refreshAll();
     } catch (e) {
       console.error(e);
@@ -112,17 +97,20 @@ export function ForgeView() {
   const handleStartTraining = async () => {
     setIsSubmitting(true);
     try {
-      await fetch('http://127.0.0.1:8000/forge/train/submit', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          base_model: 'nullpk-3b.gguf',
-          epochs: 3,
-          learning_rate: 0.0002,
-          lora_r: 16
-        })
+      await api.submitTraining({
+        base_model: 'nullpk-3b.gguf',
+        epochs: 3,
+        learning_rate: 0.0002,
+        lora_r: 16
       });
       refreshAll();
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
     } catch (e) {
       console.error(e);
     } finally {

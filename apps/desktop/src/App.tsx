@@ -13,8 +13,10 @@ import { McpView } from './features/mcp/McpView';
 import { WorkspaceView } from './features/workspace/WorkspaceView';
 import { SettingsView } from './features/settings/SettingsView';
 import { invoke } from '@tauri-apps/api/core';
+import { api, ApiError } from './services/api';
 
 export default function App() {
+
   const [activeView, setActiveView] = useState<NavItemKey>('chat');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
@@ -158,38 +160,31 @@ export default function App() {
 
     const syncWithBackend = async () => {
       try {
-        const res = await fetch('http://127.0.0.1:8000/conversations');
-        if (res.ok) {
-          const data = await res.json();
-          const serverList = data.conversations || [];
-          if (serverList.length > 0) {
-            const loaded = await Promise.all(
-              serverList.map(async (c: any) => {
-                try {
-                  const cRes = await fetch(`http://127.0.0.1:8000/conversations/${c.id}`);
-                  if (cRes.ok) return await cRes.json();
-                } catch (e) {}
-                return { ...c, messages: [] };
-              })
-            );
-            if (loaded.length > 0) {
-              setConversations(loaded);
-              return;
-            }
+        const data = await api.getConversations();
+        const serverList = (data && (data.conversations || (Array.isArray(data) ? data : []))) || [];
+        if (serverList.length > 0) {
+          const loaded = await Promise.all(
+            serverList.map(async (c: any) => {
+              try {
+                const single = await api.getConversation(c.id);
+                if (single) return single;
+              } catch (e) {}
+              return { ...c, messages: [] };
+            })
+          );
+          if (loaded.length > 0) {
+            setConversations(loaded);
+            return;
           }
         }
 
         // If backend is empty, seed it with current local conversations
         for (const conv of conversations) {
-          await fetch('http://127.0.0.1:8000/conversations', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              id: conv.id,
-              title: conv.title,
-              model: conv.model || activeModel,
-              messages: conv.messages
-            })
+          await api.createConversation({
+            id: conv.id,
+            title: conv.title,
+            model: conv.model || activeModel,
+            messages: conv.messages
           }).catch(() => {});
         }
       } catch (err) {
@@ -205,36 +200,28 @@ export default function App() {
 
   // Backend Health Polling
   const checkHealth = async () => {
-    try {
-      const res = await fetch('http://127.0.0.1:8000/health', { signal: AbortSignal.timeout(3000) });
-      if (res.ok) {
-        setBackendConnected(true);
-      } else {
-        setBackendConnected(false);
-      }
-    } catch (e) {
-      setBackendConnected(false);
-    }
+    const isOk = await api.checkHealth();
+    setBackendConnected(isOk);
   };
 
   const fetchActiveStats = async () => {
     try {
-      const res = await fetch('http://127.0.0.1:8000/agent/tasks');
-      if (res.ok) {
-        const data = await res.json();
-        const running = (data.tasks || []).filter((t: any) => t.status === 'RUNNING').length;
+      const data = await api.getTasks();
+      if (data) {
+        const taskList = (data as any).tasks || (Array.isArray(data) ? data : []);
+        const running = taskList.filter((t: any) => t.status === 'RUNNING').length;
         setActiveTasksCount(running);
       }
     } catch (e) {}
 
     try {
-      const res = await fetch('http://127.0.0.1:8000/forge/stats');
-      if (res.ok) {
-        const data = await res.json();
+      const data = await api.getForgeStats();
+      if (data) {
         setIsTrainingActive(data.latest_job_status === 'TRAINING');
       }
     } catch (e) {}
   };
+
 
   useEffect(() => {
     checkHealth();
@@ -297,15 +284,11 @@ export default function App() {
     setActiveConversationId(newConv.id);
 
     try {
-      await fetch('http://127.0.0.1:8000/conversations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          id: newConv.id,
-          title: newConv.title,
-          model: newConv.model,
-          messages: []
-        })
+      await api.createConversation({
+        id: newConv.id,
+        title: newConv.title,
+        model: newConv.model,
+        messages: []
       });
     } catch (e) {}
   };
@@ -336,7 +319,7 @@ export default function App() {
     });
 
     try {
-      await fetch(`http://127.0.0.1:8000/conversations/${id}`, { method: 'DELETE' });
+      await api.deleteConversation(id);
     } catch (e) {}
   };
 
@@ -346,13 +329,10 @@ export default function App() {
     );
 
     try {
-      await fetch(`http://127.0.0.1:8000/conversations/${id}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title })
-      });
+      await api.updateConversation(id, { title });
     } catch (e) {}
   };
+
 
   // Handle Chat Message
   const handleSendMessage = async (content: string, model: string, mode: string) => {
@@ -374,11 +354,7 @@ export default function App() {
             : conv.title;
 
           if (isDefaultTitle) {
-            fetch(`http://127.0.0.1:8000/conversations/${targetConvId}`, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ title: newTitle })
-            }).catch(() => {});
+            api.updateConversation(targetConvId, { title: newTitle }).catch(() => {});
           }
 
           return {
@@ -407,60 +383,37 @@ export default function App() {
         : 'openai';
 
       // Call Nexus AI Core /agent/chat for intelligent routing, distillation & training
-      const res = await fetch('http://127.0.0.1:8000/agent/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          user_message: content,
-          conversation_id: targetConvId,
-          provider_id: providerId,
-          model: model,
-          teacher_id: teacherModel,
-          training_mode: isTrainingModeActive || isTeacherModeActive,
-          session_history: messages.slice(-10).map((m) => ({
-            role: m.role,
-            content: m.content
-          }))
-        }),
-        signal: controller.signal
+      const data = await api.agentChat({
+        user_message: content,
+        conversation_id: targetConvId,
+        provider_id: providerId,
+        model: model,
+        teacher_id: teacherModel,
+        training_mode: isTrainingModeActive || isTeacherModeActive,
+        session_history: messages.slice(-10).map((m) => ({
+          role: m.role,
+          content: m.content
+        }))
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        const assistantMsg: ChatMessage = {
-          id: `asst-${Date.now()}`,
-          role: 'assistant',
-          content: data.content || data.response || 'Response completed with verified status.',
-          model: data.model || model,
-          timestamp: Date.now(),
-          toolsUsed: data.tools_used
-        };
-        setConversations((prev) =>
-          prev.map((conv) =>
-            conv.id === targetConvId
-              ? { ...conv, updatedAt: Date.now(), messages: [...conv.messages, assistantMsg] }
-              : conv
-          )
-        );
-      } else {
-        const errorText = await res.text();
-        const assistantMsg: ChatMessage = {
-          id: `asst-${Date.now()}`,
-          role: 'assistant',
-          content: `Backend reported error: ${res.status} - ${errorText || res.statusText}`,
-          model,
-          timestamp: Date.now()
-        };
-        setConversations((prev) =>
-          prev.map((conv) =>
-            conv.id === targetConvId
-              ? { ...conv, updatedAt: Date.now(), messages: [...conv.messages, assistantMsg] }
-              : conv
-          )
-        );
-      }
+      const assistantMsg: ChatMessage = {
+        id: `asst-${Date.now()}`,
+        role: 'assistant',
+        content: data?.content || data?.response || 'Response completed with verified status.',
+        model: data?.model || model,
+        timestamp: Date.now(),
+        toolsUsed: data?.tools_used
+      };
+      setConversations((prev) =>
+        prev.map((conv) =>
+          conv.id === targetConvId
+            ? { ...conv, updatedAt: Date.now(), messages: [...conv.messages, assistantMsg] }
+            : conv
+        )
+      );
     } catch (err: any) {
       if (err.name !== 'AbortError') {
+        const errorMsg = err.message || 'Communication error: Could not reach Nexus AI Core.';
         setConversations((prev) =>
           prev.map((conv) =>
             conv.id === targetConvId
@@ -472,7 +425,7 @@ export default function App() {
                     {
                       id: `asst-${Date.now()}`,
                       role: 'assistant',
-                      content: `Communication error: Could not reach Nexus AI Core at http://127.0.0.1:8000. Ensure 'npm run backend:dev' is running.`,
+                      content: `Nexus AI Core notice: ${errorMsg}`,
                       model,
                       timestamp: Date.now()
                     }
@@ -505,11 +458,10 @@ export default function App() {
     );
 
     try {
-      await fetch(`http://127.0.0.1:8000/conversations/${currentConversation.id}/messages`, {
-        method: 'DELETE'
-      });
+      await api.delete(`/conversations/${currentConversation.id}/messages`);
     } catch (e) {}
   };
+
 
   // Toggle Omni Voice
   const handleToggleVoice = async () => {

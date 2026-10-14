@@ -106,3 +106,39 @@ def test_permission_modes_and_approval():
     res = pm.resolve_approval(approval_id, approved=True)
     assert res is True
     assert approval_id not in pm.pending_approvals
+
+def test_origin_allowlist_validation(tmp_path):
+    secret_file = str(tmp_path / ".secret")
+    auth = AuthManager(secret_path=secret_file)
+
+    # Legitimate origins
+    assert auth.validate_origin("http://127.0.0.1:8000") is True
+    assert auth.validate_origin("http://localhost:5173") is True
+    assert auth.validate_origin("tauri://localhost") is True
+    assert auth.validate_origin("https://tauri.localhost") is True
+
+    # Malicious lookalikes and external origins must be rejected
+    assert auth.validate_origin("http://localhost.evil.com") is False
+    assert auth.validate_origin("http://127.0.0.1.attacker.io") is False
+    assert auth.validate_origin("https://evil.com") is False
+    assert auth.validate_origin("http://127.0.0.1:9999") is False
+    assert auth.validate_origin("not_a_valid_url") is False
+
+def test_credential_manager_display_hints(tmp_path):
+    from nexus_ai.security.credentials import CredentialManager
+
+    storage_dir = str(tmp_path / "creds")
+    mgr = CredentialManager(storage_dir=storage_dir)
+
+
+    # Set real secret
+    mgr.set_credential("openai", "sk-proj-1234567890abcdef1234")
+
+    # Get status
+    status = mgr.get_provider_status()
+    assert status["openai"]["configured"] is True
+    assert status["openai"]["status"] == "CONNECTED"
+    # Never return full secret in display hint!
+    assert status["openai"]["display_hint"] == "••••1234"
+    assert "sk-proj-1234567890abcdef1234" not in str(status)
+

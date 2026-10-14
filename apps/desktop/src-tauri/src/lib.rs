@@ -137,6 +137,12 @@ fn toggle_vision(enabled: bool) {
     vision::VISION_ENABLED.store(enabled, std::sync::atomic::Ordering::SeqCst);
 }
 
+#[tauri::command]
+fn get_auth_token() -> Option<String> {
+    ai::get_auth_token()
+}
+
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -267,8 +273,10 @@ pub fn run() {
             generate_plan,
             browser_action,
             computer_action,
-            toggle_vision
+            toggle_vision,
+            get_auth_token
         ])
+
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
         .run(|app_handle, event| {

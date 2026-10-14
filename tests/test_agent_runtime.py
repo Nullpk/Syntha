@@ -109,9 +109,10 @@ async def test_agent_task_lifecycle_and_verification(workspace_dir):
     )
     ckpts.save_task(task)
 
-    # 3. Execute task to verified completion
     completed_task = await orchestrator.run_task(task.id)
     assert completed_task.status == TaskStatus.COMPLETED
+
+
     assert completed_task.current_step_index == 1
     assert completed_task.steps[0].status == TaskStepStatus.COMPLETED
 

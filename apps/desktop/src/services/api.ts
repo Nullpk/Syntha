@@ -1,0 +1,289 @@
+/**
+ * Nexus AI - Centralized Authenticated API Client
+ * 
+ * Replaces scattered hardcoded fetches across the desktop application.
+ * Manages:
+ * - Dynamic base URL
+ * - Session token discovery (Tauri Rust bridge or local storage)
+ * - Header attachment (X-Nexus-Token, Content-Type)
+ * - Structured error handling with offline/auth classification
+ * - Type-safe endpoints for all backend subsystems
+ */
+
+export class ApiError extends Error {
+  status: number;
+  data: any;
+  isAuthError: boolean;
+  isNetworkError: boolean;
+
+  constructor(message: string, status: number = 0, data: any = null) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+    this.data = data;
+    this.isAuthError = status === 401 || status === 403;
+    this.isNetworkError = status === 0;
+  }
+}
+
+class ApiClient {
+  private baseUrl: string = 'http://127.0.0.1:8000';
+  private token: string | null = null;
+  private tokenLoaded: boolean = false;
+
+  constructor() {
+    this.initToken();
+  }
+
+  private async initToken(): Promise<void> {
+    if (this.tokenLoaded) return;
+    try {
+      // 1. Try Tauri invoke if in Tauri environment
+      if (typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__) {
+        try {
+          const { invoke } = await import('@tauri-apps/api/core');
+          const tok = await invoke<string | null>('get_auth_token');
+          if (tok) {
+            this.token = tok;
+            this.tokenLoaded = true;
+            return;
+          }
+        } catch (_) {}
+      }
+      // 2. Fall back to local storage
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const stored = localStorage.getItem('nexus_session_token');
+        if (stored) {
+          this.token = stored;
+        }
+      }
+    } finally {
+      this.tokenLoaded = true;
+    }
+  }
+
+  public setToken(token: string) {
+    this.token = token;
+    if (typeof window !== 'undefined' && window.localStorage) {
+      localStorage.setItem('nexus_session_token', token);
+    }
+  }
+
+  public getToken(): string | null {
+    return this.token;
+  }
+
+  public setBaseUrl(url: string) {
+    this.baseUrl = url.replace(/\/$/, '');
+  }
+
+  public getBaseUrl(): string {
+    return this.baseUrl;
+  }
+
+  private async getHeaders(customHeaders: Record<string, string> = {}): Promise<Record<string, string>> {
+    await this.initToken();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...customHeaders,
+    };
+    if (this.token) {
+      headers['X-Nexus-Token'] = this.token;
+    }
+    return headers;
+  }
+
+  private async request<T = any>(path: string, options: RequestInit = {}): Promise<T> {
+    const url = `${this.baseUrl}${path.startsWith('/') ? path : '/' + path}`;
+    const customHeaders = (options.headers as Record<string, string>) || {};
+    const headers = await this.getHeaders(customHeaders);
+
+    try {
+      const response = await fetch(url, {
+        ...options,
+        headers,
+      });
+
+      if (!response.ok) {
+        let errData = null;
+        try {
+          errData = await response.json();
+        } catch (_) {
+          errData = await response.text();
+        }
+        const errMsg = (errData && errData.detail) || response.statusText || `HTTP Error ${response.status}`;
+        throw new ApiError(errMsg, response.status, errData);
+      }
+
+      if (response.status === 204) {
+        return null as unknown as T;
+      }
+
+      return await response.json();
+    } catch (err: any) {
+      if (err instanceof ApiError) throw err;
+      throw new ApiError(err.message || 'Network connection failed', 0, err);
+    }
+  }
+
+  // Generic HTTP verbs
+  public async get<T = any>(path: string, options?: RequestInit): Promise<T> {
+    return this.request<T>(path, { ...options, method: 'GET' });
+  }
+
+  public async post<T = any>(path: string, body?: any, options?: RequestInit): Promise<T> {
+    return this.request<T>(path, {
+      ...options,
+      method: 'POST',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  public async put<T = any>(path: string, body?: any, options?: RequestInit): Promise<T> {
+    return this.request<T>(path, {
+      ...options,
+      method: 'PUT',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  }
+
+  public async delete<T = any>(path: string, options?: RequestInit): Promise<T> {
+    return this.request<T>(path, { ...options, method: 'DELETE' });
+  }
+
+  // System & Health
+  public async checkHealth(): Promise<boolean> {
+    try {
+      const res = await fetch(`${this.baseUrl}/health`, { signal: AbortSignal.timeout(2500) });
+      return res.ok;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  // Config & Credentials (Protected, strictly returns masked hints)
+  public async getConfig(): Promise<any> {
+    return this.get('/config');
+  }
+
+  public async saveConfig(data: Record<string, any>): Promise<any> {
+    return this.post('/config', data);
+  }
+
+  // MCP
+  public async getMcpServers(): Promise<any> {
+    return this.get('/mcp/servers');
+  }
+
+  public async connectMcp(server_id: string, command: string, args: string[], env: Record<string, string> = {}): Promise<any> {
+    return this.post('/mcp/connect', { server_id, command, args, env });
+  }
+
+  public async disconnectMcp(server_id: string): Promise<any> {
+    return this.post('/mcp/disconnect', { server_id });
+  }
+
+  // Agent Missions & Tasks
+  public async getTasks(): Promise<any[]> {
+    return this.get('/agent/tasks');
+  }
+
+  public async createTask(title: string, prompt: string, policy: string = 'LOCAL_PREFERRED'): Promise<any> {
+    return this.post('/agent/tasks/create', { title, prompt, policy });
+  }
+
+  public async runTask(taskId: string): Promise<any> {
+    return this.post(`/agent/tasks/${taskId}/run`);
+  }
+
+  public async pauseTask(taskId: string): Promise<any> {
+    return this.post(`/agent/tasks/${taskId}/pause`);
+  }
+
+  public async cancelTask(taskId: string): Promise<any> {
+    return this.post(`/agent/tasks/${taskId}/cancel`);
+  }
+
+  public async respondApproval(taskId: string, approvalId: string, approved: boolean): Promise<any> {
+    return this.post(`/agent/tasks/${taskId}/approvals/${approvalId}/respond`, { approved });
+  }
+
+  // Memory
+  public async getMemories(query?: string): Promise<any[]> {
+    const path = query ? `/memory/search?query=${encodeURIComponent(query)}` : '/memory/list';
+    return this.get(path);
+  }
+
+  public async addMemory(fact: string, scope: string = 'personal', source: string = 'user'): Promise<any> {
+    return this.post('/memory/add', { fact, scope, source });
+  }
+
+  public async deleteMemory(id: string): Promise<any> {
+    return this.delete(`/memory/${id}`);
+  }
+
+  // RAG / Workspace
+  public async indexDirectory(path: string): Promise<any> {
+    return this.post('/rag/index', { path });
+  }
+
+  public async searchRag(query: string, top_k: number = 5): Promise<any> {
+    return this.post('/rag/search', { query, top_k });
+  }
+
+  // The Forge (Autonomous Learning & Distillation)
+  public async getForgeStats(): Promise<any> {
+    return this.get('/forge/stats');
+  }
+
+  public async getForgeTrajectories(): Promise<any[]> {
+    return this.get('/forge/trajectories');
+  }
+
+  public async getForgeSkills(): Promise<any[]> {
+    return this.get('/forge/skills');
+  }
+
+  public async getForgeJobs(): Promise<any[]> {
+    return this.get('/forge/train/jobs');
+  }
+
+  public async curateDataset(min_score: number = 0.85, max_examples: number = 500): Promise<any> {
+    return this.post('/forge/dataset/curate', { min_score, max_examples });
+  }
+
+  public async submitTraining(config: any): Promise<any> {
+    return this.post('/forge/train/submit', config);
+  }
+
+  // Conversations & Chat
+  public async getConversations(): Promise<any[]> {
+    return this.get('/conversations');
+  }
+
+  public async getConversation(id: string): Promise<any> {
+    return this.get(`/conversations/${id}`);
+  }
+
+  public async createConversation(data: any): Promise<any> {
+    return this.post('/conversations', data);
+  }
+
+  public async updateConversation(id: string, data: any): Promise<any> {
+    return this.put(`/conversations/${id}`, data);
+  }
+
+  public async deleteConversation(id: string): Promise<any> {
+    return this.delete(`/conversations/${id}`);
+  }
+
+  public async sendMessage(convId: string, message: any): Promise<any> {
+    return this.post(`/conversations/${convId}/messages`, message);
+  }
+
+  public async agentChat(payload: any): Promise<any> {
+    return this.post('/agent/chat', payload);
+  }
+}
+
+export const api = new ApiClient();

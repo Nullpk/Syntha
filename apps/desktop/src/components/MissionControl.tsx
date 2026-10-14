@@ -3,6 +3,8 @@ import {
   Play, Pause, XCircle, CheckCircle2, Clock, AlertTriangle, 
   Terminal, ShieldCheck, Sparkles, RefreshCw, Plus, FileText, ChevronRight
 } from 'lucide-react';
+import { api } from '../services/api';
+
 
 interface TaskStep {
   id: string;
@@ -72,14 +74,14 @@ export function MissionControl({ activeModel = "nullpk" }: { activeModel?: strin
   const fetchTasks = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch("http://127.0.0.1:8000/agent/tasks");
-      if (res.ok) {
-        const data = await res.json();
-        setTasks(data.tasks || []);
-        if (data.tasks?.length > 0 && !selectedTask) {
-          setSelectedTask(data.tasks[0]);
+      const data = await api.getTasks();
+      if (data) {
+        const taskList = (data as any).tasks || (Array.isArray(data) ? data : []);
+        setTasks(taskList);
+        if (taskList.length > 0 && !selectedTask) {
+          setSelectedTask(taskList[0]);
         } else if (selectedTask) {
-          const updated = data.tasks?.find((t: Task) => t.id === selectedTask.id);
+          const updated = taskList.find((t: Task) => t.id === selectedTask.id);
           if (updated) setSelectedTask(updated);
         }
       }
@@ -103,21 +105,12 @@ export function MissionControl({ activeModel = "nullpk" }: { activeModel?: strin
     setIsSubmitting(true);
     setStatusMsg("");
     try {
-      const res = await fetch("http://127.0.0.1:8000/agent/tasks/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          objective: newObjective.trim(),
-          model: activeModel,
-          mode: newMode
-        })
-      });
-      if (res.ok) {
-        const created: Task = await res.json();
+      const created = await api.createTask(newObjective.trim(), newObjective.trim(), newMode);
+      if (created) {
         setNewObjective("");
         setStatusMsg(`Task ${created.id} created! Starting execution...`);
         // Start running immediately
-        await fetch(`http://127.0.0.1:8000/agent/tasks/${created.id}/run`, { method: "POST" });
+        await api.runTask(created.id);
         await fetchTasks();
         setSelectedTask(created);
       } else {
@@ -132,7 +125,7 @@ export function MissionControl({ activeModel = "nullpk" }: { activeModel?: strin
 
   const handleRun = async (taskId: string) => {
     try {
-      await fetch(`http://127.0.0.1:8000/agent/tasks/${taskId}/run`, { method: "POST" });
+      await api.runTask(taskId);
       fetchTasks();
     } catch (e) {
       console.error("Run error", e);
@@ -141,7 +134,7 @@ export function MissionControl({ activeModel = "nullpk" }: { activeModel?: strin
 
   const handlePause = async (taskId: string) => {
     try {
-      await fetch(`http://127.0.0.1:8000/agent/tasks/${taskId}/pause`, { method: "POST" });
+      await api.pauseTask(taskId);
       fetchTasks();
     } catch (e) {
       console.error("Pause error", e);
@@ -150,7 +143,7 @@ export function MissionControl({ activeModel = "nullpk" }: { activeModel?: strin
 
   const handleCancel = async (taskId: string) => {
     try {
-      await fetch(`http://127.0.0.1:8000/agent/tasks/${taskId}/cancel`, { method: "POST" });
+      await api.cancelTask(taskId);
       fetchTasks();
     } catch (e) {
       console.error("Cancel error", e);
@@ -159,16 +152,13 @@ export function MissionControl({ activeModel = "nullpk" }: { activeModel?: strin
 
   const handleApproval = async (taskId: string, approvalId: string, approved: boolean) => {
     try {
-      await fetch(`http://127.0.0.1:8000/agent/tasks/${taskId}/approvals/${approvalId}/respond`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approved })
-      });
+      await api.respondApproval(taskId, approvalId, approved);
       fetchTasks();
     } catch (e) {
       console.error("Approval error", e);
     }
   };
+
 
   const getStatusBadge = (status: string) => {
     switch (status) {

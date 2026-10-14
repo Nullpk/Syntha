@@ -47,26 +47,30 @@ app = FastAPI(title="Nexus AI Core", version="0.1.0")
 # Security Middleware: Loopback validation, DNS rebinding protection, and Token auth
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
-    # Allow docs, openapi, and healthcheck without auth
-    if request.url.path in {"/", "/health", "/docs", "/openapi.json"}:
+    # Allow preflight, docs, openapi, and healthcheck without auth
+    if request.method == "OPTIONS" or request.url.path in {"/", "/health", "/docs", "/openapi.json"}:
         return await call_next(request)
 
     # 1. Host Validation (prevent DNS rebinding)
-    host = request.headers.get("host", "").split(":")[0]
+    host = request.headers.get("host", "").split(":")[0].lower()
     if host not in {"127.0.0.1", "localhost", "::1", "testserver"}:
         return JSONResponse(status_code=403, content={"detail": f"Forbidden: Host '{host}' is not an authorized loopback address."})
 
-    # 2. Origin Validation if present (prevent local browser cross-origin attacks)
+    # 2. Origin Validation (prevent local browser cross-origin attacks)
     origin = request.headers.get("origin")
-    if origin and not any(origin.startswith(prefix) for prefix in ["tauri://localhost", "http://localhost", "http://127.0.0.1"]):
-        return JSONResponse(status_code=403, content={"detail": f"Forbidden: Origin '{origin}' is not authorized."})
+    if origin and not auth_manager.validate_origin(origin):
+        return JSONResponse(status_code=403, content={"detail": f"Forbidden: Origin '{origin}' is not an authorized desktop origin."})
 
-    # 3. Sensitive / Privileged endpoints require valid session token
-    if request.url.path.startswith(("/automation/computer", "/security/")):
+    # 3. Protect all privileged endpoints with session token authentication
+    PRIVILEGED_PREFIXES = (
+        "/automation", "/security", "/agent", "/tools",
+        "/mcp", "/forge", "/config", "/memory", "/rag", "/conversations"
+    )
+    if any(request.url.path.startswith(prefix) for prefix in PRIVILEGED_PREFIXES):
         auth_hdr = request.headers.get("authorization") or ""
         token = request.headers.get("x-nexus-token") or (auth_hdr[7:].strip() if auth_hdr.lower().startswith("bearer ") else None)
         if not auth_manager.verify_token(token):
-            return JSONResponse(status_code=401, content={"detail": "Unauthorized: Missing or invalid Nexus security token."})
+            return JSONResponse(status_code=401, content={"detail": "Unauthorized: Missing or invalid Nexus security session token."})
 
     return await call_next(request)
 
@@ -85,13 +89,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# In-memory registry for MVP
+# Provider registry initialized with secure credential manager
+from nexus_ai.security.credentials import credential_manager
 providers = {
-    "openai": OpenAIProvider(),
-    "claude": ClaudeProvider(),
+    "openai": OpenAIProvider(api_key=credential_manager.get_credential("openai")),
+    "claude": ClaudeProvider(api_key=credential_manager.get_credential("claude")),
     "ollama": OllamaProvider(),
-    "artbloom": ArtbloomProvider(),
-    "gemini": GeminiProvider(),
+    "artbloom": ArtbloomProvider(api_key=credential_manager.get_credential("artbloom")),
+    "gemini": GeminiProvider(api_key=credential_manager.get_credential("gemini")),
     "nullpk": NullpkProvider()
 }
 
@@ -142,69 +147,51 @@ class ConfigRequest(BaseModel):
     artbloom_api_key: str = None
     gemini_api_key: str = None
 
+from nexus_ai.security.credentials import credential_manager
+
 @app.get("/config")
 async def get_config():
+    # Return provider status and masked display hints (••••1234). Never return raw plaintext secrets!
+    status = credential_manager.get_provider_status()
     return {
-        "openai_api_key": os.environ.get("OPENAI_API_KEY", "") or getattr(providers.get("openai"), "api_key", "") or "",
-        "claude_api_key": os.environ.get("ANTHROPIC_API_KEY", "") or getattr(providers.get("claude"), "api_key", "") or "",
-        "gemini_api_key": os.environ.get("GEMINI_API_KEY", "") or getattr(providers.get("gemini"), "api_key", "") or "",
-        "artbloom_api_key": os.environ.get("ARTBLOOM_API_KEY", "") or getattr(providers.get("artbloom"), "api_key", "") or "",
+        "providers": status,
+        "openai_api_key": status.get("openai", {}).get("display_hint", ""),
+        "claude_api_key": status.get("claude", {}).get("display_hint", ""),
+        "gemini_api_key": status.get("gemini", {}).get("display_hint", ""),
+        "artbloom_api_key": status.get("artbloom", {}).get("display_hint", ""),
     }
 
 @app.post("/config")
 async def update_config(request: ConfigRequest):
-    env_updates = {}
-
-    if request.openai_api_key:
+    # Only update if caller provided a real key, ignoring empty or masked display hints
+    if request.openai_api_key and not request.openai_api_key.startswith("••"):
+        credential_manager.set_credential("openai", request.openai_api_key)
         providers["openai"] = OpenAIProvider(api_key=request.openai_api_key)
-        env_updates["OPENAI_API_KEY"] = request.openai_api_key
         if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "openai":
             router.teacher_provider = providers["openai"]
         if router.provider.id == "openai":
             router.provider = providers["openai"]
-            
-    if request.claude_api_key:
+
+    if request.claude_api_key and not request.claude_api_key.startswith("••"):
+        credential_manager.set_credential("claude", request.claude_api_key)
         providers["claude"] = ClaudeProvider(api_key=request.claude_api_key)
-        env_updates["ANTHROPIC_API_KEY"] = request.claude_api_key
         if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "claude":
             router.teacher_provider = providers["claude"]
-            
-    if request.artbloom_api_key:
-        providers["artbloom"] = ArtbloomProvider(api_key=request.artbloom_api_key)
-        env_updates["ARTBLOOM_API_KEY"] = request.artbloom_api_key
-        
-    if request.gemini_api_key:
+
+    if request.gemini_api_key and not request.gemini_api_key.startswith("••"):
+        credential_manager.set_credential("gemini", request.gemini_api_key)
         providers["gemini"] = GeminiProvider(api_key=request.gemini_api_key)
-        env_updates["GEMINI_API_KEY"] = request.gemini_api_key
         if getattr(router, "teacher_provider", None) and router.teacher_provider.id == "gemini":
             router.teacher_provider = providers["gemini"]
 
-    # Persist to .env file
-    if env_updates and os.path.exists(_env_path):
-        try:
-            with open(_env_path, "r", encoding="utf-8") as f:
-                lines = f.readlines()
-            new_lines = []
-            seen = set()
-            for line in lines:
-                matched = False
-                for k, v in env_updates.items():
-                    if line.strip().startswith(f"{k}="):
-                        new_lines.append(f"{k}={v}\n")
-                        seen.add(k)
-                        matched = True
-                        break
-                if not matched:
-                    new_lines.append(line)
-            for k, v in env_updates.items():
-                if k not in seen:
-                    new_lines.append(f"{k}={v}\n")
-            with open(_env_path, "w", encoding="utf-8") as f:
-                f.writelines(new_lines)
-        except Exception as e:
-            print(f"[Config] Notice: failed to persist to .env: {e}")
-        
-    return {"status": "success"}
+    if request.artbloom_api_key and not request.artbloom_api_key.startswith("••"):
+        credential_manager.set_credential("artbloom", request.artbloom_api_key)
+        providers["artbloom"] = ArtbloomProvider(api_key=request.artbloom_api_key)
+
+    return {
+        "status": "success",
+        "providers": credential_manager.get_provider_status()
+    }
 
 
 @app.post("/chat")
@@ -988,7 +975,27 @@ async def rollback_model_endpoint():
         return {"status": "no_previous_deployment", "active_adapter": None}
     return {"status": "rolled_back", "record": rec.dict(), "active_adapter": model_promoter.active_adapter}
 
+from nexus_ai.intelligence.diagnostics import diagnostics_collector
+
+
+@app.get("/diagnostics/health")
+async def get_diagnostics_health():
+    return diagnostics_collector.get_system_health(
+        mcp_manager=mcp_manager,
+        task_orchestrator=task_orchestrator,
+        training_trainer=finetuning_trainer
+    ).dict()
+
+@app.get("/diagnostics/export")
+async def export_support_bundle():
+    return diagnostics_collector.generate_support_bundle(
+        mcp_manager=mcp_manager,
+        task_orchestrator=task_orchestrator,
+        training_trainer=finetuning_trainer
+    )
+
 
 if __name__ == "__main__":
+
     import uvicorn
     uvicorn.run(app, host="127.0.0.1", port=8000)

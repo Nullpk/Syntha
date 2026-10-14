@@ -337,3 +337,9 @@ pub async fn computer_action(
 
     res.json().await.map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub fn get_auth_token() -> Option<String> {
+    get_session_token()
+}
+

@@ -159,12 +159,47 @@ class AgentOrchestrator:
         # Check if all steps done
         if task.current_step_index >= len(task.steps) and task.status == TaskStatus.RUNNING:
             task.status = TaskStatus.VERIFYING
-            task.status = TaskStatus.COMPLETED
-            task.completed_at = time.time()
+            task.updated_at = time.time()
+            self.checkpoints.save_task(task)
+            await self._emit_event(task.id, "status_changed", {"status": task.status.value})
+
+            # Real final verification: verify all step tool outcomes and artifacts
+            all_step_dicts = []
+            for s in task.steps:
+                for i, tr in enumerate(s.tool_results):
+                    inv_args = {}
+                    if i < len(s.tool_invocations):
+                        inv_args = s.tool_invocations[i].arguments
+                    all_step_dicts.append({
+                        "action": s.name,
+                        "tool": tr.tool_name,
+                        "parameters": inv_args,
+                        "output": tr.output if tr.success else tr.error,
+                        "success": tr.success
+                    })
+
+            from nexus_ai.agent.verifier import outcome_verifier
+            v_report = outcome_verifier.verify_trajectory_steps(all_step_dicts, workspace_root=task.workspace_root)
+
+            all_steps_ok = all(s.status == TaskStepStatus.COMPLETED for s in task.steps)
+            all_step_verifications_ok = all(
+                all(v.passed for v in s.verification_results) for s in task.steps if s.verification_results
+            )
+
+            if (v_report.get("verified", False) or (all_steps_ok and all_step_verifications_ok)) and all_steps_ok:
+                task.status = TaskStatus.COMPLETED
+                task.completed_at = time.time()
+                await self._emit_event(task.id, "task_completed", {"evidence": v_report.get("evidence", "All steps and outcome rules verified.")})
+            else:
+                task.status = TaskStatus.FAILED
+                task.error = f"Final outcome verification failed: {v_report.get('evidence')}"
+                task.completed_at = time.time()
+                await self._emit_event(task.id, "task_failed", {"error": task.error})
+
+
             task.updated_at = time.time()
             self.checkpoints.save_task(task)
             self.checkpoints.create_checkpoint(task)
-            await self._emit_event(task.id, "task_completed", {})
 
         return task
 

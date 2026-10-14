@@ -70,9 +70,10 @@ class NullpkProvider(LLMProvider):
                 pass
         return models
 
-
+    async def chat(self, request: ChatRequest) -> ChatResponse:
         # Resolve model ID to request
         req_model = request.model if request.model and request.model not in ("default", "local") else self.preferred_model
+
 
         # Check for active fine-tuned adapter from model promoter
         active_adapter = None

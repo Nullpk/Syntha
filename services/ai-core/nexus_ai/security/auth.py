@@ -1,14 +1,33 @@
 import os
 import secrets
 import hmac
-from typing import Optional
-from fastapi import Request, HTTPException, Security
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from typing import Optional, Set
+from fastapi import Request, HTTPException
+
+AUTHORIZED_HOSTS: Set[str] = {
+    "127.0.0.1",
+    "localhost",
+    "::1",
+    "testserver"
+}
+
+AUTHORIZED_ORIGINS: Set[str] = {
+    "tauri://localhost",
+    "http://tauri.localhost",
+    "https://tauri.localhost",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:1420",
+    "http://127.0.0.1:1420",
+    "http://localhost:8000",
+    "http://127.0.0.1:8000"
+}
+
 
 class AuthManager:
     """
     Manages session-bound authentication between Tauri Desktop and FastAPI Python AI Core.
-    Protects against local cross-origin attacks (CWE-346) and unauthorized port binding.
+    Protects against local cross-origin attacks (CWE-346), DNS rebinding, and unauthorized port binding.
     """
     def __init__(self, secret_path: Optional[str] = None):
         if secret_path is None:
@@ -19,12 +38,10 @@ class AuthManager:
         self.token = self._load_or_generate_token()
 
     def _load_or_generate_token(self) -> str:
-        # Check environment first
         env_token = os.environ.get("NEXUS_SESSION_TOKEN")
-        if env_token:
+        if env_token and len(env_token.strip()) >= 32:
             return env_token.strip()
 
-        # Check existing file or generate fresh cryptographically strong 32-byte token
         if os.path.exists(self.secret_path):
             try:
                 with open(self.secret_path, "r", encoding="utf-8") as f:
@@ -48,17 +65,32 @@ class AuthManager:
         # Constant-time comparison to prevent timing attacks
         return hmac.compare_digest(token.strip(), self.token)
 
+    def validate_origin(self, origin: Optional[str]) -> bool:
+        """
+        Validates origin against exact allowlist to prevent lookalike origin attacks
+        (e.g. http://localhost.evil.com).
+        """
+        if not origin:
+            return True
+        clean_origin = origin.strip().lower().rstrip("/")
+        # Allow exact matching against authorized origins
+        return clean_origin in AUTHORIZED_ORIGINS or any(clean_origin == o.rstrip("/") for o in AUTHORIZED_ORIGINS)
+
     def validate_request(self, request: Request):
         """
-        Validates Host header and bearer/header token.
-        Rejects requests from non-loopback hosts or invalid tokens.
+        Validates Host header, Origin header, and session token.
         """
-        # 1. Host Validation (mitigate DNS rebinding)
-        host = request.headers.get("host", "").split(":")[0]
-        if host not in {"127.0.0.1", "localhost", "::1", "testserver"}:
-            raise HTTPException(status_code=403, detail=f"Forbidden: Invalid Host header '{host}'. Loopback only.")
+        # 1. Host Validation (prevent DNS rebinding)
+        host = request.headers.get("host", "").split(":")[0].lower()
+        if host not in AUTHORIZED_HOSTS:
+            raise HTTPException(status_code=403, detail=f"Forbidden: Host '{host}' is not an authorized loopback address.")
 
-        # 2. Token Extraction (Header: X-Nexus-Token or Authorization: Bearer <token>)
+        # 2. Origin Validation
+        origin = request.headers.get("origin")
+        if origin and not self.validate_origin(origin):
+            raise HTTPException(status_code=403, detail=f"Forbidden: Origin '{origin}' is not authorized.")
+
+        # 3. Token Extraction (Header: X-Nexus-Token or Authorization: Bearer <token>)
         auth_header = request.headers.get("authorization")
         nexus_header = request.headers.get("x-nexus-token")
 

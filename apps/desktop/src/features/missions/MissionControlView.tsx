@@ -23,6 +23,8 @@ import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
 import { Input } from '../../components/ui/Card';
+import { api } from '../../services/api';
+
 
 interface TaskStep {
   id: string;
@@ -94,14 +96,14 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
   const fetchTasks = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch("http://127.0.0.1:8000/agent/tasks");
-      if (res.ok) {
-        const data = await res.json();
-        setTasks(data.tasks || []);
-        if (data.tasks?.length > 0 && !selectedTask) {
-          setSelectedTask(data.tasks[0]);
+      const data = await api.getTasks();
+      if (data) {
+        const taskList = (data as any).tasks || (Array.isArray(data) ? data : []);
+        setTasks(taskList);
+        if (taskList.length > 0 && !selectedTask) {
+          setSelectedTask(taskList[0]);
         } else if (selectedTask) {
-          const updated = data.tasks?.find((t: Task) => t.id === selectedTask.id);
+          const updated = taskList.find((t: Task) => t.id === selectedTask.id);
           if (updated) setSelectedTask(updated);
         }
       }
@@ -122,20 +124,10 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
     e.preventDefault();
     if (!newObjective.trim()) return;
     try {
-      const res = await fetch("http://127.0.0.1:8000/agent/tasks/create", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          objective: newObjective,
-          mode: newMode,
-          selected_model: activeModel
-        })
-      });
-      if (res.ok) {
-        setNewObjective("");
-        setIsModalOpen(false);
-        fetchTasks();
-      }
+      await api.createTask(newObjective, newObjective, newMode);
+      setNewObjective("");
+      setIsModalOpen(false);
+      fetchTasks();
     } catch (err) {
       console.error(err);
     }
@@ -143,7 +135,7 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
 
   const handleRunTask = async (taskId: string) => {
     try {
-      await fetch(`http://127.0.0.1:8000/agent/tasks/${taskId}/run`, { method: "POST" });
+      await api.runTask(taskId);
       fetchTasks();
     } catch (e) {
       console.error(e);
@@ -152,7 +144,7 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
 
   const handleCancelTask = async (taskId: string) => {
     try {
-      await fetch(`http://127.0.0.1:8000/agent/tasks/${taskId}/cancel`, { method: "POST" });
+      await api.cancelTask(taskId);
       fetchTasks();
     } catch (e) {
       console.error(e);
@@ -161,16 +153,13 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
 
   const handleResolveApproval = async (taskId: string, approvalId: string, approved: boolean) => {
     try {
-      await fetch(`http://127.0.0.1:8000/agent/tasks/${taskId}/approvals/${approvalId}/respond`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approved })
-      });
+      await api.respondApproval(taskId, approvalId, approved);
       fetchTasks();
     } catch (e) {
       console.error(e);
     }
   };
+
 
   const getStatusBadge = (status: string) => {
     switch (status) {

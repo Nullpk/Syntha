@@ -2,7 +2,7 @@ import os
 import json
 import time
 import logging
-from typing import Dict, Any, Callable, Optional, Generator
+from typing import Dict, Any, Callable, Optional, Generator, Tuple
 from nexus_ai.forge.training_config import TrainingConfig
 from nexus_ai.forge.hardware_planner import hardware_planner
 from nexus_ai.forge.adapter_validator import adapter_validator
@@ -19,7 +19,8 @@ class RealTrainingWorker:
         self.config = config
         self.should_cancel = False
 
-    def check_prerequisites(self) -> Tuple_Check:
+    def check_prerequisites(self) -> Tuple[bool, str]:
+
         try:
             import torch
             import transformers

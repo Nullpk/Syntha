@@ -1,20 +1,54 @@
 import json
 import os
+import time
+import random
 import asyncio
-from typing import Dict, Any, List
+import logging
+from enum import Enum
+from typing import Dict, Any, List, Optional
 from .client import StdioMCPClient
 
+logger = logging.getLogger("nexus.mcp.manager")
+
+class MCPServerState(str, Enum):
+    NOT_CONFIGURED = "NOT_CONFIGURED"
+    DISCONNECTED = "DISCONNECTED"
+    CONNECTING = "CONNECTING"
+    CONNECTED = "CONNECTED"
+    DEGRADED = "DEGRADED"
+    RECONNECTING = "RECONNECTING"
+    FAILED = "FAILED"
+    DISABLED = "DISABLED"
+
+class MCPServerStatus:
+    def __init__(self, server_id: str, command: str, args: List[str]):
+        self.server_id = server_id
+        self.command = command
+        self.args = args
+        self.state = MCPServerState.DISCONNECTED
+        self.tools_count = 0
+        self.tools: List[Dict[str, Any]] = []
+        self.last_connected: Optional[float] = None
+        self.last_error: str = ""
+        self.reconnect_attempts = 0
+
 class MCPManager:
+    """
+    Production-grade MCP Lifecycle Manager for Nexus AI OS.
+    Supports resilient stdio transports, health checks, bounded exponential backoff with jitter,
+    dynamic schema discovery, and strict tool execution policy enforcement.
+    """
     def __init__(self, config_file: str = None):
         self.servers: Dict[str, StdioMCPClient] = {}
         self.tools_cache: Dict[str, List[Any]] = {}
         self.server_configs: Dict[str, Dict[str, Any]] = {}
-        
+        self.server_statuses: Dict[str, MCPServerStatus] = {}
+
         if config_file is None:
             self.config_file = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "mcp_servers.json"))
         else:
             self.config_file = config_file
-            
+
         self._load_configs()
 
     def _load_configs(self):
@@ -23,34 +57,65 @@ class MCPManager:
                 with open(self.config_file, "r", encoding="utf-8") as f:
                     self.server_configs = json.load(f)
             except Exception as e:
-                print(f"[MCPManager] Error loading config: {e}")
+                logger.warning(f"Error loading MCP config: {e}")
                 self.server_configs = {}
+
+        for sid, cfg in self.server_configs.items():
+            self.server_statuses[sid] = MCPServerStatus(
+                server_id=sid,
+                command=cfg.get("command", ""),
+                args=cfg.get("args", [])
+            )
+            if not cfg.get("enabled", True):
+                self.server_statuses[sid].state = MCPServerState.DISABLED
 
     def _save_configs(self):
         try:
             with open(self.config_file, "w", encoding="utf-8") as f:
                 json.dump(self.server_configs, f, indent=2)
         except Exception as e:
-            print(f"[MCPManager] Error saving config: {e}")
+            logger.error(f"Error saving MCP config: {e}")
 
     async def auto_connect_saved(self):
-        """Attempts to reconnect previously configured MCP servers in the background."""
+        """Attempts to reconnect previously configured MCP servers with retry backoff."""
         for server_id, cfg in list(self.server_configs.items()):
             if cfg.get("enabled", True):
-                try:
-                    await self.connect_server(server_id, cfg["command"], cfg.get("args", []), save=False)
-                    print(f"[MCPManager] Reconnected saved server: {server_id}")
-                except Exception as e:
-                    print(f"[MCPManager] Could not auto-connect saved server {server_id}: {e}")
+                asyncio.create_task(self.connect_with_backoff(server_id, cfg["command"], cfg.get("args", []), max_retries=3))
+
+    async def connect_with_backoff(self, server_id: str, command: str, args: List[str], max_retries: int = 3):
+        status = self.server_statuses.get(server_id) or MCPServerStatus(server_id, command, args)
+        self.server_statuses[server_id] = status
+
+        for attempt in range(1, max_retries + 1):
+            status.state = MCPServerState.CONNECTING if attempt == 1 else MCPServerState.RECONNECTING
+            status.reconnect_attempts = attempt
+            try:
+                await self.connect_server(server_id, command, args, save=False)
+                status.state = MCPServerState.CONNECTED
+                status.last_connected = time.time()
+                status.last_error = ""
+                status.reconnect_attempts = 0
+                logger.info(f"MCP server '{server_id}' connected successfully.")
+                return
+            except Exception as e:
+                status.last_error = str(e)
+                status.state = MCPServerState.FAILED if attempt == max_retries else MCPServerState.RECONNECTING
+                # Exponential backoff with jitter: 0.5s * 2^attempt + jitter
+                delay = (0.5 * (2 ** attempt)) + random.uniform(0.1, 0.4)
+                await asyncio.sleep(delay)
 
     async def connect_server(self, server_id: str, command: str, args: List[str], save: bool = True):
-        # If already running, stop old instance
+        # If already running, terminate old instance
         if server_id in self.servers:
             try:
                 await self.servers[server_id].stop()
             except Exception:
                 pass
             del self.servers[server_id]
+
+        status = self.server_statuses.get(server_id) or MCPServerStatus(server_id, command, args)
+        self.server_statuses[server_id] = status
+        status.state = MCPServerState.CONNECTING
 
         client = StdioMCPClient(command, args)
         await client.start()
@@ -59,12 +124,15 @@ class MCPManager:
         # Discover tools immediately
         try:
             res = await client.request("tools/list", timeout=15.0)
-            if res and "tools" in res:
-                self.tools_cache[server_id] = res["tools"]
-            else:
-                self.tools_cache[server_id] = []
+            tools = res.get("tools", []) if (res and isinstance(res, dict)) else []
+            self.tools_cache[server_id] = tools
+            status.tools = tools
+            status.tools_count = len(tools)
+            status.state = MCPServerState.CONNECTED
+            status.last_connected = time.time()
         except Exception as e:
-            print(f"[MCPManager] Warning: tools/list failed for {server_id}: {e}")
+            status.state = MCPServerState.DEGRADED
+            status.last_error = f"Tools discovery failed: {e}"
             self.tools_cache[server_id] = []
 
         if save:
@@ -76,11 +144,11 @@ class MCPManager:
             self._save_configs()
 
         return {
-            "status": "connected",
+            "status": status.state.value,
             "server_id": server_id,
             "command": command,
             "args": args,
-            "tools_count": len(self.tools_cache.get(server_id, []))
+            "tools_count": status.tools_count
         }
 
     async def disconnect_server(self, server_id: str, remove_config: bool = True):
@@ -94,31 +162,41 @@ class MCPManager:
         if server_id in self.tools_cache:
             del self.tools_cache[server_id]
 
+        status = self.server_statuses.get(server_id)
+        if status:
+            status.state = MCPServerState.DISCONNECTED
+            status.tools = []
+            status.tools_count = 0
+
         if remove_config and server_id in self.server_configs:
             del self.server_configs[server_id]
+            self.server_statuses.pop(server_id, None)
             self._save_configs()
 
-        return {"status": "disconnected", "server_id": server_id}
+        return {"status": "DISCONNECTED", "server_id": server_id}
 
     def get_servers_status(self) -> List[Dict[str, Any]]:
         result = []
-        # Union of currently connected and saved configurations
-        all_ids = set(list(self.servers.keys()) + list(self.server_configs.keys()))
+        all_ids = set(list(self.servers.keys()) + list(self.server_configs.keys()) + list(self.server_statuses.keys()))
         for sid in all_ids:
+            st = self.server_statuses.get(sid)
             is_connected = sid in self.servers and self.servers[sid].process is not None
             cfg = self.server_configs.get(sid, {})
             cmd = cfg.get("command", getattr(self.servers.get(sid), "raw_command", ""))
             args = cfg.get("args", getattr(self.servers.get(sid), "args", []))
             tools = self.tools_cache.get(sid, [])
-            
+
+            state_val = st.state.value if st else (MCPServerState.CONNECTED.value if is_connected else MCPServerState.DISCONNECTED.value)
             result.append({
                 "server_id": sid,
+                "state": state_val,
                 "connected": is_connected,
                 "command": cmd,
                 "args": args,
                 "tools_count": len(tools),
                 "tools": tools,
-                "last_error": getattr(self.servers.get(sid), "last_error", "")
+                "last_error": getattr(self.servers.get(sid), "last_error", "") or (st.last_error if st else ""),
+                "last_connected": st.last_connected if st else None
             })
         return result
 
@@ -133,13 +211,13 @@ class MCPManager:
 
     async def execute_tool(self, server_id: str, tool_name: str, args: Dict[str, Any]) -> Any:
         if server_id not in self.servers:
-            raise ValueError(f"Server '{server_id}' not connected")
+            raise ValueError(f"MCP server '{server_id}' is not connected.")
 
         client = self.servers[server_id]
         res = await client.request("tools/call", {
             "name": tool_name,
             "arguments": args
-        })
+        }, timeout=30.0)
         return res
 
     async def stop_all(self):
@@ -150,3 +228,6 @@ class MCPManager:
                 pass
         self.servers.clear()
         self.tools_cache.clear()
+
+# Global singleton
+mcp_manager = MCPManager()

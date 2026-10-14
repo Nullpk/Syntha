@@ -17,12 +17,13 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
+import { api } from '../../services/api';
 
 interface McpServer {
   id: string;
   command: string;
   args: string[];
-  status: 'CONNECTED' | 'DISCONNECTED';
+  status: 'CONNECTED' | 'DISCONNECTED' | 'RECONNECTING' | 'CONNECTING' | 'FAILED';
   tools: Array<{
     name: string;
     description: string;
@@ -42,11 +43,8 @@ export function McpView() {
   const fetchServers = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/mcp/servers');
-      if (res.ok) {
-        const data = await res.json();
-        setServers(data.servers || []);
-      }
+      const data = await api.getMcpServers();
+      setServers(data.servers || []);
     } catch (e) {
       console.warn('MCP servers fetch offline', e);
     } finally {
@@ -63,15 +61,7 @@ export function McpView() {
     if (!serverId.trim() || !command.trim()) return;
     try {
       const args = argsStr.trim() ? argsStr.split(' ') : [];
-      await fetch('http://127.0.0.1:8000/mcp/connect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          server_id: serverId,
-          command,
-          args
-        })
-      });
+      await api.connectMcp(serverId, command, args);
       setServerId('');
       setCommand('');
       setArgsStr('');
@@ -84,16 +74,13 @@ export function McpView() {
 
   const handleDisconnect = async (id: string) => {
     try {
-      await fetch('http://127.0.0.1:8000/mcp/disconnect', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ server_id: id })
-      });
+      await api.disconnectMcp(id);
       fetchServers();
     } catch (e) {
       console.error(e);
     }
   };
+
 
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">

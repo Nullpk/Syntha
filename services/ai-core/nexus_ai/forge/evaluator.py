@@ -3,8 +3,9 @@ import ast
 import json
 import time
 import logging
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Tuple
 from pydantic import BaseModel, Field
+
 from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatMessage
 from nexus_ai.tools.registry import tool_registry
 
@@ -19,7 +20,10 @@ class BehavioralEvaluationCase(BaseModel):
     syntax_check_language: Optional[str] = None # "python", "json"
     evaluation_criteria_description: str = ""
 
+EvaluationCase = BehavioralEvaluationCase
+
 class EvaluationReport(BaseModel):
+
     id: str
     candidate_model: str
     baseline_model: str

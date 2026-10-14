@@ -12,6 +12,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { api } from '../../services/api';
 
 export function WorkspaceView() {
   const [directoryPath, setDirectoryPath] = useState('');
@@ -27,19 +28,10 @@ export function WorkspaceView() {
     setIsIndexing(true);
     setIndexStatus('Indexing local files into ChromaDB vector store...');
     try {
-      const res = await fetch('http://127.0.0.1:8000/rag/index', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ directory_path: directoryPath.trim() })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setIndexStatus(`Successfully indexed ${data.indexed_count || 'all'} files into vector store.`);
-      } else {
-        setIndexStatus('Indexing encountered an error. Check directory path.');
-      }
-    } catch (e) {
-      setIndexStatus('Failed to connect to backend RAG service.');
+      const data = await api.indexDirectory(directoryPath.trim());
+      setIndexStatus(`Successfully indexed ${data?.indexed_count || 'all'} files into vector store.`);
+    } catch (e: any) {
+      setIndexStatus(e.message || 'Indexing encountered an error. Check directory path.');
     } finally {
       setIsIndexing(false);
     }
@@ -50,21 +42,15 @@ export function WorkspaceView() {
     if (!searchQuery.trim()) return;
     setIsSearching(true);
     try {
-      const res = await fetch('http://127.0.0.1:8000/rag/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ query: searchQuery.trim(), limit: 5 })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setSearchResults(data.results || []);
-      }
+      const data = await api.searchRag(searchQuery.trim(), 5);
+      setSearchResults(data?.results || []);
     } catch (e) {
       console.error(e);
     } finally {
       setIsSearching(false);
     }
   };
+
 
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">

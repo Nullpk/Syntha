@@ -15,10 +15,11 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { Modal } from '../../components/ui/Modal';
+import { api } from '../../services/api';
 
 interface MemoryItem {
   id: string;
-  scope: 'WORKING' | 'EPISODIC' | 'SEMANTIC' | 'PROCEDURAL';
+  scope: 'WORKING' | 'EPISODIC' | 'SEMANTIC' | 'PROCEDURAL' | 'CONVERSATION' | 'PERSONAL' | 'PROJECT' | 'TRAINING';
   content: string;
   context?: string;
   created_at?: number;
@@ -38,14 +39,8 @@ export function MemoryView() {
   const fetchMemories = async () => {
     setIsLoading(true);
     try {
-      const endpoint = searchQuery.trim()
-        ? `http://127.0.0.1:8000/memory/search?query=${encodeURIComponent(searchQuery)}`
-        : 'http://127.0.0.1:8000/memory/list';
-      const res = await fetch(endpoint);
-      if (res.ok) {
-        const data = await res.json();
-        setMemories(data.memories || []);
-      }
+      const data = await api.getMemories(searchQuery.trim() || undefined);
+      if (data) setMemories(data.memories || []);
     } catch (e) {
       console.warn('Memory fetch offline', e);
     } finally {
@@ -61,21 +56,11 @@ export function MemoryView() {
     e.preventDefault();
     if (!newContent.trim()) return;
     try {
-      const res = await fetch('http://127.0.0.1:8000/memory/add', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          content: newContent,
-          scope: newScope,
-          context: newContext
-        })
-      });
-      if (res.ok) {
-        setNewContent('');
-        setNewContext('');
-        setIsAddModalOpen(false);
-        fetchMemories();
-      }
+      await api.addMemory(newContent, newScope.toLowerCase(), newContext);
+      setNewContent('');
+      setNewContext('');
+      setIsAddModalOpen(false);
+      fetchMemories();
     } catch (e) {
       console.error(e);
     }
@@ -83,7 +68,7 @@ export function MemoryView() {
 
   const handleDeleteMemory = async (id: string) => {
     try {
-      await fetch(`http://127.0.0.1:8000/memory/${id}`, { method: 'DELETE' });
+      await api.deleteMemory(id);
       fetchMemories();
     } catch (e) {
       console.error(e);
@@ -93,6 +78,7 @@ export function MemoryView() {
   const filtered = memories.filter((m) => {
     if (activeScope !== 'ALL' && m.scope !== activeScope) return false;
     return true;
+
   });
 
   return (

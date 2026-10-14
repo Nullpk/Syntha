@@ -18,6 +18,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { api } from '../../services/api';
 
 interface SettingsViewProps {
   theme: 'dark' | 'light';
@@ -51,6 +52,7 @@ export function SettingsView({
   const [claudeKey, setClaudeKey] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
   const [artbloomKey, setArtbloomKey] = useState('');
+  const [providersStatus, setProvidersStatus] = useState<Record<string, { configured: boolean; status: string; display_hint?: string }>>({});
   const [showOpenai, setShowOpenai] = useState(false);
   const [showClaude, setShowClaude] = useState(false);
   const [showGemini, setShowGemini] = useState(false);
@@ -61,16 +63,12 @@ export function SettingsView({
   useEffect(() => {
     const fetchSavedKeys = async () => {
       try {
-        const res = await fetch('http://127.0.0.1:8000/config');
-        if (res.ok) {
-          const data = await res.json();
-          if (data.openai_api_key) setOpenaiKey(data.openai_api_key);
-          if (data.claude_api_key) setClaudeKey(data.claude_api_key);
-          if (data.gemini_api_key) setGeminiKey(data.gemini_api_key);
-          if (data.artbloom_api_key) setArtbloomKey(data.artbloom_api_key);
+        const data = await api.getConfig();
+        if (data && data.providers) {
+          setProvidersStatus(data.providers);
         }
       } catch (err) {
-        console.warn('Nexus: Unable to fetch saved keys from backend daemon', err);
+        console.warn('Nexus: Unable to fetch provider config status from backend', err);
       }
     };
     fetchSavedKeys();
@@ -81,27 +79,29 @@ export function SettingsView({
     setIsSaving(true);
     setSaveStatus(null);
     try {
-      const res = await fetch('http://127.0.0.1:8000/config', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          openai_api_key: openaiKey || undefined,
-          claude_api_key: claudeKey || undefined,
-          gemini_api_key: geminiKey || undefined,
-          artbloom_api_key: artbloomKey || undefined
-        })
+      const data = await api.saveConfig({
+        openai_api_key: openaiKey || undefined,
+        claude_api_key: claudeKey || undefined,
+        gemini_api_key: geminiKey || undefined,
+        artbloom_api_key: artbloomKey || undefined
       });
-      if (res.ok) {
+      if (data && data.status === 'success') {
         setSaveStatus('API Configuration securely updated and verified.');
+        if (data.providers) setProvidersStatus(data.providers);
+        setOpenaiKey('');
+        setClaudeKey('');
+        setGeminiKey('');
+        setArtbloomKey('');
       } else {
         setSaveStatus('Failed to update config on backend.');
       }
-    } catch (e) {
-      setSaveStatus('Error connecting to backend.');
+    } catch (e: any) {
+      setSaveStatus(e.message || 'Error connecting to backend.');
     } finally {
       setIsSaving(false);
     }
   };
+
 
   const categories = [
     { key: 'general' as const, label: 'General & Appearance', icon: Settings },
@@ -265,12 +265,14 @@ export function SettingsView({
 
               <Card className="p-4 space-y-3">
                 <div className="text-[13px] font-medium text-[var(--text-primary)]">Routing Policy</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[12px]">
                   {[
-                    { key: 'LOCAL_ONLY', label: 'Local Only', desc: '100% offline, never call external APIs' },
+                    { key: 'LOCAL_ONLY', label: 'Local Only', desc: '100% offline, zero cloud calls, strict privacy' },
                     { key: 'LOCAL_PREFERRED', label: 'Local Preferred', desc: 'Local first, escalate to cloud for hard tasks' },
+                    { key: 'BALANCED', label: 'Balanced', desc: 'Local for simple tasks, cloud teacher for complex' },
+                    { key: 'QUALITY_FIRST', label: 'Quality First', desc: 'Direct frontier teacher for max performance' },
                     { key: 'COST_OPTIMIZED', label: 'Cost Optimized', desc: 'Minimize API token spend automatically' },
-                    { key: 'MAX_PERFORMANCE', label: 'Max Performance', desc: 'Route to highest benchmark model' },
+                    { key: 'MANUAL', label: 'Manual', desc: 'Strictly follow selected model without auto-switch' },
                   ].map((pol) => (
                     <div
                       key={pol.key}
@@ -323,7 +325,7 @@ export function SettingsView({
               <div>
                 <h3 className="nexus-h2 text-[16px]">Provider API Keys</h3>
                 <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
-                  Optional API keys for cloud model providers. Stored in encrypted memory.
+                  Optional API keys for cloud model providers. Stored in operating-system-backed secure storage. Plaintext keys are never echoed back.
                 </p>
               </div>
 
@@ -333,8 +335,8 @@ export function SettingsView({
                     <label className="text-[12px] font-medium text-[var(--text-secondary)]">
                       OpenAI API Key
                     </label>
-                    {openaiKey ? (
-                      <Badge variant="success" size="sm">Configured ✓</Badge>
+                    {providersStatus.openai?.configured ? (
+                      <Badge variant="success" size="sm">Configured ({providersStatus.openai.display_hint || '••••'}) ✓</Badge>
                     ) : (
                       <Badge variant="neutral" size="sm">Not Set</Badge>
                     )}
@@ -344,7 +346,7 @@ export function SettingsView({
                       type={showOpenai ? 'text' : 'password'}
                       value={openaiKey}
                       onChange={(e) => setOpenaiKey(e.target.value)}
-                      placeholder="sk-proj-..."
+                      placeholder={providersStatus.openai?.configured ? `Configured (${providersStatus.openai.display_hint || '••••'}). Enter new key to replace...` : "sk-proj-..."}
                       className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] py-2 pl-3 pr-10 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)] transition-colors"
                     />
                     <button
@@ -363,8 +365,8 @@ export function SettingsView({
                     <label className="text-[12px] font-medium text-[var(--text-secondary)]">
                       Anthropic Claude API Key
                     </label>
-                    {claudeKey ? (
-                      <Badge variant="success" size="sm">Configured ✓</Badge>
+                    {providersStatus.claude?.configured ? (
+                      <Badge variant="success" size="sm">Configured ({providersStatus.claude.display_hint || '••••'}) ✓</Badge>
                     ) : (
                       <Badge variant="neutral" size="sm">Not Set</Badge>
                     )}
@@ -374,7 +376,7 @@ export function SettingsView({
                       type={showClaude ? 'text' : 'password'}
                       value={claudeKey}
                       onChange={(e) => setClaudeKey(e.target.value)}
-                      placeholder="sk-ant-..."
+                      placeholder={providersStatus.claude?.configured ? `Configured (${providersStatus.claude.display_hint || '••••'}). Enter new key to replace...` : "sk-ant-..."}
                       className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] py-2 pl-3 pr-10 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)] transition-colors"
                     />
                     <button
@@ -393,8 +395,8 @@ export function SettingsView({
                     <label className="text-[12px] font-medium text-[var(--text-secondary)]">
                       Google Gemini API Key
                     </label>
-                    {geminiKey ? (
-                      <Badge variant="success" size="sm">Configured ✓</Badge>
+                    {providersStatus.gemini?.configured ? (
+                      <Badge variant="success" size="sm">Configured ({providersStatus.gemini.display_hint || '••••'}) ✓</Badge>
                     ) : (
                       <Badge variant="neutral" size="sm">Not Set</Badge>
                     )}
@@ -404,7 +406,7 @@ export function SettingsView({
                       type={showGemini ? 'text' : 'password'}
                       value={geminiKey}
                       onChange={(e) => setGeminiKey(e.target.value)}
-                      placeholder="AIzaSy... or AQ...."
+                      placeholder={providersStatus.gemini?.configured ? `Configured (${providersStatus.gemini.display_hint || '••••'}). Enter new key to replace...` : "AIzaSy... or AQ...."}
                       className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] py-2 pl-3 pr-10 outline-none font-mono placeholder-[var(--text-muted)] focus:border-[var(--accent-primary)] transition-colors"
                     />
                     <button
