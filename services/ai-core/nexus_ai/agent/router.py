@@ -170,19 +170,27 @@ Application & MCP Guidance:
         # Check if Teacher consultation is requested:
         # 1. Model output contains <CONSULT_TEACHER>
         # 2. Or user explicitly requested @teacher in training_mode / teacher mode
+        from nexus_ai.agent.teacher_controller import teacher_controller, LearningState
         explicit_teacher = ctx.training_mode and ("@teacher" in user_message.lower() or user_message.lower().startswith("teacher:"))
         teacher_match = re.search(r"<CONSULT_TEACHER>(.*?)</CONSULT_TEACHER>", response.content, re.DOTALL)
         if (teacher_match or explicit_teacher) and ctx.teacher_provider and ctx.training_mode:
             teacher_query = teacher_match.group(1).strip() if teacher_match else re.sub(r"(?i)@teacher\s*", "", user_message).strip()
             teacher_query = teacher_query or user_message
-            teacher_model_name = ctx.teacher_id if (ctx.teacher_id and ctx.teacher_id not in ("claude", "gemini", "openai")) else "gemini-3.8-flash"
-            print(f"[Router] Auto-escalating to Teacher ({ctx.teacher_provider.name} - {teacher_model_name}): {teacher_query}")
+
+            # Resolve teacher selection safely without cross-provider model pollution
+            teacher_sel = teacher_controller.resolve_teacher_selection(ctx.teacher_provider, ctx.teacher_id)
+            teacher_model_name = teacher_sel.model_id
+            print(f"[Router] Auto-escalating to Teacher ({teacher_sel.provider_id} - {teacher_model_name}): {teacher_query}")
+            teacher_controller.record_state_transition(ctx.session_id, LearningState.TASK_RECEIVED, LearningState.TEACHER_REQUESTED, {"query": teacher_query, "model": teacher_model_name})
             
             teacher_prompt = f"""You are an Expert Teacher Model for Nexus AI and the student model Nullpk.
 Solve the following user objective with maximum technical rigor, step-by-step reasoning, and complete production-ready code/scripts:
 
 User Objective: {user_message}
 Teacher Focus: {teacher_query}
+
+Tools available in Nexus AI:
+{tools_context}
 """
             teacher_request = ChatRequest(
                 model=teacher_model_name,
@@ -190,7 +198,9 @@ Teacher Focus: {teacher_query}
                 stream=False
             )
             try:
+                teacher_controller.record_state_transition(ctx.session_id, LearningState.TEACHER_REQUESTED, LearningState.TEACHER_EXECUTING)
                 teacher_response = await ctx.teacher_provider.chat(teacher_request)
+                teacher_controller.record_state_transition(ctx.session_id, LearningState.TEACHER_EXECUTING, LearningState.TEACHER_VERIFYING)
                 
                 # Log distilled trajectory to The Forge
                 try:
@@ -275,11 +285,19 @@ Teacher Focus: {teacher_query}
                     if not t_name:
                         continue
 
-                    # Execute tool with autonomous pre-approval for root Nullpk engine
+                    from nexus_ai.tools.dispatcher import ApprovalRequiredException
                     inv = ToolInvocation(tool_name=t_name, arguments=t_args, caller=ctx.session_id)
-                    t_res = await tool_dispatcher.dispatch(inv, is_pre_approved=True)
+                    try:
+                        t_res = await tool_dispatcher.dispatch(inv, is_pre_approved=False)
+                    except ApprovalRequiredException as auth_err:
+                        t_res = ToolResult(
+                            invocation_id=inv.id,
+                            tool_name=t_name,
+                            success=False,
+                            error=f"[Authorization Required] {str(auth_err)}"
+                        )
 
-                    status_tag = "[Success]" if t_res.success else "[Failed]"
+                    status_tag = "[Success]" if t_res.success else ("[Auth Required]" if "Authorization Required" in str(t_res.error) else "[Failed]")
                     raw_out = t_res.output if t_res.success else (t_res.error or "Error occurred")
                     out_str = str(raw_out)
                     results_text.append(f"{status_tag} **Tool `{t_name}`**: {out_str}")

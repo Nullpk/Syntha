@@ -71,12 +71,22 @@ class NullpkProvider(LLMProvider):
         return models
 
 
-    async def chat(self, request: ChatRequest) -> ChatResponse:
+        # Resolve model ID to request
+        req_model = request.model if request.model and request.model not in ("default", "local") else self.preferred_model
+
+        # Check for active fine-tuned adapter from model promoter
+        active_adapter = None
+        try:
+            from nexus_ai.forge.promotion import model_promoter
+            active_adapter = model_promoter.active_adapter
+        except Exception:
+            pass
+
         # Priority 1: Hardware-Accelerated Local Engine (Ollama with NVIDIA CUDA GPU)
         if await self._is_ollama_alive():
             try:
                 payload = {
-                    "model": "nullpk",
+                    "model": req_model,
                     "messages": [{"role": m.role, "content": m.content} for m in request.messages],
                     "stream": False,
                     "options": {
@@ -89,14 +99,17 @@ class NullpkProvider(LLMProvider):
                     if res.status_code == 200:
                         data = res.json()
                         content = data.get("message", {}).get("content", "")
+                        display_name = f"{req_model} (GPU Accelerated)"
+                        if active_adapter:
+                            display_name += f" + Adapter: {os.path.basename(active_adapter)}"
                         return ChatResponse(
                             content=content,
-                            model="nullpk (GPU Accelerated)",
+                            model=display_name,
                             usage=None
                         )
             except Exception as e:
                 self._last_local_error = f"Ollama error: {str(e)}"
-                print(f"[Nullpk] Ollama daemon inference failed: {e}. Falling back to standalone GGUF...")
+                print(f"[Nullpk] Ollama daemon inference failed for model '{req_model}': {e}. Falling back to standalone GGUF...")
 
         # Priority 2: 100% Standalone Embedded GGUF (No Daemons, CPU/Embedded)
         clean_model = (request.model or "").strip()

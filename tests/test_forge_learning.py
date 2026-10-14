@@ -9,10 +9,13 @@ from nexus_ai.forge.trajectories import (
 )
 from nexus_ai.forge.dataset import DatasetCurator
 from nexus_ai.forge.skill_compiler import SkillCompiler, SkillRegistry
+from nexus_ai.forge.skill_executor import SkillExecutor
 from nexus_ai.forge.training_config import TrainingConfig
 from nexus_ai.forge.trainer import FineTuningTrainer, TrainingJobStatus
-from nexus_ai.forge.evaluator import ModelEvaluator, EvaluationCase
+from nexus_ai.forge.evaluator import ModelEvaluator, BehavioralEvaluationCase
 from nexus_ai.forge.promotion import ModelPromoter, EvaluationReport
+from nexus_ai.forge.hardware_planner import HardwarePlanner
+from nexus_ai.forge.adapter_validator import AdapterValidator
 from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatResponse
 
 class MockEvalProvider(LLMProvider):
@@ -36,12 +39,14 @@ class MockEvalProvider(LLMProvider):
     async def chat(self, request: ChatRequest) -> ChatResponse:
         prompt = request.messages[-1].content
         if self.accuracy_mode == "high":
-            if "read_file" in prompt or "config.json" in prompt:
-                return ChatResponse(content='Invoking tool read_file on config.json', model="mock")
-            if "fibonacci" in prompt:
-                return ChatResponse(content='def fibonacci(n): return n if n <= 1 else fibonacci(n-1) + fibonacci(n-2)', model="mock")
-            if "List files" in prompt:
-                return ChatResponse(content='Invoking tool list_directory', model="mock")
+            if "package.json" in prompt:
+                return ChatResponse(content='{"tool_calls": [{"tool_name": "read_file", "arguments": {"path": "package.json"}}]}', model="mock")
+            if "moving averages" in prompt:
+                return ChatResponse(content='```python\ndef moving_average(nums, k):\n    return [sum(nums[i:i+k])/k for i in range(len(nums)-k+1)]\n```', model="mock")
+            if "Rhino" in prompt:
+                return ChatResponse(content='{"tool_calls": [{"tool_name": "mcp_status", "arguments": {"server_id": "rhino"}}]}', model="mock")
+            if "List all files" in prompt:
+                return ChatResponse(content='{"tool_calls": [{"tool_name": "list_dir", "arguments": {}}]}', model="mock")
         # Low accuracy mode fails
         return ChatResponse(content='I cannot do this.', model="mock")
 
@@ -83,7 +88,7 @@ def test_trajectory_recording_and_redaction(temp_dir):
     assert saved is not None
     assert saved.verification_passed is True
 
-def test_dataset_curation(temp_dir):
+def test_dataset_curation_zero_leakage(temp_dir):
     db_path = os.path.join(temp_dir, "test_trajs.db")
     data_dir = os.path.join(temp_dir, "training_data")
     recorder = TrajectoryRecorder(db_path=db_path)
@@ -107,6 +112,9 @@ def test_dataset_curation(temp_dir):
     snapshot = curator.curate_dataset([t1, t2])
     assert snapshot is not None
     assert snapshot.train_count == 1
+    # Small dataset must NOT duplicate training example into eval
+    assert snapshot.validation_count == 0
+    assert snapshot.statistical_eval_enabled is False
     assert os.path.exists(snapshot.train_path)
 
     # Verify content
@@ -115,7 +123,7 @@ def test_dataset_curation(temp_dir):
         data = json.loads(line)
         assert data["instruction"] == "Create a parametric box in CAD"
 
-def test_skill_compiler(temp_dir):
+def test_skill_compiler_and_parameterization(temp_dir):
     skills_dir = os.path.join(temp_dir, "skills")
     db_path = os.path.join(temp_dir, "test_trajs.db")
     recorder = TrajectoryRecorder(db_path=db_path)
@@ -139,23 +147,45 @@ def test_skill_compiler(temp_dir):
     skill = compiler.compile_trajectory_to_skill(traj, domain="coding")
     assert skill.domain == "coding"
     assert "read_file" in skill.required_tools
-    assert "file.read" in skill.permissions
+    assert len(skill.inputs) > 0 # Successfully extracted parameterized input
 
     # Check persistence
     loaded = reg.get_skill(skill.id)
     assert loaded is not None
     assert loaded.name == skill.name
 
-@pytest.mark.asyncio
-async def test_model_evaluation_and_promotion(temp_dir):
-    state_file = os.path.join(temp_dir, "promotion_state.json")
-    promoter = ModelPromoter(state_file=state_file)
-    evaluator = ModelEvaluator()
+def test_hardware_planner():
+    planner = HardwarePlanner()
+    hw = planner.inspect_hardware()
+    assert "has_torch" in hw
+    assert "cuda_available" in hw
+    plan = planner.plan_training_hyperparameters("nullpk-3b")
+    assert "micro_batch_size" in plan
+    assert "gradient_accumulation_steps" in plan
 
+def test_adapter_validator(temp_dir):
+    val = AdapterValidator()
+    # 1. Nonexistent directory
+    ok, msg, _ = val.validate_adapter_dir(os.path.join(temp_dir, "nonexistent"))
+    assert not ok
+
+    # 2. Suspicious small/dummy weights
+    adapter_dir = os.path.join(temp_dir, "fake_adapter")
+    os.makedirs(adapter_dir, exist_ok=True)
+    with open(os.path.join(adapter_dir, "adapter_config.json"), "w") as f:
+        json.dump({"base_model": "test"}, f)
+    with open(os.path.join(adapter_dir, "adapter_model.safetensors"), "wb") as f:
+        f.write(b"0" * 100) # Only 100 bytes
+    ok, msg, _ = val.validate_adapter_dir(adapter_dir)
+    assert not ok
+    assert "suspiciously small" in msg
+
+@pytest.mark.asyncio
+async def test_model_evaluation_behavioral():
+    evaluator = ModelEvaluator()
     high_provider = MockEvalProvider(accuracy_mode="high")
     low_provider = MockEvalProvider(accuracy_mode="low")
 
-    # 1. Evaluate high candidate vs low baseline
     report_good = await evaluator.evaluate_models(
         candidate_provider=high_provider,
         baseline_provider=low_provider,
@@ -167,12 +197,41 @@ async def test_model_evaluation_and_promotion(temp_dir):
     assert report_good.baseline_accuracy_pct == 0.0
     assert report_good.regression_detected is False
 
-    # 2. Promote candidate
-    prom_rec = promoter.promote_candidate(report_good, adapter_path="/fake/adapter")
-    assert prom_rec.status == "PROMOTED"
-    assert promoter.active_adapter == "/fake/adapter"
+@pytest.mark.asyncio
+async def test_model_promoter_and_rollback(temp_dir):
+    state_file = os.path.join(temp_dir, "promotion_state.json")
+    promoter = ModelPromoter(state_file=state_file)
+    evaluator = ModelEvaluator()
 
-    # 3. Rollback
+    high_provider = MockEvalProvider(accuracy_mode="high")
+    low_provider = MockEvalProvider(accuracy_mode="low")
+
+    report_good = await evaluator.evaluate_models(
+        candidate_provider=high_provider,
+        baseline_provider=low_provider,
+        candidate_model_id="candidate-adapter",
+        baseline_model_id="baseline-base"
+    )
+
+    # Create dummy valid adapter directory that passes validation
+    adapter_dir = os.path.join(temp_dir, "valid_adapter")
+    os.makedirs(adapter_dir, exist_ok=True)
+    with open(os.path.join(adapter_dir, "adapter_config.json"), "w") as f:
+        json.dump({"base_model_name_or_path": "Qwen/Qwen2.5-Coder-1.5B-Instruct", "r": 16, "lora_alpha": 32}, f)
+    # Write 150KB to pass size threshold
+    header_data = json.dumps({"weight_tensor": {"dtype": "F16", "shape": [16, 16], "data_offsets": [0, 512]}}).encode("utf-8")
+    header_len = len(header_data)
+    with open(os.path.join(adapter_dir, "adapter_model.safetensors"), "wb") as f:
+        f.write(header_len.to_bytes(8, "little"))
+        f.write(header_data)
+        f.write(b"\x00" * (150 * 1024))
+
+    # Promote candidate
+    prom_rec = promoter.promote_candidate(report_good, adapter_path=adapter_dir)
+    assert prom_rec.status == "PROMOTED"
+    assert promoter.active_adapter == adapter_dir
+
+    # Rollback restores previous deployment
     rb_rec = promoter.rollback()
     assert rb_rec is not None
     assert rb_rec.status == "ROLLED_BACK"

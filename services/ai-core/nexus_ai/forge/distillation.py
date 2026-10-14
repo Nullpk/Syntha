@@ -29,35 +29,42 @@ class DistillationEngine:
 
     def capture_trajectory(self, prompt: str, local_failure_reason: str, cloud_successful_steps: List[Dict[str, Any]]):
         """
-        Records the successful cloud path to train the local model later.
+        Records cloud teacher demonstration and independently verifies outcome.
         """
         from nexus_ai.forge.trajectories import trajectory_recorder
+        from nexus_ai.agent.verifier import outcome_verifier
         
-        # Save to real SQLite trajectory store
+        # Independently verify the steps
+        v_res = outcome_verifier.verify_trajectory_steps(cloud_successful_steps)
+        is_verified = v_res.get("verified", False)
+
+        # Save to SQLite trajectory store with truthful verification state
         traj = trajectory_recorder.record_trajectory(
             objective=prompt,
             model_identity=local_failure_reason,
             steps=cloud_successful_steps,
             provenance="cloud_teacher",
-            verification_passed=True,
+            verification_passed=is_verified,
             consent_eligible=True
         )
 
-        # Also append to JSONL dataset file for backward compatibility
-        trajectory = {
-            "id": traj.id,
-            "timestamp": datetime.utcnow().isoformat(),
-            "prompt": prompt,
-            "failed_local_reason": local_failure_reason,
-            "target_response": cloud_successful_steps,
-            "instruction": prompt,
-            "output": json.dumps(cloud_successful_steps) 
-        }
-        
-        with open(self.dataset_file, "a", encoding="utf-8") as f:
-            f.write(json.dumps(trajectory) + "\n")
-            
-        print(f"[The Forge] Captured verified trajectory {traj.id}. Added to {self.dataset_file}")
+        # Only append to distillation dataset file if verified
+        if is_verified:
+            trajectory = {
+                "id": traj.id,
+                "timestamp": datetime.utcnow().isoformat(),
+                "prompt": prompt,
+                "failed_local_reason": local_failure_reason,
+                "target_response": cloud_successful_steps,
+                "instruction": prompt,
+                "output": json.dumps(cloud_successful_steps),
+                "verification_evidence": v_res.get("evidence", "")
+            }
+            with open(self.dataset_file, "a", encoding="utf-8") as f:
+                f.write(json.dumps(trajectory) + "\n")
+            print(f"[The Forge] Captured VERIFIED trajectory {traj.id}. Added to {self.dataset_file}")
+        else:
+            print(f"[The Forge] Captured UNVERIFIED trajectory {traj.id}: {v_res.get('evidence')}. Excluded from training set.")
         
     async def run_background_finetune(self, base_model: str = "nullpk-1.5b"):
         """

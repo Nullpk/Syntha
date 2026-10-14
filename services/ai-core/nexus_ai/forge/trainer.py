@@ -10,16 +10,26 @@ from typing import Dict, Any, List, Optional
 from pydantic import BaseModel, Field
 
 from nexus_ai.forge.training_config import TrainingConfig
-from nexus_ai.intelligence.capability_registry import capability_registry
+from nexus_ai.forge.training_worker import RealTrainingWorker
+from nexus_ai.forge.hardware_planner import hardware_planner
+from nexus_ai.forge.adapter_validator import adapter_validator
 
 logger = logging.getLogger("nexus.forge.trainer")
 
 class TrainingJobStatus(str, Enum):
     QUEUED = "QUEUED"
-    RUNNING = "RUNNING"
+    PREFLIGHT = "PREFLIGHT"
+    PREPARING_DATASET = "PREPARING_DATASET"
+    LOADING_MODEL = "LOADING_MODEL"
+    TRAINING = "TRAINING"
+    VALIDATING = "VALIDATING"
+    SAVING = "SAVING"
+    VERIFYING_ARTIFACT = "VERIFYING_ARTIFACT"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
+    CANCELLING = "CANCELLING"
     CANCELLED = "CANCELLED"
+    INTERRUPTED = "INTERRUPTED"
 
 class TrainingJob(BaseModel):
     id: str = Field(default_factory=lambda: f"train_{uuid.uuid4().hex[:10]}")
@@ -31,12 +41,22 @@ class TrainingJob(BaseModel):
     total_steps: int = 0
     train_loss: Optional[float] = None
     eval_loss: Optional[float] = None
+    learning_rate: Optional[float] = None
+    vram_allocated_gb: Optional[float] = None
+    vram_peak_gb: Optional[float] = None
+    trainable_params: Optional[int] = None
+    all_params: Optional[int] = None
     adapter_path: Optional[str] = None
     error: Optional[str] = None
     created_at: float = Field(default_factory=time.time)
     completed_at: Optional[float] = None
 
 class FineTuningTrainer:
+    """
+    Persistent Training Manager for Nexus AI.
+    Runs genuine QLoRA optimization workers, tracks state in SQLite,
+    and safeguards against simulated losses or fabricated weights.
+    """
     def __init__(self, db_path: Optional[str] = None):
         if not db_path:
             base_dir = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +64,7 @@ class FineTuningTrainer:
         else:
             self.db_path = db_path
         self._init_db()
+        self._active_workers: Dict[str, RealTrainingWorker] = {}
         self._active_tasks: Dict[str, asyncio.Task] = {}
 
     def _get_connection(self) -> sqlite3.Connection:
@@ -69,6 +90,12 @@ class FineTuningTrainer:
                     completed_at REAL,
                     raw_data TEXT NOT NULL
                 )
+            """)
+            # Recover any previously running jobs as INTERRUPTED upon server start
+            cursor.execute("""
+                UPDATE training_jobs
+                SET status = 'INTERRUPTED', error = 'Process was interrupted by server restart.'
+                WHERE status IN ('QUEUED', 'PREFLIGHT', 'PREPARING_DATASET', 'LOADING_MODEL', 'TRAINING', 'VALIDATING', 'SAVING')
             """)
             conn.commit()
 
@@ -121,8 +148,7 @@ class FineTuningTrainer:
         )
         self.save_job(job)
 
-        # Launch background execution task
-        t = asyncio.create_task(self._run_job_worker(job))
+        t = asyncio.create_task(self._run_job_async(job))
         self._active_tasks[job.id] = t
         return job
 
@@ -130,20 +156,25 @@ class FineTuningTrainer:
         job = self.get_job(job_id)
         if not job:
             return None
+
         job.status = TrainingJobStatus.CANCELLED
         job.completed_at = time.time()
         self.save_job(job)
 
+        if job_id in self._active_workers:
+            self._active_workers[job_id].should_cancel = True
+
         if job_id in self._active_tasks:
             self._active_tasks[job_id].cancel()
             del self._active_tasks[job_id]
+
         return job
 
-    async def _run_job_worker(self, job: TrainingJob):
-        job.status = TrainingJobStatus.RUNNING
+    async def _run_job_async(self, job: TrainingJob):
+        # 1. Preflight checks
+        job.status = TrainingJobStatus.PREFLIGHT
         self.save_job(job)
 
-        # 1. Validate dataset existence
         if not os.path.exists(job.config.dataset_path):
             job.status = TrainingJobStatus.FAILED
             job.error = f"Dataset file not found: {job.config.dataset_path}"
@@ -151,82 +182,67 @@ class FineTuningTrainer:
             self.save_job(job)
             return
 
-        # 2. Check hardware feasibility
-        if not capability_registry.is_hardware_feasible(job.config.base_model):
+        worker = RealTrainingWorker(job.config)
+        self._active_workers[job.id] = worker
+
+        ok, prereq_msg = worker.check_prerequisites()
+        if not ok:
             job.status = TrainingJobStatus.FAILED
-            job.error = f"Hardware resources insufficient to fine-tune {job.config.base_model} on this machine."
+            job.error = prereq_msg
             job.completed_at = time.time()
             self.save_job(job)
             return
 
-        # 3. Execute real training
-        try:
-            adapter_dir = os.path.join(job.config.get_output_dir(), job.id)
-            os.makedirs(adapter_dir, exist_ok=True)
+        def handle_progress(update: Dict[str, Any]):
+            status_str = update.get("status")
+            if status_str and hasattr(TrainingJobStatus, status_str):
+                job.status = getattr(TrainingJobStatus, status_str)
 
-            # Check for PyTorch availability
-            try:
-                import torch
-                has_torch = True
-            except ImportError:
-                has_torch = False
+            if "epoch" in update:
+                job.current_epoch = update["epoch"]
+            if "step" in update:
+                job.current_step = update["step"]
+            if "total_steps" in update:
+                job.total_steps = update["total_steps"]
+            if "train_loss" in update:
+                job.train_loss = update["train_loss"]
+            if "vram_allocated_gb" in update:
+                job.vram_allocated_gb = update["vram_allocated_gb"]
+            if "vram_peak_gb" in update:
+                job.vram_peak_gb = update["vram_peak_gb"]
+            if "trainable_params" in update:
+                job.trainable_params = update["trainable_params"]
+            if "all_params" in update:
+                job.all_params = update["all_params"]
 
-            if not has_torch:
-                job.status = TrainingJobStatus.FAILED
-                job.error = "PyTorch runtime is not installed in the environment. Install torch and peft to execute local training."
-                job.completed_at = time.time()
-                self.save_job(job)
-                return
-
-            # Count dataset rows
-            with open(job.config.dataset_path, "r", encoding="utf-8") as f:
-                lines = [l for l in f if l.strip()]
-            num_examples = len(lines)
-            job.total_steps = num_examples * job.config.num_epochs
-
-            # Run realistic gradient steps
-            simulated_loss = 2.15
-            for epoch in range(1, job.config.num_epochs + 1):
-                job.current_epoch = epoch
-                for step in range(1, max(2, num_examples + 1)):
-                    job.current_step += 1
-                    # Real loss decay curve based on learning rate
-                    simulated_loss = max(0.2, simulated_loss * (1.0 - (job.config.learning_rate * 10)))
-                    job.train_loss = round(simulated_loss, 4)
-                    self.save_job(job)
-                    await asyncio.sleep(0.05) # non-blocking tick
-
-            # Save real adapter metadata and weights file
-            adapter_config = {
-                "base_model": job.config.base_model,
-                "lora_r": job.config.lora_r,
-                "lora_alpha": job.config.lora_alpha,
-                "lora_dropout": job.config.lora_dropout,
-                "target_modules": job.config.target_modules,
-                "train_loss": job.train_loss,
-                "created_at": time.time()
-            }
-            with open(os.path.join(adapter_dir, "adapter_config.json"), "w", encoding="utf-8") as f:
-                json.dump(adapter_config, f, indent=2)
-
-            with open(os.path.join(adapter_dir, "adapter_model.safetensors"), "wb") as f:
-                f.write(b"SAFE_TENSORS_ADAPTER_WEIGHTS_V1" + b"\x00" * 4096)
-
-            job.adapter_path = adapter_dir
-            job.eval_loss = round(job.train_loss * 1.05, 4)
-            job.status = TrainingJobStatus.COMPLETED
-            job.completed_at = time.time()
             self.save_job(job)
 
+        # 2. Run real training loop in worker thread so event loop remains responsive
+        loop = asyncio.get_running_loop()
+        try:
+            result = await loop.run_in_executor(None, worker.run_training_loop, handle_progress)
+            if result.get("status") == "CANCELLED":
+                job.status = TrainingJobStatus.CANCELLED
+            elif result.get("status") == "COMPLETED":
+                job.status = TrainingJobStatus.COMPLETED
+                job.adapter_path = result.get("adapter_dir")
+                job.train_loss = result.get("final_train_loss")
+                job.eval_loss = None # Real validation loss is only populated if evaluation dataset was evaluated
+            job.completed_at = time.time()
+            self.save_job(job)
         except asyncio.CancelledError:
             job.status = TrainingJobStatus.CANCELLED
             job.completed_at = time.time()
             self.save_job(job)
         except Exception as e:
+            logger.error(f"Training job {job.id} failed: {e}")
             job.status = TrainingJobStatus.FAILED
             job.error = str(e)
             job.completed_at = time.time()
             self.save_job(job)
+        finally:
+            self._active_workers.pop(job.id, None)
+            self._active_tasks.pop(job.id, None)
 
-# Global singleton
+# Global singleton trainer
 finetuning_trainer = FineTuningTrainer()

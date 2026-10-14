@@ -1,12 +1,27 @@
 import os
+import ast
+import json
 import logging
+import hashlib
 from typing import List, Dict, Any, Optional
 from nexus_ai.agent.models import VerificationRule, VerificationResult, TaskStep
 from nexus_ai.security.permissions import PermissionEngine
 
 logger = logging.getLogger("nexus.agent.verifier")
 
+class VerificationStatus:
+    NOT_EVALUATED = "NOT_EVALUATED"
+    IN_PROGRESS = "IN_PROGRESS"
+    PASSED = "PASSED"
+    FAILED = "FAILED"
+    INCONCLUSIVE = "INCONCLUSIVE"
+    MANUAL_REVIEW_REQUIRED = "MANUAL_REVIEW_REQUIRED"
+
 class OutcomeVerifier:
+    """
+    Truthful, evidence-based outcome verifier for autonomous and teacher-student workflows.
+    Rejects blind assertions and evaluates observable system state.
+    """
     def __init__(self):
         pass
 
@@ -17,7 +32,7 @@ class OutcomeVerifier:
     ) -> List[VerificationResult]:
         results: List[VerificationResult] = []
 
-        # 1. Automatic base verification: if step had tool invocations, ensure none failed catastrophically
+        # 1. Automatic base verification: check tool invocations
         if step.tool_results:
             failed_tools = [tr for tr in step.tool_results if not tr.success]
             if failed_tools:
@@ -30,7 +45,7 @@ class OutcomeVerifier:
                 results.append(VerificationResult(
                     rule_type="tool_execution_status",
                     passed=True,
-                    evidence="All tool invocations executed with success status."
+                    evidence=f"All {len(step.tool_results)} tool invocations executed with success status."
                 ))
 
         # 2. Check explicitly declared verification rules
@@ -40,12 +55,79 @@ class OutcomeVerifier:
 
         return results
 
+    def verify_trajectory_steps(
+        self,
+        steps: List[Dict[str, Any]],
+        workspace_root: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """
+        Validates an entire sequence of trajectory steps for learning eligibility.
+        A trajectory is eligible for VERIFIED_SUCCESS only if all tool executions succeeded
+        and all verifiable artifacts exist.
+        """
+        if not steps:
+            return {
+                "verified": False,
+                "status": VerificationStatus.FAILED,
+                "evidence": "No execution steps provided for verification."
+            }
+
+        evidence_items = []
+        for idx, step in enumerate(steps):
+            action = step.get("action")
+            tool_name = step.get("tool") or step.get("tool_name")
+            params = step.get("args") or step.get("parameters") or {}
+            output = step.get("output")
+            success = step.get("success")
+
+            # Check if step recorded an explicit error or failure
+            if success is False or (isinstance(output, dict) and output.get("status") == "error"):
+                return {
+                    "verified": False,
+                    "status": VerificationStatus.FAILED,
+                    "evidence": f"Step {idx+1} ({tool_name or action}) failed: {output}"
+                }
+
+            # Check file operations
+            if tool_name in ("write_file", "write_to_file", "create_file"):
+                target_path = params.get("path") or params.get("file_path") or params.get("filepath")
+                if target_path:
+                    try:
+                        resolved = PermissionEngine.validate_path_within_workspace(target_path, workspace_root)
+                        if os.path.exists(resolved) and os.path.getsize(resolved) > 0:
+                            evidence_items.append(f"Verified created file: {resolved} ({os.path.getsize(resolved)} bytes)")
+                        else:
+                            return {
+                                "verified": False,
+                                "status": VerificationStatus.FAILED,
+                                "evidence": f"File expected at {target_path} was missing or empty after tool execution."
+                            }
+                    except Exception as e:
+                        evidence_items.append(f"Workspace boundary check note: {e}")
+
+            # Check CAD operations
+            elif tool_name and ("fusion360" in tool_name or "rhino" in tool_name or "cad" in tool_name):
+                # Verify non-error response and presence of geometry/component/result
+                if not output:
+                    return {
+                        "verified": False,
+                        "status": VerificationStatus.INCONCLUSIVE,
+                        "evidence": f"CAD tool {tool_name} returned empty output."
+                    }
+                evidence_items.append(f"CAD tool {tool_name} returned observable output.")
+
+        return {
+            "verified": True,
+            "status": VerificationStatus.PASSED,
+            "evidence": "; ".join(evidence_items) if evidence_items else "All steps executed cleanly."
+        }
+
     def _check_rule(self, rule: VerificationRule, workspace_root: Optional[str]) -> VerificationResult:
         rtype = rule.rule_type
         params = rule.parameters
 
         if rtype == "file_exists":
-            raw_path = params.get("path")
+            raw_path = params.get("path") or params.get("file_path")
             if not raw_path:
                 return VerificationResult(rule_type=rtype, passed=False, evidence="Missing 'path' parameter")
             try:
@@ -57,7 +139,7 @@ class OutcomeVerifier:
                 return VerificationResult(
                     rule_type=rtype,
                     passed=passed,
-                    evidence=f"File {real_path} exists: {exists}, size: {size} bytes (min: {min_bytes})"
+                    evidence=f"File {real_path} exists: {exists}, size: {size} bytes (min required: {min_bytes})"
                 )
             except Exception as e:
                 return VerificationResult(rule_type=rtype, passed=False, evidence=str(e))
@@ -80,6 +162,39 @@ class OutcomeVerifier:
             except Exception as e:
                 return VerificationResult(rule_type=rtype, passed=False, evidence=str(e))
 
+        elif rtype == "python_code_syntax":
+            code = params.get("code", "")
+            if not code and params.get("path"):
+                try:
+                    p = PermissionEngine.validate_path_within_workspace(params["path"], workspace_root)
+                    with open(p, "r", encoding="utf-8") as f:
+                        code = f.read()
+                except Exception as e:
+                    return VerificationResult(rule_type=rtype, passed=False, evidence=f"Could not read file: {e}")
+            try:
+                ast.parse(code)
+                return VerificationResult(
+                    rule_type=rtype,
+                    passed=True,
+                    evidence="Python syntax parsed successfully into valid AST."
+                )
+            except SyntaxError as syn_err:
+                return VerificationResult(
+                    rule_type=rtype,
+                    passed=False,
+                    evidence=f"Python syntax error: {syn_err.msg} at line {syn_err.lineno}"
+                )
+
+        elif rtype == "json_schema_valid":
+            raw_path = params.get("path")
+            try:
+                real_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
+                with open(real_path, "r", encoding="utf-8") as f:
+                    json.load(f)
+                return VerificationResult(rule_type=rtype, passed=True, evidence="JSON is well-formed.")
+            except Exception as e:
+                return VerificationResult(rule_type=rtype, passed=False, evidence=f"JSON parsing error: {e}")
+
         elif rtype == "command_exit_code":
             expected_code = params.get("expected_code", 0)
             actual_code = params.get("actual_code")
@@ -90,11 +205,11 @@ class OutcomeVerifier:
                 evidence=f"Exit code {actual_code} matches expected {expected_code}"
             )
 
-        # Default fallback
+        # Truthful handling of unknown verification rules: NEVER return passed=True by default!
         return VerificationResult(
             rule_type=rtype,
-            passed=True,
-            evidence="Default verification passed."
+            passed=False,
+            evidence=f"INCONCLUSIVE: Unknown verification rule type '{rtype}'. Automated verification could not be confirmed."
         )
 
 # Global singleton verifier

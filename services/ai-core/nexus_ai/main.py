@@ -788,9 +788,205 @@ async def delete_memory_v2(memory_id: int):
         raise HTTPException(status_code=404, detail="Memory not found")
     return {"status": "deleted"}
 
-@app.get("/memory/graph")
-async def get_memory_graph_v2():
-    return memory_manager.get_graph()
+# -------------------------------------------------------------
+# Forge & Autonomous Learning API Endpoints
+# -------------------------------------------------------------
+from nexus_ai.forge.trajectories import trajectory_recorder, TrajectoryStatus
+from nexus_ai.forge.skill_compiler import skill_registry, skill_compiler
+from nexus_ai.forge.skill_executor import skill_executor
+from nexus_ai.forge.dataset import dataset_curator
+from nexus_ai.forge.trainer import finetuning_trainer, TrainingConfig
+from nexus_ai.forge.evaluator import model_evaluator
+from nexus_ai.forge.promotion import model_promoter
+from nexus_ai.forge.hardware_planner import hardware_planner
+
+@app.get("/forge/stats")
+async def get_forge_stats():
+    trajs = trajectory_recorder.list_trajectories()
+    jobs = finetuning_trainer.list_jobs(limit=10)
+    skills = skill_registry.list_skills()
+    
+    verified_count = sum(1 for t in trajs if t.verification_passed)
+    unverified_count = len(trajs) - verified_count
+    
+    latest_job = jobs[0] if jobs else None
+    latest_status = latest_job.status.value if latest_job else "IDLE"
+    current_loss = latest_job.train_loss if latest_job and latest_job.train_loss is not None else None
+
+    recent_activity = []
+    for t in trajs[:6]:
+        recent_activity.append({
+            "id": t.id,
+            "topic": t.objective[:60] + ("..." if len(t.objective) > 60 else ""),
+            "status": t.status.value,
+            "provenance": t.provenance,
+            "verified": t.verification_passed,
+            "created_at": t.created_at
+        })
+
+    return {
+        "total_examples": len(trajs),
+        "verified_examples": verified_count,
+        "unverified_examples": unverified_count,
+        "total_skills": len(skills),
+        "total_training_jobs": len(jobs),
+        "latest_job_status": latest_status,
+        "current_loss": current_loss,
+        "intelligence_score": None,
+        "active_adapter": model_promoter.active_adapter,
+        "recent_activity": recent_activity
+    }
+
+@app.get("/forge/trajectories")
+async def get_forge_trajectories(status: Optional[str] = None, limit: int = 50):
+    st = None
+    if status and hasattr(TrajectoryStatus, status.upper()):
+        st = getattr(TrajectoryStatus, status.upper())
+    trajs = trajectory_recorder.list_trajectories(status=st, limit=limit)
+    return {"trajectories": [t.dict() for t in trajs]}
+
+class TrajectoryReviewRequest(BaseModel):
+    status: str
+
+@app.post("/forge/trajectories/{trajectory_id}/review")
+async def review_forge_trajectory(trajectory_id: str, req: TrajectoryReviewRequest):
+    traj = trajectory_recorder.get_trajectory(trajectory_id)
+    if not traj:
+        raise HTTPException(status_code=404, detail="Trajectory not found")
+    new_status = TrajectoryStatus.VERIFIED_SUCCESS if req.status == "VERIFIED_SUCCESS" else TrajectoryStatus.REJECTED
+    traj.status = new_status
+    traj.verification_passed = (new_status == TrajectoryStatus.VERIFIED_SUCCESS)
+    trajectory_recorder.save_trajectory(traj)
+    return {"status": "updated", "trajectory": traj.dict()}
+
+@app.get("/forge/skills")
+async def get_forge_skills():
+    return {"skills": [s.dict() for s in skill_registry.list_skills()]}
+
+class SkillExecuteRequest(BaseModel):
+    arguments: Dict[str, Any] = {}
+    workspace_root: Optional[str] = None
+
+@app.post("/forge/skills/{skill_id}/execute")
+async def execute_forge_skill(skill_id: str, req: SkillExecuteRequest):
+    res = await skill_executor.execute_skill(skill_id, req.arguments, req.workspace_root)
+    return {
+        "skill_id": res.skill_id,
+        "success": res.success,
+        "steps_executed": res.steps_executed,
+        "output": res.output,
+        "error": res.error
+    }
+
+class CurateDatasetRequest(BaseModel):
+    train_split_ratio: float = 0.8
+    min_success_rate: float = 1.0
+
+@app.post("/forge/dataset/curate")
+async def curate_dataset_endpoint(req: CurateDatasetRequest):
+    snapshot = dataset_curator.curate_dataset(train_split_ratio=req.train_split_ratio)
+    if not snapshot:
+        raise HTTPException(status_code=400, detail="No eligible verified demonstrations available to curate.")
+    return {"snapshot": snapshot.dict()}
+
+@app.get("/forge/dataset/snapshots")
+async def list_dataset_snapshots():
+    return {"snapshots": [s.dict() for s in dataset_curator.list_snapshots()]}
+
+class TrainSubmitRequest(BaseModel):
+    base_model: str = "nullpk-3b.gguf"
+    epochs: Optional[int] = None
+    num_epochs: Optional[int] = None
+    learning_rate: float = 2e-4
+    lora_r: int = 16
+    lora_alpha: int = 32
+    snapshot_id: Optional[str] = None
+    dataset_path: Optional[str] = None
+
+@app.post("/forge/train/submit")
+async def submit_training_job_endpoint(req: TrainSubmitRequest):
+    data_path = req.dataset_path
+    if not data_path:
+        snapshots = dataset_curator.list_snapshots()
+        if snapshots:
+            data_path = snapshots[0].train_path
+        else:
+            base_dir = os.path.dirname(os.path.abspath(__file__))
+            default_p = os.path.abspath(os.path.join(base_dir, "..", "..", "training_data", "distillation_pairs.jsonl"))
+            if os.path.exists(default_p) and os.path.getsize(default_p) > 0:
+                data_path = default_p
+
+    if not data_path or not os.path.exists(data_path):
+        raise HTTPException(status_code=400, detail="No dataset available. Please curate a dataset snapshot first.")
+
+    config = TrainingConfig(
+        base_model=req.base_model,
+        num_epochs=req.epochs or req.num_epochs or 3,
+        learning_rate=req.learning_rate,
+        lora_r=req.lora_r,
+        lora_alpha=req.lora_alpha,
+        dataset_path=data_path,
+        snapshot_id=req.snapshot_id
+    )
+
+    job = await finetuning_trainer.submit_job(config)
+    return {"status": "submitted", "job": job.dict()}
+
+@app.get("/forge/train/jobs")
+async def list_training_jobs():
+    return {"jobs": [j.dict() for j in finetuning_trainer.list_jobs()]}
+
+@app.post("/forge/train/jobs/{job_id}/cancel")
+async def cancel_training_job(job_id: str):
+    job = await finetuning_trainer.cancel_job(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return {"status": "cancelled", "job": job.dict()}
+
+@app.get("/forge/hardware")
+async def get_forge_hardware():
+    return hardware_planner.inspect_hardware()
+
+class EvaluateModelsRequest(BaseModel):
+    candidate_model_id: str
+    baseline_model_id: str = "nullpk"
+
+@app.post("/forge/evaluate")
+async def evaluate_models_endpoint(req: EvaluateModelsRequest):
+    candidate_p = providers.get("nullpk") or providers.get("openai")
+    baseline_p = providers.get("nullpk") or providers.get("openai")
+    report = await model_evaluator.evaluate_models(
+        candidate_provider=candidate_p,
+        baseline_provider=baseline_p,
+        candidate_model_id=req.candidate_model_id,
+        baseline_model_id=req.baseline_model_id
+    )
+    return {"report": report.dict()}
+
+class PromoteModelRequest(BaseModel):
+    adapter_path: str
+    candidate_model_id: str
+    baseline_model_id: str = "nullpk"
+
+@app.post("/forge/promote")
+async def promote_model_endpoint(req: PromoteModelRequest):
+    candidate_p = providers.get("nullpk") or providers.get("openai")
+    baseline_p = providers.get("nullpk") or providers.get("openai")
+    report = await model_evaluator.evaluate_models(
+        candidate_provider=candidate_p,
+        baseline_provider=baseline_p,
+        candidate_model_id=req.candidate_model_id,
+        baseline_model_id=req.baseline_model_id
+    )
+    record = model_promoter.promote_candidate(report, req.adapter_path)
+    return {"promotion": record.dict()}
+
+@app.post("/forge/rollback")
+async def rollback_model_endpoint():
+    rec = model_promoter.rollback()
+    if not rec:
+        return {"status": "no_previous_deployment", "active_adapter": None}
+    return {"status": "rolled_back", "record": rec.dict(), "active_adapter": model_promoter.active_adapter}
 
 
 if __name__ == "__main__":
