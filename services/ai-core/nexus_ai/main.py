@@ -77,15 +77,11 @@ async def security_middleware(request: Request, call_next):
     return await call_next(request)
 
 # Restrict CORS to authorized desktop loopback origins
+from nexus_ai.security.auth import AUTHORIZED_ORIGINS
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "tauri://localhost",
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:1420",
-        "http://127.0.0.1:1420",
-    ],
+    allow_origins=list(AUTHORIZED_ORIGINS),
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
