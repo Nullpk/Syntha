@@ -8260,3 +8260,56 @@ no i mean if i pull git somewhere else so it's come without my model from where 
 
 ---
 
+## 🤖 Assistant (2026-10-14T23:43:27Z)
+
+Because model weights are ~2 GB, GitHub's 100MB file limit requires `.gguf` files to be in `.gitignore`. 
+
+Whenever you clone or pull Nexus on a new machine, you have **2 easy ways** to get your models:
+
+---
+
+### Option 1: Automatic 1-Command Download (Recommended)
+
+From the project root on the new machine, simply run:
+
+```bash
+npm run setup:models
+# or: python scripts/download_models.py
+```
+
+**What this script does:**
+1. **Checks local cache first**: If you previously used Ollama on that machine, it discovers the cached blob and copies it in 2 seconds (0 MB downloaded).
+2. **Auto-downloads from HuggingFace**: If no local cache is found, it streams the exact weights directly from HuggingFace with a real-time progress bar directly into `services/ai-core/models/`.
+
+---
+
+### Option 2: Direct Download Links (Manual)
+
+If you prefer to download through your browser or a download manager, place the files in **`services/ai-core/models/`**:
+
+| Model | Save As Filename in `services/ai-core/models/` | Direct HuggingFace Link | Size |
+| :--- | :--- | :--- | :---: |
+| **Nullpk 3B** *(Primary)* | **`nullpk-3b.gguf`** | [Download Qwen2.5-3B-Instruct-Q4_K_M.gguf](https://huggingface.co/bartowski/Qwen2.5-3B-Instruct-GGUF/resolve/main/Qwen2.5-3B-Instruct-Q4_K_M.gguf) | **1.93 GB** |
+| **Nullpk 1.5B** *(Compact)* | **`nullpk-1.5b.gguf`** | [Download qwen2.5-coder-1.5b-instruct-q4_k_m.gguf](https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF/resolve/main/qwen2.5-coder-1.5b-instruct-q4_k_m.gguf) | **986 MB** |
+
+Full instructions and links are also documented inside [services/ai-core/models/README.md](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/models/README.md).
+
+---
+
+## 👤 User (2026-10-14T23:43:47Z)
+
+hi
+04:42 AM
+
+⚠️ **[Nullpk Local Engine Notice]**:
+
+Neither the accelerated Ollama runtime nor the standalone GGUF model could be executed.
+
+**Engine Details:** Standalone GGUF error: Requested tokens (4222) exceed context window of 4096
+
+**Quick Fix:**
+• In your terminal, run: `ollama run nullpk` to start the background engine
+• Or verify the standalone model file at `services/ai-core/models/nullpk-3b.gguf`
+
+---
+

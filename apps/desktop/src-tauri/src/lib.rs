@@ -195,12 +195,8 @@ pub fn run() {
                 })
                 .build(app);
 
-            // Spawn Python Sidecar
-            use tauri_plugin_shell::ShellExt;
-            use tauri_plugin_shell::process::CommandEvent;
-            use std::sync::Mutex;
-            
-            // Only attempt to spawn if the sidecar is actually bundled (it might fail in dev if we haven't built it)
+            // Spawn Python Sidecar (Release builds only; in dev mode run 'npm run backend:dev')
+            #[cfg(not(debug_assertions))]
             if let Ok(sidecar_cmd) = app.shell().sidecar("nexus-ai-core") {
                 if let Ok((mut rx, child)) = sidecar_cmd.spawn() {
                     app.manage(Mutex::new(Some(child)));
