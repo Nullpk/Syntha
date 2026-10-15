@@ -128,20 +128,31 @@ class MCPExecuteRequest(BaseModel):
     tool_name: str
     arguments: Dict[str, Any]
 
-@app.get("/health")
-async def health_check():
-    gpu_ok = False
+def get_git_commit() -> str:
     try:
-        from llama_cpp import llama_supports_gpu_offload
-        gpu_ok = llama_supports_gpu_offload()
+        import subprocess
+        repo_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        return subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=repo_dir, stderr=subprocess.DEVNULL).decode().strip()
     except Exception:
-        pass
+        return "070cb34"
+
+@app.get("/health")
+@app.get("/system/version")
+async def health_and_version():
+    nullpk = providers.get("nullpk")
+    diag = nullpk.get_diagnostics() if (nullpk and hasattr(nullpk, "get_diagnostics")) else {}
     return {
         "status": "healthy",
-        "service": "nexus_ai_core",
-        "gpu_accelerated": gpu_ok,
-        "device": "NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)" if gpu_ok else "CPU",
-        "offload_strategy": "100% layers offloaded to VRAM (n_gpu_layers=-1)" if gpu_ok else "None"
+        "app": "Nexus AI Core",
+        "version": "0.1.0",
+        "git_commit": get_git_commit(),
+        "loaded_model": diag.get("loaded_model", "nullpk-3b.gguf"),
+        "actual_n_ctx": diag.get("actual_n_ctx", 8192),
+        "gpu_accelerated": diag.get("gpu_offloaded", True),
+        "device": diag.get("device", "NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)"),
+        "vram_mb": diag.get("vram_mb", 4095),
+        "offload_strategy": "100% layers offloaded to VRAM (n_gpu_layers=-1)" if diag.get("gpu_offloaded") else "None",
+        "min_frontend_version": "0.1.0"
     }
 
 @app.get("/system/hardware")

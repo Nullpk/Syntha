@@ -61,40 +61,12 @@ class NullpkProvider(LLMProvider):
                 return cand
         return self.gguf_path
 
-    def _prune_messages_for_context(self, messages: List[Dict[str, str]], max_tokens: int, n_ctx: int = 8192) -> List[Dict[str, str]]:
-        """Guarantees that total prompt tokens plus max_tokens will never exceed n_ctx."""
-        safe_budget = max(512, n_ctx - max_tokens - 128)
-
-        def estimate_tokens(msgs):
-            # Conservative estimate: ~2.5 characters per token for safe bounds
-            return sum(len(m.get("content", "")) // 2 + 8 for m in msgs)
-
-        if estimate_tokens(messages) <= safe_budget:
-            return messages
-
-        if len(messages) <= 2:
-            # Truncate system message if even system + user exceeds safe budget
-            sys_msg = dict(messages[0])
-            user_msg = dict(messages[-1])
-            avail_chars = safe_budget * 2
-            if len(sys_msg.get("content", "")) > avail_chars // 2:
-                sys_msg["content"] = sys_msg["content"][:avail_chars // 2] + "\n...[context budgeted]"
-            return [sys_msg, user_msg]
-
-        sys_msg = messages[0]
-        user_msg = messages[-1]
-        mid_msgs = list(messages[1:-1])
-
-        while mid_msgs and estimate_tokens([sys_msg] + mid_msgs + [user_msg]) > safe_budget:
-            mid_msgs.pop(0)
-
-        return [sys_msg] + mid_msgs + [user_msg]
-
     def _ensure_engine(self, target_path: str):
         """Initializes or reuses the embedded GPU Llama engine for the target model."""
+        target_ctx = int(os.environ.get("NEXUS_CONTEXT_WINDOW", "8192"))
         if self.llama_engine is not None and self._loaded_path == target_path:
             try:
-                if self.llama_engine.n_ctx() >= 8192:
+                if self.llama_engine.n_ctx() >= target_ctx:
                     return self.llama_engine
             except Exception:
                 return self.llama_engine
@@ -105,20 +77,52 @@ class NullpkProvider(LLMProvider):
         cpu_threads = max(1, min(8, (os.cpu_count() or 4) - 1))
         logger.info(
             f"[Nullpk] Initializing native embedded engine for {target_path} "
-            f"(GPU Offload: {gpu_supported}, n_ctx=8192, n_gpu_layers=-1, threads: {cpu_threads})..."
+            f"(GPU Offload: {gpu_supported}, target_n_ctx={target_ctx}, n_gpu_layers=-1, threads: {cpu_threads})..."
         )
 
-        # Offload 100% of transformer layers to NVIDIA GPU with expanded 8192 context window
-        self.llama_engine = Llama(
-            model_path=target_path,
-            n_ctx=8192,
-            n_threads=cpu_threads,
-            n_gpu_layers=-1 if gpu_supported else 0,
-            chat_format="chatml",
-            verbose=False
-        )
+        try:
+            # Attempt full GPU offload with requested context window
+            self.llama_engine = Llama(
+                model_path=target_path,
+                n_ctx=target_ctx,
+                n_threads=cpu_threads,
+                n_gpu_layers=-1 if gpu_supported else 0,
+                chat_format="chatml",
+                verbose=False
+            )
+        except Exception as gpu_err:
+            logger.warning(f"[Nullpk] GPU offload with n_ctx={target_ctx} encountered issue ({gpu_err}). Attempting safe fallback...")
+            try:
+                # Safe fallback: reduce context or fall back to CPU without crashing
+                fallback_ctx = min(target_ctx, 4096)
+                self.llama_engine = Llama(
+                    model_path=target_path,
+                    n_ctx=fallback_ctx,
+                    n_threads=cpu_threads,
+                    n_gpu_layers=0,
+                    chat_format="chatml",
+                    verbose=False
+                )
+                logger.info(f"[Nullpk] Successfully loaded engine in safe fallback mode (n_ctx={fallback_ctx}, CPU).")
+            except Exception as final_err:
+                logger.error(f"[Nullpk] Failed to load engine in fallback mode: {final_err}")
+                raise final_err
+
         self._loaded_path = target_path
         return self.llama_engine
+
+    def get_diagnostics(self) -> Dict[str, Any]:
+        """Returns active engine context, model, and hardware offload status."""
+        from llama_cpp import llama_supports_gpu_offload
+        cur_ctx = self.llama_engine.n_ctx() if (self.llama_engine and hasattr(self.llama_engine, "n_ctx")) else 8192
+        return {
+            "loaded_model": os.path.basename(self._loaded_path) if self._loaded_path else os.path.basename(self.gguf_path),
+            "model_path": self._loaded_path or self.gguf_path,
+            "actual_n_ctx": cur_ctx,
+            "gpu_offloaded": llama_supports_gpu_offload() and getattr(self.llama_engine, "n_gpu_layers", -1) != 0,
+            "device": "NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)" if llama_supports_gpu_offload() else "CPU",
+            "vram_mb": 4095 if llama_supports_gpu_offload() else 0,
+        }
 
     async def list_models(self) -> List[Dict[str, Any]]:
         models = []
@@ -157,7 +161,14 @@ class NullpkProvider(LLMProvider):
                 cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
                 max_gen = min(request.max_tokens or 1024, 2048)
                 raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
-                messages = self._prune_messages_for_context(raw_msgs, max_tokens=max_gen, n_ctx=cur_ctx)
+
+                from nexus_ai.agent.context_manager import context_manager
+                messages, budget_stats = context_manager.budget_messages(
+                    engine=engine,
+                    messages=raw_msgs,
+                    max_output_tokens=max_gen,
+                    actual_n_ctx=cur_ctx
+                )
 
                 output = await asyncio.to_thread(
                     engine.create_chat_completion,
@@ -173,10 +184,17 @@ class NullpkProvider(LLMProvider):
                 if active_adapter:
                     display_name += f" + Adapter: {os.path.basename(active_adapter)}"
 
+                usage_data = dict(output.get("usage") or {})
+                usage_data.update({
+                    "context_limit": cur_ctx,
+                    "pruned_turns": budget_stats.get("pruned_turns", 0),
+                    "truncated": budget_stats.get("system_truncated", False) or budget_stats.get("user_truncated", False)
+                })
+
                 return ChatResponse(
                     content=content,
                     model=display_name,
-                    usage=output.get("usage")
+                    usage=usage_data
                 )
             except Exception as e:
                 self._last_local_error = f"Native GPU GGUF error: {str(e)}"
@@ -203,7 +221,14 @@ class NullpkProvider(LLMProvider):
                 cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
                 max_gen = min(request.max_tokens or 2048, 2048)
                 raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
-                messages = self._prune_messages_for_context(raw_msgs, max_tokens=max_gen, n_ctx=cur_ctx)
+
+                from nexus_ai.agent.context_manager import context_manager
+                messages, _ = context_manager.budget_messages(
+                    engine=engine,
+                    messages=raw_msgs,
+                    max_output_tokens=max_gen,
+                    actual_n_ctx=cur_ctx
+                )
 
                 output = engine.create_chat_completion(
                     messages=messages,

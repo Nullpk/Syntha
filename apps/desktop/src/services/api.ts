@@ -192,14 +192,30 @@ class ApiClient {
     return this.request<T>(path, { ...options, method: 'DELETE' });
   }
 
+  private telemetry: any = null;
+
   // System & Health
   public async checkHealth(): Promise<boolean> {
     try {
       const res = await fetch(`${this.baseUrl}/health`, { signal: AbortSignal.timeout(2500) });
-      return res.ok;
+      if (res.ok) {
+        try {
+          this.telemetry = await res.json();
+        } catch (_) {
+          this.telemetry = { status: 'healthy', version: '0.1.0' };
+        }
+        return true;
+      }
+      this.telemetry = null;
+      return false;
     } catch (_) {
+      this.telemetry = null;
       return false;
     }
+  }
+
+  public getTelemetry(): any {
+    return this.telemetry;
   }
 
   // Config & Credentials (Protected, strictly returns masked hints)

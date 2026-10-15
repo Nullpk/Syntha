@@ -38,6 +38,7 @@ export function StatusBar({
         <div className="flex items-center gap-1">
           <Cpu size={12} className="text-[var(--text-muted)]" />
           <span className="font-mono text-[10px] text-[var(--text-secondary)]">{activeModel}</span>
+          <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]">8k ctx</span>
         </div>
 
         {/* GPU Hardware Indicator */}

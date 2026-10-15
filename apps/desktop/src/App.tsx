@@ -389,11 +389,21 @@ export default function App() {
         provider_id: providerId,
         model: model,
         teacher_id: teacherModel,
-        training_mode: isTrainingModeActive || isTeacherModeActive,
-        session_history: messages.slice(-10).map((m) => ({
-          role: m.role,
-          content: m.content
-        }))
+        session_history: messages
+          .filter((m) => {
+            const c = m.content || '';
+            return (
+              !c.includes('⚠️ **[Nullpk') &&
+              !c.includes('Requested tokens') &&
+              !c.includes('Standalone GGUF error') &&
+              !c.includes('Communication error:')
+            );
+          })
+          .slice(-10)
+          .map((m) => ({
+            role: m.role,
+            content: m.content
+          }))
       });
 
       const assistantMsg: ChatMessage = {

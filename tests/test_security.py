@@ -158,9 +158,14 @@ def test_token_rotation_and_revocation(tmp_path):
     assert auth.verify_token(new_tok) is False
     assert auth.verify_token(original_tok) is False
 
-def test_encrypted_vault_and_sanitization(tmp_path):
+def test_encrypted_vault_and_sanitization(tmp_path, monkeypatch):
     import json
     from nexus_ai.security.credentials import CredentialManager
+
+    # Ensure host environment variables do not leak into credential vault test
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
 
     storage_dir = str(tmp_path / "vault_storage")
     legacy_file = os.path.join(storage_dir, "vault.json")
