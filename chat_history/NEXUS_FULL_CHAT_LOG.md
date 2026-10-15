@@ -8313,3 +8313,301 @@ Neither the accelerated Ollama runtime nor the standalone GGUF model could be ex
 
 ---
 
+## 🤖 Assistant (2026-10-14T23:51:13Z)
+
+### Why this happened
+
+The backend process running in your terminal (`npm run backend:dev`) was started earlier before we upgraded the context window. It was still holding the old engine loaded in memory with a **4,096-token limit**. When your conversation history + RAG documents reached 4,222 tokens, the old instance threw `Requested tokens (4222) exceed context window of 4096`.
+
+---
+
+### What has been fixed in the code
+
+1. **Expanded Context Window to 8,192 Tokens**:
+   - In [nullpk_provider.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/providers/nullpk_provider.py), the native GPU engine now allocates an `8192` token context window (with full RTX A2000 GPU acceleration).
+
+2. **Mathematical Context Window Guard**:
+   - Added `_prune_messages_for_context` in [nullpk_provider.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/providers/nullpk_provider.py). It inspects `engine.n_ctx()` and dynamically budgets prompt tokens, safely trimming older conversation turns so prompt tokens + completion tokens **can never exceed the context window**, even on very long chats.
+
+3. **History & Knowledge Bounds**:
+   - In [router.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/agent/router.py), bounded RAG vector snippets to 1,000 characters and set a sliding window of the last 10 messages.
+
+4. **All 42 Unit & Integration Tests Pass**:
+   - Ran `pytest tests`, verifying security, forge learning, routing concurrency, computer execution, and memory.
+
+---
+
+### How to apply the fix now
+
+In the terminal running `npm run backend:dev`:
+
+1. Press **`Ctrl + C`** to stop the old backend.
+2. Run:
+   ```bash
+   npm run backend:dev
+   ```
+3. Send your message in Nexus Chat. The model will load with the **8,192** token context window and respond directly on your RTX A2000 GPU without overflowing.
+
+---
+
+## 👤 User (2026-10-14T23:53:30Z)
+
+04:52 AM
+
+ff
+04:52 AM
+
+⚠️ **[Nullpk Local Engine Notice]**:
+
+Neither the accelerated Ollama runtime nor the standalone GGUF model could be executed.
+
+**Engine Details:** Standalone GGUF error: Requested tokens (4426) exceed context window of 4096
+
+**Quick Fix:**
+• In your terminal, run: `ollama run nullpk` to start the background engine
+• Or verify the standalone model file at `services/ai-core/models/nullpk-3b.gguf`
+nullpk-local-notice
+04:52 AM
+
+---
+
+## 🤖 Assistant (2026-10-15T00:03:01Z)
+
+The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.
+
+<SYSTEM_MESSAGE>
+[Message] timestamp=2026-10-15T00:03:07Z sender=a6de7aa0-57d9-4645-a92a-906f9d6d484d/task-3324 priority=MESSAGE_PRIORITY_HIGH content=Task id "a6de7aa0-57d9-4645-a92a-906f9d6d484d/task-3324" finished with result:
+
+				The command exited with code 0.
+				Output:
+				<truncated 22 lines>
+    Checking tokio-tungstenite v0.29.0
+    Checking reqwest v0.12.28
+    Checking tauri-plugin-shell v2.3.5
+    Checking tauri v2.10.3
+    Checking tauri-plugin-dialog v2.3.3
+    Checking app v0.1.0 (C:\Users\naqas\Desktop\Programming\Nexus\apps\desktop\src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 24.31s
+
+
+Log: file:///C:/Users/naqas/.gemini/antigravity-ide/brain/a6de7aa0-57d9-4645-a92a-906f9d6d484d/.system_generated/tasks/task-3324.log
+</SYSTEM_MESSAGE>
+
+---
+
+## 🤖 Assistant (2026-10-15T00:05:18Z)
+
+The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.
+
+<SYSTEM_MESSAGE>
+[Message] timestamp=2026-10-15T00:05:27Z sender=a6de7aa0-57d9-4645-a92a-906f9d6d484d/task-3356 priority=MESSAGE_PRIORITY_HIGH content=Task id "a6de7aa0-57d9-4645-a92a-906f9d6d484d/task-3356" finished with result:
+
+				The command exited with code 0.
+				Output:
+				    Checking tauri-plugin-shell v2.3.5
+    Checking tauri-plugin-dialog v2.3.3
+    Checking app v0.1.0 (C:\Users\naqas\Desktop\Programming\Nexus\apps\desktop\src-tauri)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 23.36s
+
+
+Log: file:///C:/Users/naqas/.gemini/antigravity-ide/brain/a6de7aa0-57d9-4645-a92a-906f9d6d484d/.system_generated/tasks/task-3356.log
+</SYSTEM_MESSAGE>
+
+---
+
+## 🤖 Assistant (2026-10-15T00:05:25Z)
+
+### Root Cause Discovered & Resolved
+
+When you ran `npm run tauri:dev`, Tauri's Rust backend ([lib.rs](file:///c:/Users/naqas/Desktop/Programming/Nexus/apps/desktop/src-tauri/src/lib.rs#L198)) was configured to automatically spawn the compiled sidecar executable:
+`apps/desktop/src-tauri/bin/nexus-ai-core-x86_64-pc-windows-msvc.exe`
+
+That `.exe` was an **old precompiled binary from yesterday** that still had the hardcoded **4,096-token limit** and the old error message. 
+Because that old binary grabbed port `8000`, your active Python code in `services/ai-core` was blocked from handling requests, causing the `4426 exceed context window of 4096` error to repeat.
+
+---
+
+### Changes Applied
+
+1. **Disabled Stale Sidecar Spawning in Development Mode**:
+   - In [apps/desktop/src-tauri/src/lib.rs](file:///c:/Users/naqas/Desktop/Programming/Nexus/apps/desktop/src-tauri/src/lib.rs#L198-L215), sidecar spawning is now strictly restricted to release packages (`#[cfg(not(debug_assertions))]`).
+   - In dev mode (`npm run tauri:dev`), Tauri will **never** spawn the old precompiled `.exe`.
+2. **Context Window & Safe Pruning**:
+   - `services/ai-core` has the expanded **8,192 context window** and dynamic context budgeting active on your NVIDIA RTX A2000 GPU.
+3. **Validated Cargo Build**:
+   - `cargo check` verified that the Rust changes compile cleanly.
+
+---
+
+### How to Start Cleanly Now
+
+In your terminals:
+
+1. **Stop both running processes**:
+   - Press **`Ctrl + C`** in your `npm run backend:dev` terminal.
+   - Press **`Ctrl + C`** in your `npm run tauri:dev` terminal.
+
+2. **Start the GPU Python Backend**:
+   ```bash
+   npm run backend:dev
+   ```
+   *(It will start on port 8000 with the 8,192 token limit and CUDA GPU acceleration).*
+
+3. **Start the Desktop App**:
+   ```bash
+   npm run tauri:dev
+   ```
+
+Now your chats will be served directly by the native GPU engine with the full 8,192 context window and zero token overflows.
+
+---
+
+## 🤖 Assistant (2026-10-15T00:05:36Z)
+
+The build has completed successfully with `0` errors.
+
+Whenever you're ready, restart your terminals with:
+```bash
+# Terminal 1: GPU Backend
+npm run backend:dev
+
+# Terminal 2: Desktop App
+npm run tauri:dev
+```
+
+You can then test sending a message in the chat—it will run smoothly on your RTX A2000 GPU within the expanded 8k context window.
+
+---
+
+## 👤 User (2026-10-15T00:18:32Z)
+
+?
+
+---
+
+## 🤖 Assistant (2026-10-15T00:23:43Z)
+
+The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.
+
+<SYSTEM_MESSAGE>
+[Message] timestamp=2026-10-15T00:23:43Z sender=a6de7aa0-57d9-4645-a92a-906f9d6d484d/task-3427 priority=MESSAGE_PRIORITY_HIGH content=Task id "a6de7aa0-57d9-4645-a92a-906f9d6d484d/task-3427" finished with result:
+
+				The command exited with code 0.
+				Output:
+				{'date': 'Thu, 15 Oct 2026 00:23:42 GMT', 'server': 'uvicorn', 'content-length': '55', 'content-type': 'application/json', 'access-control-allow-origin': 'http://tauri.localhost', 'access-control-allow-credentials': 'true'}
+
+
+Log: file:///C:/Users/naqas/.gemini/antigravity-ide/brain/a6de7aa0-57d9-4645-a92a-906f9d6d484d/.system_generated/tasks/task-3427.log
+</SYSTEM_MESSAGE>
+
+---
+
+## 🤖 Assistant (2026-10-15T00:25:12Z)
+
+The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.
+
+<SYSTEM_MESSAGE>
+[Message] timestamp=2026-10-15T00:25:12Z sender=a6de7aa0-57d9-4645-a92a-906f9d6d484d/task-3444 priority=MESSAGE_PRIORITY_HIGH content=Task id "a6de7aa0-57d9-4645-a92a-906f9d6d484d/task-3444" finished with result:
+
+				The command exited with code 0.
+				Output:
+				============================= test session starts =============================
+platform win32 -- Python 3.11.9, pytest-9.1.1, pluggy-1.6.0
+rootdir: C:\Users\naqas\Desktop\Programming\Nexus
+plugins: anyio-4.15.1, asyncio-1.4.0
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 42 items
+
+tests\test_agent_runtime.py ...                                          [  7%]
+tests\test_computer_execution.py ....                                    [ 16%]
+tests\test_e2ee.py ...                                                   [ 23%]
+tests\test_forge_learning.py .......                                     [ 40%]
+tests\test_intelligence_routing.py ....                                  [ 50%]
+tests\test_router_concurrency.py .                                       [ 52%]
+tests\test_security.py ...........                                       [ 78%]
+tests\test_vision_cad.py .....                                           [ 90%]
+tests\test_voice_memory.py ....                                          [100%]
+
+============================== warnings summary ===============================
+tests/test_forge_learning.py::test_dataset_curation_zero_leakage
+  C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\nexus_ai\forge\dataset.py:164: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    json.dump(snapshot.dict(), f, indent=2)
+
+tests/test_forge_learning.py::test_skill_compiler_and_parameterization
+  C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\nexus_ai\forge\skill_compiler.py:72: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    json.dump(skill.dict(), f, indent=2)
+
+tests/test_forge_learning.py::test_skill_compiler_and_parameterization
+  C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\venv\Lib\site-packages\_pytest\unraisableexception.py:67: PytestUnraisableExceptionWarning: Exception ignored in: <function _ProactorBasePipeTransport.__del__ at 0x0000021C76BD4F40>
+  
+  Traceback (most recent call last):
+    File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.11_3.11.2544.0_x64__qbz5n2kfra8p0\Lib\asyncio\proactor_events.py", line 116, in __del__
+      _warn(f"unclosed transport {self!r}", ResourceWarning, source=self)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.11_3.11.2544.0_x64__qbz5n2kfra8p0\Lib\asyncio\proactor_events.py", line 80, in __repr__
+      info.append(f'fd={self._sock.fileno()}')
+                        ^^^^^^^^^^^^^^^^^^^
+    File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.11_3.11.2544.0_x64__qbz5n2kfra8p0\Lib\asyncio\windows_utils.py", line 102, in fileno
+      raise ValueError("I/O operation on closed pipe")
+  ValueError: I/O operation on closed pipe
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnraisableExceptionWarning(msg))
+
+tests/test_forge_learning.py::test_skill_compiler_and_parameterization
+  C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\venv\Lib\site-packages\_pytest\unraisableexception.py:67: PytestUnraisableExceptionWarning: Exception ignored in: <function BaseSubprocessTransport.__del__ at 0x0000021C76BC7380>
+  
+  Traceback (most recent call last):
+    File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.11_3.11.2544.0_x64__qbz5n2kfra8p0\Lib\asyncio\base_subprocess.py", line 126, in __del__
+      self.close()
+    File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.11_3.11.2544.0_x64__qbz5n2kfra8p0\Lib\asyncio\base_subprocess.py", line 104, in close
+      proto.pipe.close()
+    File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.11_3.11.2544.0_x64__qbz5n2kfra8p0\Lib\asyncio\proactor_events.py", line 109, in close
+      self._loop.call_soon(self._call_connection_lost, None)
+    File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.11_3.11.2544.0_x64__qbz5n2kfra8p0\Lib\asyncio\base_events.py", line 762, in call_soon
+      self._check_closed()
+    File "C:\Program Files\WindowsApps\PythonSoftwareFoundation.Python.3.11_3.11.2544.0_x64__qbz5n2kfra8p0\Lib\asyncio\base_events.py", line 520, in _check_closed
+      raise RuntimeError('Event loop is closed')
+  RuntimeError: Event loop is closed
+  
+  Enable tracemalloc to get traceback where the object was allocated.
+  See https://docs.pytest.org/en/stable/how-to/capture-warnings.html#resource-warnings for more info.
+    warnings.warn(pytest.PytestUnraisableExceptionWarning(msg))
+
+tests/test_forge_learning.py::test_model_promoter_and_rollback
+tests/test_forge_learning.py::test_model_promoter_and_rollback
+  C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\nexus_ai\forge\promotion.py:54: PydanticDeprecatedSince20: The `dict` method is deprecated; use `model_dump` instead. Deprecated in Pydantic V2.0 to be removed in V3.0. See Pydantic V2 Migration Guide at https://errors.pydantic.dev/2.13/migration/
+    "history": [r.dict() for r in self.history]
+
+tests/test_security.py::test_authentication_by_default_enforcement
+  C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\nexus_ai\main.py:286: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    @app.on_event("startup")
+
+tests/test_security.py::test_authentication_by_default_enforcement
+  C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\venv\Lib\site-packages\fastapi\applications.py:4744: DeprecationWarning: 
+          on_event is deprecated, use lifespan event handlers instead.
+  
+          Read more about it in the
+          [FastAPI docs for Lifespan Events](https://fastapi.tiangolo.com/advanced/events/).
+          
+    return self.router.on_event(event_type)  # ty: ignore[deprecated]
+
+tests/test_voice_memory.py::test_voice_vad_and_pcm_stream
+  C:\Users\naqas\Desktop\Programming\Nexus\services\ai-core\nexus_ai\voice\realtime.py:65: DeprecationWarning: 'audioop' is deprecated and slated for removal in Python 3.13
+    import audioop
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 42 passed, 9 warnings in 8.87s ========================
+
+
+Log: file:///C:/Users/naqas/.gemini/antigravity-ide/brain/a6de7aa0-57d9-4645-a92a-906f9d6d484d/.system_generated/tasks/task-3444.log
+</SYSTEM_MESSAGE>
+
+---
+
