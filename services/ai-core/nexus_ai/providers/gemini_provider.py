@@ -93,11 +93,14 @@ class GeminiProvider(LLMProvider):
                     }
                 
                 model_label = response.model or model_name
+                content = response.choices[0].message.content or ""
                 if idx > 0:
                     model_label = f"{model_label} (Auto-Fallback)"
+                    reason = "rate limit / daily free quota exhaustion" if ("429" in last_error or "quota" in last_error.lower()) else "temporary service unavailability"
+                    content = f"> ℹ️ *Note: Primary model `{candidates[0]}` reached Google API {reason}. Nexus automatically failed over to `{model_name}` to maintain uninterrupted service.*\n\n{content}"
 
                 return ChatResponse(
-                    content=response.choices[0].message.content or "",
+                    content=content,
                     model=model_label,
                     usage=clean_usage
                 )

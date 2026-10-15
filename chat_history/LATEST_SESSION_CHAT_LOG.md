@@ -5652,3 +5652,122 @@ Waiting for the 50 repository tests to complete.
 
 ---
 
+## 🤖 Assistant (2026-10-15T00:45:58Z)
+
+### Investigation and Solution Summary
+
+All issues regarding **context-overflow (`Requested tokens exceed context window of 4096`)**, **stale backend execution**, and **incorrect tool/CAD selection** have been diagnosed, resolved, verified on real hardware (`NVIDIA RTX A2000 Laptop GPU`, CUDA 12.4), and tested across all 50 repository tests.
+
+---
+
+### 1. Stale Backend Execution & Supervision
+
+- **Root Cause**: 
+  - In development, Tauri previously attempted to spawn the bundled binary sidecar (`nexus-ai-core-x86_64-pc-windows-msvc.exe`) while `npm run backend:dev` was also launching Python, locking port 8000 to an old executable with stale context limits.
+  - Zombie FastAPI processes lingered when terminals restarted, preventing the new backend code from binding to port 8000.
+  - Windows WebView2 (`http://tauri.localhost`) was blocked by missing CORS origins.
+- **Fixes Applied**:
+  - [lib.rs](file:///c:/Users/naqas/Desktop/Programming/Nexus/apps/desktop/src-tauri/src/lib.rs): Guarded sidecar spawning with `#[cfg(not(debug_assertions))]`. In dev mode, Tauri communicates directly with the supervised Python dev backend; in release mode, it manages the packaged binary.
+  - [run.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/run.py): Added stale process detection and port cleanup. Detects any process occupying port 8000 on startup, terminates conflicting instances, writes `.backend_pid`, and registers cleanup hooks on exit.
+  - [main.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/main.py): Added `git_commit`, `version`, `loaded_model`, `actual_n_ctx`, and hardware telemetry to `/health` and `/system/version`. Configured CORS with `AUTHORIZED_ORIGINS` to allow `http://tauri.localhost` and `tauri://localhost`.
+  - [api.ts](file:///c:/Users/naqas/Desktop/Programming/Nexus/apps/desktop/src/services/api.ts) & [StatusBar.tsx](file:///c:/Users/naqas/Desktop/Programming/Nexus/apps/desktop/src/components/layout/StatusBar.tsx): Frontend verifies backend version compatibility on startup, stores backend telemetry, and renders the active `8k ctx` status badge.
+
+**Live Backend Telemetry Output** (`GET /health`):
+```json
+{
+  "status": "healthy",
+  "app": "Nexus AI Core",
+  "version": "0.1.0",
+  "git_commit": "366a264",
+  "loaded_model": "nullpk-3b.gguf",
+  "actual_n_ctx": 8192,
+  "gpu_accelerated": true,
+  "device": "NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)",
+  "vram_mb": 4095,
+  "offload_strategy": "100% layers offloaded to VRAM (n_gpu_layers=-1)",
+  "min_frontend_version": "0.1.0"
+}
+```
+
+---
+
+### 2. Token-Aware Context Management
+
+- **Root Cause**:
+  - Context limits were previously estimated using crude character heuristic dividers (`len(text) // 3.5`), ignoring ChatML formatting overhead (`<|im_start|>{role}\n{content}<|im_end|>\n`), system instructions, and tool definitions.
+  - When overflow errors occurred, the frontend appended error notices (`⚠️ [Nullpk Local Engine Notice]`) to session history, triggering exponential context growth on subsequent turns.
+- **Fixes Applied**:
+  - **New Context Budget Manager** ([context_manager.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/agent/context_manager.py)):
+    - Uses the active model's native tokenizer (`engine.tokenize(..., add_bos=False)`).
+    - Accurately counts ChatML role markers, delimiter tokens, system prompts, tool schemas, and conversation history.
+    - Enforces `prompt_tokens + reserved_generation_tokens <= actual_n_ctx` with safety margins.
+    - Capped system prompts to 45% of total budget and truncated oversized single inputs.
+    - Pruned older conversational history turns dynamically while **never discarding the latest user turn**.
+    - Automatically filters past error notices (`⚠️ [Nullpk`, `exceed context window`) so failed requests never poison future turns.
+  - [nullpk_provider.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/providers/nullpk_provider.py): Integrated `ContextBudgetManager` into both `chat()` and `stream_chat()`. Added diagnostics reporting `context_limit`, `pruned_turns`, and `truncated`.
+  - [App.tsx](file:///c:/Users/naqas/Desktop/Programming/Nexus/apps/desktop/src/App.tsx): Sanitizes conversation history before passing it to `agentChat`.
+
+---
+
+### 3. Adaptive Context Configuration & GPU Resilience
+
+- **Tested Configuration**: Context window increased from 4,096 to **8,192 tokens** (`NEXUS_CONTEXT_WINDOW=8192`) on the local 3B GGUF (`services/ai-core/models/nullpk-3b.gguf`, 1.93 GB).
+- **GPU Resilience & OOM Fallback**:
+  - Model weights occupy 1,930 MB VRAM, while the 8,192-token KV cache occupies ~384 MB VRAM, staying within the RTX A2000's 4,095 MB VRAM envelope.
+  - If CUDA VRAM allocation fails, [nullpk_provider.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/providers/nullpk_provider.py) catches the exception and falls back to CPU offload with a safe 4,096-token window without crashing the process.
+
+---
+
+### 4. Intent Gating & Truthful Tool Execution
+
+- **Root Cause**: Unconstrained system instructions and lack of query intent gating caused ordinary greetings ("hi", "hello") and hardware queries ("check if its runing on gpu") to trigger CAD/Rhino tool invocations.
+- **Fixes Applied** ([router.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/nexus_ai/agent/router.py)):
+  - **Hardware Telemetry Gate**: Intercepts GPU/hardware inquiries and returns verified hardware metrics (`NVIDIA RTX A2000 Laptop GPU`, `CUDA 12.4`, `4095 MiB VRAM`) without invoking external tools.
+  - **Greeting Gate**: Direct, immediate replies to greetings without CAD hallucination.
+  - **Model Registry Gate**: Returns paths and scripts (`npm run setup:models`) when asked where models are stored.
+  - **Truthful Tool Reporting**: Checked `t_res.success` before formatting responses; router explicitly states when an application could not be launched instead of falsely claiming success.
+
+---
+
+### 5. Verification & Test Results
+
+Executed the test suite against the live GPU-accelerated GGUF engine:
+
+1. **Context & Tool Suite** ([test_context_and_tools.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/tests/test_context_and_tools.py)):
+   - `test_50_consecutive_messages`: **PASSED** (50 consecutive turns completed with 0 context overflows).
+   - `test_large_system_prompt_and_mcp_history`: **PASSED** (10,000+ token stress test successfully budgeted).
+   - `test_streaming_and_normal_chat_equivalence`: **PASSED** (identical budgeting across both modes).
+   - `test_hardware_diagnostics_intent_no_cad_tools`: **PASSED** (factual hardware telemetry, 0 CAD tools).
+   - `test_greeting_intent_no_tools`: **PASSED** (greetings processed with 0 tool calls).
+   - `test_cad_intent_and_failure_truthfulness`: **PASSED** (failed launches reported truthfully).
+   - `test_error_notice_filtering`: **PASSED** (error notices stripped from prompt).
+   - `test_health_and_version_endpoint`: **PASSED** (telemetry fields validated).
+2. **Repository Full Test Suite**:
+   ```
+   ======================= 50 passed, 9 warnings in 41.92s =======================
+   ```
+   All 50 tests passed across all modules (security, forge, RAG, memory, vision, MCP, router concurrency, computer execution).
+
+**Git Commit**: `366a264` (`fix(ai-core): resolve context overflow with token-aware budgeting and fix CAD tool selection`). Chat history exported to `chat_history/LATEST_SESSION_CHAT_LOG.md`.
+
+---
+
+## 🤖 Assistant (2026-10-15T00:49:01Z)
+
+The background dev server reload directory has been updated in [run.py](file:///c:/Users/naqas/Desktop/Programming/Nexus/services/ai-core/run.py) to watch exclusively `services/ai-core/nexus_ai/` (`reload_dirs`), preventing non-source files (such as `.git/` index updates and exported logs) from triggering server restarts.
+
+The backend service is active and responsive on `http://127.0.0.1:8000`:
+- **Status**: `healthy`
+- **Active Commit**: `e5a614f`
+- **Model**: `nullpk-3b.gguf`
+- **Context Window**: `8192` tokens
+- **Acceleration**: 100% offloaded to NVIDIA RTX A2000 Laptop GPU (CUDA 12.4, 4095 MiB VRAM)
+
+---
+
+## 👤 User (2026-10-15T00:49:13Z)
+
+Nexus AI Core notice: Unauthorized: Missing or invalid Nexus security session token.
+
+---
+
