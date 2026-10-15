@@ -11,6 +11,8 @@
 !.env.example
 .nexus_session_secret
 **/.nexus_session_secret
+.backend_pid
+**/.backend_pid
 logs/
 **/logs/
 *.log

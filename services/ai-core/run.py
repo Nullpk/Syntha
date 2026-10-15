@@ -49,8 +49,8 @@ def cleanup_stale_processes(port: int = 8000):
                     pid = int(pid_str)
                     if pid != 0 and pid != current_pid:
                         try:
-                            # Force terminate stale process occupying port
-                            subprocess.run(f"taskkill /F /PID {pid}", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                            # Force terminate stale process tree occupying port
+                            subprocess.run(f"taskkill /F /T /PID {pid}", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                         except Exception:
                             pass
         time.sleep(0.5)
