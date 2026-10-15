@@ -94,19 +94,40 @@ class ToolDispatcher:
             output = await handler(invocation.arguments, effective_workspace)
             duration_ms = (time.time() - start_time) * 1000
 
+            is_success = True
+            err_msg = None
+
+            if isinstance(output, dict):
+                # Handle standard shell / command outputs
+                if output.get("status") in ("error", "failed", "blocked"):
+                    is_success = False
+                    err_msg = output.get("stderr") or output.get("error") or f"Tool '{tool_name}' failed with status: {output.get('status')}"
+                elif output.get("exit_code") is not None and output.get("exit_code") != 0:
+                    is_success = False
+                    err_msg = output.get("stderr") or output.get("error") or f"Process exited with non-zero code {output.get('exit_code')}"
+                elif "content" in output and isinstance(output["content"], list):
+                    # Handle MCP outputs containing error payload
+                    for item in output["content"]:
+                        if isinstance(item, dict) and "text" in item:
+                            txt = item["text"]
+                            if '"error":"Failed"' in txt or '"error": "Failed"' in txt:
+                                is_success = False
+                                err_msg = txt
+
             audit_logger.log_action(
                 action=f"tool_exec_{tool_name}",
-                details={"arguments": invocation.arguments},
-                status="success"
+                details={"arguments": invocation.arguments, "error": err_msg} if not is_success else {"arguments": invocation.arguments},
+                status="success" if is_success else "error"
             )
 
             return ToolResult(
                 invocation_id=invocation.id,
                 tool_name=tool_name,
-                success=True,
+                success=is_success,
                 output=output,
+                error=err_msg,
                 duration_ms=duration_ms,
-                verified=True
+                verified=is_success
             )
         except Exception as e:
             duration_ms = (time.time() - start_time) * 1000

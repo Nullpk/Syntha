@@ -259,5 +259,28 @@ class CheckpointManager:
             ))
             conn.commit()
 
+    def recover_interrupted_tasks(self) -> List[Task]:
+        """
+        On system startup, reconcile any tasks that were running when the process terminated.
+        Transitions active non-terminal tasks to INTERRUPTED / PAUSED to avoid re-executing side effects blindly.
+        """
+        interrupted = []
+        active_statuses = ("RUNNING", "EXECUTING_TOOL", "PLANNING", "REPLANNING", "VERIFYING", "RETRYING")
+        with self._get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(f"SELECT raw_data FROM tasks WHERE status IN ({','.join(['?']*len(active_statuses))})", active_statuses)
+            rows = cursor.fetchall()
+            for r in rows:
+                try:
+                    task = self._deserialize_task(r["raw_data"])
+                    task.status = TaskStatus.INTERRUPTED
+                    task.error = "Execution was interrupted by process restart. Ready to resume safely."
+                    self.save_task(task)
+                    self.create_checkpoint(task)
+                    interrupted.append(task)
+                except Exception as e:
+                    logger.error(f"Failed to recover task row: {e}")
+        return interrupted
+
 # Global singleton
 checkpoint_manager = CheckpointManager()

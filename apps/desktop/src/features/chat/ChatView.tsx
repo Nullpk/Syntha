@@ -25,11 +25,18 @@ import {
   Pencil,
   PanelLeft,
   PanelLeftClose,
-  Clock
+  Clock,
+  Play,
+  Pause,
+  ShieldAlert,
+  Activity,
+  CheckCircle2,
+  XCircle
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { api } from '../../services/api';
 import type { ChatMessage, ChatConversation } from '../../types/chat';
 
 export type { ChatMessage, ChatConversation };
@@ -57,6 +64,11 @@ interface ChatViewProps {
   onToggleTrainingMode?: () => void;
   teacherModel?: string;
   onSelectTeacherModel?: (model: string) => void;
+  onPauseTask?: (taskId: string) => void;
+  onResumeTask?: (taskId: string) => void;
+  onCancelTask?: (taskId: string) => void;
+  onRespondApproval?: (taskId: string, approvalId: string, approved: boolean) => Promise<void> | void;
+  onTaskUpdate?: (taskId: string, task: any) => void;
 }
 
 function formatRelativeTime(timestamp?: number): string {
@@ -96,10 +108,15 @@ export function ChatView({
   isTrainingModeActive = false,
   onToggleTrainingMode,
   teacherModel = 'gemini-3.8-flash',
-  onSelectTeacherModel
+  onSelectTeacherModel,
+  onPauseTask,
+  onResumeTask,
+  onCancelTask,
+  onRespondApproval,
+  onTaskUpdate
 }: ChatViewProps) {
   const [input, setInput] = useState('');
-  const [selectedMode, setSelectedMode] = useState<'standard' | 'agent' | 'omni'>('standard');
+  const [selectedMode, setSelectedMode] = useState<'AUTO' | 'CHAT' | 'AGENT'>('AUTO');
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
@@ -108,10 +125,36 @@ export function ChatView({
   });
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const [taskApprovals, setTaskApprovals] = useState<Record<string, Array<any>>>({});
+  const [actionLoading, setActionLoading] = useState<Record<string, boolean>>({});
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    messages.forEach((msg) => {
+      const effectiveTaskId = msg.taskId || msg.content.match(/task_[a-f0-9]{12}/)?.[0];
+      if (effectiveTaskId) {
+        api.getTask(effectiveTaskId)
+          .then((taskData) => {
+            if (taskData) {
+              if (taskData.status === 'COMPLETED' || taskData.status === 'FAILED') {
+                if (msg.taskStatus !== taskData.status) {
+                  onTaskUpdate?.(effectiveTaskId, taskData);
+                }
+              } else if (taskData.pending_approvals && taskData.pending_approvals.length > 0) {
+                setTaskApprovals((prev) => ({
+                  ...prev,
+                  [effectiveTaskId]: taskData.pending_approvals
+                }));
+              }
+            }
+          })
+          .catch(() => {});
+      }
+    });
+  }, [messages, onTaskUpdate]);
 
   useEffect(() => {
     localStorage.setItem('nexus_chat_drawer_open', String(isDrawerOpen));
@@ -193,6 +236,124 @@ export function ChatView({
     const q = searchQuery.toLowerCase();
     if (c.title.toLowerCase().includes(q)) return true;
     return c.messages.some((m) => m.content.toLowerCase().includes(q));
+  });
+
+  const handleApproveAction = async (taskId: string, approvalId: string) => {
+    setActionLoading((prev) => ({ ...prev, [taskId]: true }));
+    try {
+      let targetApprId = approvalId;
+      if (!targetApprId || targetApprId === 'pending_initial') {
+        const taskData = await api.getTask(taskId);
+        if (taskData?.pending_approvals?.[0]?.id) {
+          targetApprId = taskData.pending_approvals[0].id;
+        } else if (taskData?.status === 'COMPLETED' || taskData?.status === 'FAILED') {
+          onTaskUpdate?.(taskId, taskData);
+          return;
+        }
+      }
+      if (onRespondApproval) {
+        await onRespondApproval(taskId, targetApprId, true);
+      }
+      const refreshed = await api.getTask(taskId);
+      if (refreshed) {
+        onTaskUpdate?.(taskId, refreshed);
+      }
+    } catch (err) {
+      console.error('Approval failed:', err);
+      try {
+        const fallback = await api.getTask(taskId);
+        if (fallback) onTaskUpdate?.(taskId, fallback);
+      } catch (_) {}
+    } finally {
+      setActionLoading((prev) => ({ ...prev, [taskId]: false }));
+    }
+  };
+
+  const handleRejectAction = async (taskId: string, approvalId: string) => {
+    setActionLoading((prev) => ({ ...prev, [taskId]: true }));
+    try {
+      let targetApprId = approvalId;
+      if (!targetApprId || targetApprId === 'pending_initial') {
+        const taskData = await api.getTask(taskId);
+        if (taskData?.pending_approvals?.[0]?.id) {
+          targetApprId = taskData.pending_approvals[0].id;
+        } else if (taskData?.status === 'COMPLETED' || taskData?.status === 'FAILED') {
+          onTaskUpdate?.(taskId, taskData);
+          return;
+        }
+      }
+      if (onRespondApproval) {
+        await onRespondApproval(taskId, targetApprId, false);
+      }
+      const refreshed = await api.getTask(taskId);
+      if (refreshed) {
+        onTaskUpdate?.(taskId, refreshed);
+      }
+    } catch (err) {
+      console.error('Rejection failed:', err);
+    } finally {
+      setActionLoading((prev) => ({ ...prev, [taskId]: false }));
+    }
+  };
+
+  // Find all active pending approvals across all conversation messages
+  const allActiveApprovals: Array<{
+    taskId: string;
+    approvalId: string;
+    description: string;
+    toolName: string;
+    command?: string;
+    tier?: string;
+  }> = [];
+
+  messages.forEach((msg) => {
+    const effectiveTaskId = msg.taskId || msg.content.match(/task_[a-f0-9]{12}/)?.[0];
+    const isCompletedOrFailed = msg.taskStatus === 'COMPLETED' || msg.taskStatus === 'FAILED';
+    if (!effectiveTaskId || isCompletedOrFailed) return;
+
+    const isWaiting =
+      msg.taskStatus === 'WAITING_FOR_APPROVAL' ||
+      msg.content.includes('Task Suspended - User Approval Required') ||
+      msg.content.includes('Action requiring authorization:');
+
+    if (isWaiting) {
+      const approvals =
+        msg.pendingApprovals && msg.pendingApprovals.length > 0
+          ? msg.pendingApprovals
+          : taskApprovals[effectiveTaskId];
+
+      if (approvals && approvals.length > 0) {
+        approvals.forEach((a: any) => {
+          const toolName =
+            a.tool_invocation?.tool_name ||
+            a.tool_name ||
+            a.description?.match(/Action '([^']+)'/)?.[1] ||
+            'System Action';
+          const command =
+            a.tool_invocation?.arguments?.command ||
+            a.arguments?.command ||
+            a.description?.match(/'command':\s*'([^']+)'/)?.[1];
+          allActiveApprovals.push({
+            taskId: effectiveTaskId,
+            approvalId: a.id,
+            description: a.description || `Execute ${toolName}`,
+            toolName,
+            command,
+            tier: a.permission_tier || 'SENSITIVE'
+          });
+        });
+      } else if (msg.taskStatus === 'WAITING_FOR_APPROVAL') {
+        const cmdMatch = msg.content.match(/'command':\s*'([^']+)'/)?.[1];
+        allActiveApprovals.push({
+          taskId: effectiveTaskId,
+          approvalId: 'pending_initial',
+          description: `Action requires authorization: ${cmdMatch || 'External tool command'}`,
+          toolName: 'run_command',
+          command: cmdMatch,
+          tier: 'SENSITIVE'
+        });
+      }
+    }
   });
 
   return (
@@ -454,6 +615,247 @@ export function ChatView({
                         : 'text-[var(--text-primary)] px-1 py-1 w-full'
                     }`}
                   >
+                    {/* Live Agent Task Execution & Control Card */}
+                    {msg.role !== 'user' && (msg.taskId || (msg.steps && msg.steps.length > 0)) && (
+                      <div className="mb-3 border border-[var(--border-subtle)] rounded-[var(--radius-md)] bg-[var(--bg-surface)] overflow-hidden shadow-xs">
+                        <div className="px-3 py-2 bg-[var(--bg-main)] border-b border-[var(--border-subtle)] flex items-center justify-between text-[11px]">
+                          <div className="flex items-center gap-2">
+                            <Activity size={13} className="text-[var(--accent-primary)] animate-pulse" />
+                            <span className="font-mono font-semibold text-[var(--text-primary)]">
+                              Autonomous Agent Task
+                            </span>
+                            {msg.taskId && (
+                              <span className="font-mono text-[10px] text-[var(--text-muted)] bg-[var(--bg-surface)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)]">
+                                {msg.taskId}
+                              </span>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            {msg.taskStatus && (
+                              <Badge
+                                variant={
+                                  msg.taskStatus === 'COMPLETED' ? 'success' :
+                                  msg.taskStatus === 'RUNNING' || msg.taskStatus === 'EXECUTING_TOOL' ? 'accent' :
+                                  msg.taskStatus === 'WAITING_FOR_APPROVAL' ? 'warning' :
+                                  msg.taskStatus === 'PAUSED' ? 'warning' : 'error'
+                                }
+                                size="sm"
+                              >
+                                {msg.taskStatus}
+                              </Badge>
+                            )}
+
+                            {/* Task Lifecycle Action Controls */}
+                            {msg.taskId && (
+                              <div className="flex items-center gap-1 ml-1">
+                                {msg.taskStatus === 'RUNNING' && onPauseTask && (
+                                  <button
+                                    onClick={() => onPauseTask(msg.taskId!)}
+                                    className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                                    title="Pause agent task"
+                                  >
+                                    <Pause size={12} />
+                                  </button>
+                                )}
+                                {msg.taskStatus === 'PAUSED' && onResumeTask && (
+                                  <button
+                                    onClick={() => onResumeTask(msg.taskId!)}
+                                    className="p-1 rounded text-[var(--status-success)] hover:bg-[var(--bg-hover)]"
+                                    title="Resume agent task"
+                                  >
+                                    <Play size={12} />
+                                  </button>
+                                )}
+                                {(msg.taskStatus === 'RUNNING' || msg.taskStatus === 'PAUSED') && onCancelTask && (
+                                  <button
+                                    onClick={() => onCancelTask(msg.taskId!)}
+                                    className="p-1 rounded text-[var(--status-error)] hover:bg-[var(--bg-hover)]"
+                                    title="Cancel agent task"
+                                  >
+                                    <XCircle size={12} />
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Task Execution Steps */}
+                        {msg.steps && msg.steps.length > 0 && (
+                          <div className="p-2 space-y-1 bg-[var(--bg-surface)] text-[11px] font-mono">
+                            {msg.steps.map((st, sIdx) => {
+                              const isCompleted = st.status === 'COMPLETED';
+                              const isRunning = st.status === 'RUNNING';
+                              const isWaiting = st.status === 'WAITING_APPROVAL';
+                              const isFailed = st.status === 'FAILED';
+                              return (
+                                <div
+                                  key={st.id || sIdx}
+                                  className="flex items-center justify-between px-2 py-1 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)]"
+                                >
+                                  <div className="flex items-center gap-2 truncate">
+                                    {isCompleted ? (
+                                      <CheckCircle2 size={13} className="text-[var(--status-success)] shrink-0" />
+                                    ) : isRunning ? (
+                                      <RefreshCw size={13} className="animate-spin text-[var(--accent-primary)] shrink-0" />
+                                    ) : isWaiting ? (
+                                      <ShieldAlert size={13} className="text-[var(--status-warning)] shrink-0" />
+                                    ) : isFailed ? (
+                                      <AlertCircle size={13} className="text-[var(--status-error)] shrink-0" />
+                                    ) : (
+                                      <span className="w-3 h-3 rounded-full border border-[var(--border-subtle)] shrink-0 inline-block" />
+                                    )}
+                                    <span className="font-medium text-[var(--text-primary)] truncate">
+                                      {st.name}
+                                    </span>
+                                  </div>
+                                  <span className="text-[10px] text-[var(--text-muted)] uppercase shrink-0 ml-2">
+                                    {st.status}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Modern Tool Execution Authorization Card (ChatGPT / Claude / Cursor style) */}
+                    {(() => {
+                      const effectiveTaskId = msg.taskId || msg.content.match(/task_[a-f0-9]{12}/)?.[0];
+                      const isCompleted = msg.taskStatus === 'COMPLETED';
+                      const isFailed = msg.taskStatus === 'FAILED';
+                      const isRunning = msg.taskStatus === 'RUNNING';
+
+                      if (isCompleted) {
+                        return (
+                          <div className="my-3 px-3.5 py-2.5 rounded-[var(--radius-md)] border border-emerald-500/40 bg-emerald-950/20 text-emerald-300 text-[12px] flex items-center justify-between shadow-sm animate-fadeIn">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-5 h-5 rounded-full bg-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">
+                                <Check size={12} />
+                              </div>
+                              <span className="font-medium">Action Authorized & Task Successfully Completed</span>
+                            </div>
+                            <span className="text-[10px] font-mono text-emerald-400/80 uppercase">VERIFIED</span>
+                          </div>
+                        );
+                      }
+
+                      if (isRunning) {
+                        return (
+                          <div className="my-3 px-3.5 py-2.5 rounded-[var(--radius-md)] border border-blue-500/40 bg-blue-950/20 text-blue-300 text-[12px] flex items-center gap-2.5 shadow-sm animate-fadeIn">
+                            <RefreshCw size={13} className="animate-spin text-blue-400 shrink-0" />
+                            <span className="font-medium">Action Authorized — Autonomous Agent Executing Remaining Steps...</span>
+                          </div>
+                        );
+                      }
+
+                      if (isFailed) {
+                        return (
+                          <div className="my-3 px-3.5 py-2.5 rounded-[var(--radius-md)] border border-rose-500/40 bg-rose-950/20 text-rose-300 text-[12px] flex items-center justify-between shadow-sm animate-fadeIn">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-5 h-5 rounded-full bg-rose-500/20 text-rose-400 flex items-center justify-center shrink-0">
+                                <AlertCircle size={12} />
+                              </div>
+                              <span className="font-medium">Action Authorization Processed — Step Failed</span>
+                            </div>
+                            <span className="text-[10px] font-mono text-rose-400/80 uppercase">FAILED</span>
+                          </div>
+                        );
+                      }
+
+                      const isSuspended =
+                        !isCompleted &&
+                        !isFailed &&
+                        (msg.taskStatus === 'WAITING_FOR_APPROVAL' ||
+                         msg.content.includes('Task Suspended - User Approval Required') ||
+                         msg.content.includes('Action requiring authorization:'));
+
+                      if (!effectiveTaskId || !isSuspended) return null;
+
+                      const approvals =
+                        msg.pendingApprovals && msg.pendingApprovals.length > 0
+                          ? msg.pendingApprovals
+                          : taskApprovals[effectiveTaskId];
+
+                      const cmdMatch = msg.content.match(/'command':\s*'([^']+)'/)?.[1];
+                      const toolName = approvals?.[0]?.tool_invocation?.tool_name || 'run_command';
+                      const command = approvals?.[0]?.tool_invocation?.arguments?.command || cmdMatch;
+                      const apprId = approvals?.[0]?.id || 'pending_initial';
+                      const tier = approvals?.[0]?.permission_tier || 'SENSITIVE';
+                      const isLoadingAction = !!actionLoading[effectiveTaskId];
+
+                      return (
+                        <div className="my-3.5 rounded-[var(--radius-md)] border border-amber-500/50 bg-gradient-to-b from-amber-950/40 via-amber-900/20 to-black/40 p-4 shadow-lg backdrop-blur-sm animate-fadeIn">
+                          {/* Card Header */}
+                          <div className="flex items-center justify-between pb-3 border-b border-amber-500/20">
+                            <div className="flex items-center gap-2.5">
+                              <div className="w-7 h-7 rounded-md bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+                                <ShieldAlert size={16} />
+                              </div>
+                              <div>
+                                <div className="font-semibold text-[13px] text-amber-300">
+                                  Action Authorization Required
+                                </div>
+                                <div className="text-[11px] text-[var(--text-muted)]">
+                                  Autonomous task <span className="font-mono text-amber-200/90">{effectiveTaskId}</span> is paused awaiting your permission
+                                </div>
+                              </div>
+                            </div>
+                            <span className="px-2 py-0.5 rounded text-[10px] font-mono font-semibold uppercase bg-amber-500/25 text-amber-300 border border-amber-500/40">
+                              {tier}
+                            </span>
+                          </div>
+
+                          {/* Action Details */}
+                          <div className="mt-3.5 space-y-2.5">
+                            <div className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
+                              <Terminal size={14} className="text-amber-400 shrink-0" />
+                              <span>Nexus wants to run tool:</span>
+                              <span className="font-mono font-semibold text-[var(--text-primary)] bg-black/40 px-2 py-0.5 rounded border border-white/10 text-[11px]">
+                                {toolName}
+                              </span>
+                            </div>
+
+                            {command ? (
+                              <div className="p-3 rounded-md bg-black/50 border border-white/10 font-mono text-[12px] text-emerald-400 overflow-x-auto select-all leading-relaxed">
+                                <code className="block">{command}</code>
+                              </div>
+                            ) : (
+                              <div className="p-3 rounded-md bg-black/40 border border-white/10 text-[12px] font-mono text-[var(--text-primary)]">
+                                {approvals?.[0]?.description || 'Action requiring user authorization'}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Action Buttons */}
+                          <div className="mt-4 flex items-center gap-3 pt-3 border-t border-amber-500/20">
+                            <Button
+                              variant="primary"
+                              size="sm"
+                              disabled={isLoadingAction}
+                              onClick={() => handleApproveAction(effectiveTaskId, apprId)}
+                              icon={isLoadingAction ? <RefreshCw size={14} className="animate-spin" /> : <Check size={14} />}
+                              className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-4 py-2 shadow-sm transition-all text-[12px]"
+                            >
+                              {isLoadingAction ? 'Authorizing & Executing...' : 'Approve & Run'}
+                            </Button>
+                            <Button
+                              variant="danger"
+                              size="sm"
+                              disabled={isLoadingAction}
+                              onClick={() => handleRejectAction(effectiveTaskId, apprId)}
+                              icon={<X size={14} />}
+                              className="px-4 py-2 text-[12px]"
+                            >
+                              Deny Action
+                            </Button>
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {/* Tool Invocations if any */}
                     {msg.toolsUsed && msg.toolsUsed.length > 0 && (
                       <div className="mb-3 space-y-1.5">
@@ -596,6 +998,53 @@ export function ChatView({
 
         {/* Input Dock Area */}
         <div className="px-4 pb-4 pt-1 bg-[var(--bg-main)] shrink-0">
+          {/* Pinned Action Authorization Bar (Claude / ChatGPT style) */}
+          {allActiveApprovals.length > 0 && (
+            <div className="max-w-[860px] mx-auto mb-2.5 p-3.5 bg-gradient-to-r from-amber-950/90 via-amber-900/80 to-amber-950/90 border border-amber-500/60 rounded-[var(--radius-md)] flex items-center justify-between shadow-xl backdrop-blur-md animate-fadeIn">
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-md bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
+                  <ShieldAlert size={18} className="animate-pulse" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12px] text-amber-200 font-semibold">
+                      Tool Authorization Requested
+                    </span>
+                    <span className="text-[10px] font-mono uppercase bg-amber-500/30 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/40">
+                      {allActiveApprovals[0].tier || 'SENSITIVE'}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-mono text-emerald-300 truncate max-w-[420px] sm:max-w-[520px] mt-0.5">
+                    {allActiveApprovals[0].command || allActiveApprovals[0].description}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <Button
+                  variant="primary"
+                  size="sm"
+                  disabled={!!actionLoading[allActiveApprovals[0].taskId]}
+                  onClick={() => handleApproveAction(allActiveApprovals[0].taskId, allActiveApprovals[0].approvalId)}
+                  icon={actionLoading[allActiveApprovals[0].taskId] ? <RefreshCw size={13} className="animate-spin" /> : <Check size={13} />}
+                  className="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold shadow-sm text-[12px] px-3.5 py-1.5"
+                >
+                  {actionLoading[allActiveApprovals[0].taskId] ? 'Executing...' : 'Approve & Run'}
+                </Button>
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={!!actionLoading[allActiveApprovals[0].taskId]}
+                  onClick={() => handleRejectAction(allActiveApprovals[0].taskId, allActiveApprovals[0].approvalId)}
+                  icon={<X size={13} />}
+                  className="text-[12px] px-3 py-1.5"
+                >
+                  Deny
+                </Button>
+              </div>
+            </div>
+          )}
+
           <div className="max-w-[860px] mx-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] p-2 shadow-sm focus-within:border-[var(--accent-primary)] transition-colors">
             <textarea
               ref={textareaRef}
@@ -628,15 +1077,22 @@ export function ChatView({
 
                 {/* Mode Selector */}
                 <div className="flex items-center gap-0.5 bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[10px] sm:text-[11px]">
-                  {(['standard', 'agent', 'omni'] as const).map((mode) => (
+                  {(['AUTO', 'CHAT', 'AGENT'] as const).map((mode) => (
                     <button
                       key={mode}
                       onClick={() => setSelectedMode(mode)}
-                      className={`px-2 py-0.5 rounded-[4px] font-medium transition-all duration-120 capitalize select-none cursor-pointer ${
+                      className={`px-2 py-0.5 rounded-[4px] font-medium transition-all duration-120 uppercase select-none cursor-pointer ${
                         selectedMode === mode
-                          ? 'bg-[var(--bg-surface-elevated)] text-[var(--text-primary)] shadow-xs border border-[var(--border-subtle)]'
+                          ? 'bg-[var(--bg-surface-elevated)] text-[var(--accent-primary)] shadow-xs border border-[var(--border-subtle)] font-semibold'
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent'
                       }`}
+                      title={
+                        mode === 'AUTO'
+                          ? 'Auto Mode: Automatically detects intent and launches continuous agent when actions are needed'
+                          : mode === 'CHAT'
+                          ? 'Chat Mode: Pure conversational replies with zero background tool execution'
+                          : 'Agent Mode: Full continuous multi-step autonomous agent execution'
+                      }
                     >
                       {mode}
                     </button>

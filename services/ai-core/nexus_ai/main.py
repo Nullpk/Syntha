@@ -309,6 +309,13 @@ async def search_rag(request: SearchRequest):
 @app.on_event("startup")
 async def startup_event():
     try:
+        from nexus_ai.agent.runtime import agent_runtime
+        recovered = agent_runtime.recover_interrupted_tasks()
+        if recovered:
+            print(f"[Startup] Reconciled {len(recovered)} interrupted agent task(s) into safe paused state.")
+    except Exception as e:
+        print(f"[Startup] Task reconciliation notice: {e}")
+    try:
         asyncio.create_task(mcp_manager.auto_connect_saved())
     except Exception as e:
         print(f"[Startup] MCP auto-connect notice: {e}")
@@ -361,6 +368,8 @@ class AgentChatRequest(BaseModel):
     training_mode: bool = False
     conversation_id: Optional[str] = None
     model: Optional[str] = None
+    mode: Optional[str] = "AUTO"
+    workspace_root: Optional[str] = None
 
 class CreateConversationRequest(BaseModel):
     id: Optional[str] = None
@@ -451,7 +460,7 @@ async def agent_chat(request: AgentChatRequest):
                 {"role": "user", "content": request.user_message}
             )
 
-        print(f"[agent_chat] Calling router.process_message with provider {provider.name}, teacher={teacher_id} ({teacher_provider.name if teacher_provider else 'None'})...")
+        print(f"[agent_chat] Calling router.process_message with provider {provider.name}, teacher={teacher_id} (mode={request.mode})...")
         response = await router.process_message(
             request.user_message,
             session_history=request.session_history,
@@ -459,19 +468,29 @@ async def agent_chat(request: AgentChatRequest):
             teacher_id=teacher_id,
             provider=provider,
             teacher_provider=teacher_provider,
-            model=request.model
+            model=request.model,
+            mode=request.mode or "AUTO",
+            workspace_root=request.workspace_root
         )
 
         # Record assistant response in backend SQLite if conversation_id provided
         if request.conversation_id:
             tools_used = getattr(response, "tools_used", None)
+            task_id = getattr(response, "task_id", None)
+            task_status = getattr(response, "task_status", None)
+            steps = getattr(response, "steps", None)
+            pending_approvals = getattr(response, "pending_approvals", None)
             conversation_store.append_message(
                 request.conversation_id,
                 {
                     "role": "assistant",
                     "content": response.content,
                     "model": response.model,
-                    "toolsUsed": tools_used
+                    "toolsUsed": tools_used,
+                    "taskId": task_id,
+                    "taskStatus": task_status,
+                    "steps": steps,
+                    "pendingApprovals": pending_approvals
                 }
             )
 
@@ -684,12 +703,52 @@ async def pause_agent_task(task_id: str):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
+@app.post("/agent/tasks/{task_id}/resume")
+async def resume_agent_task(task_id: str):
+    try:
+        return await agent_runtime.resume_task(task_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
 @app.post("/agent/tasks/{task_id}/cancel")
 async def cancel_agent_task(task_id: str):
     try:
         return await agent_runtime.cancel_task(task_id)
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/agent/tasks/{task_id}/events")
+async def stream_task_events(task_id: str, since_seq: int = 0):
+    """
+    Streams task lifecycle events via Server-Sent Events (SSE).
+    Includes past events since `since_seq` for reconnection replay.
+    """
+    from nexus_ai.agent.events import event_bus
+
+    async def event_generator():
+        # 1. Replay historical events
+        history = event_bus.get_events(task_id, since_seq=since_seq)
+        for evt in history:
+            data = evt.model_dump() if hasattr(evt, 'model_dump') else evt.dict()
+            yield f"data: {json.dumps(data)}\n\n"
+
+        # 2. Subscribe for real-time events
+        q = event_bus.subscribe_task_queue(task_id)
+        try:
+            while True:
+                try:
+                    evt = await asyncio.wait_for(q.get(), timeout=20.0)
+                    data = evt.model_dump() if hasattr(evt, 'model_dump') else evt.dict()
+                    yield f"data: {json.dumps(data)}\n\n"
+                    if evt.event_type in ("task_completed", "task_failed", "task_cancelled"):
+                        break
+                except asyncio.TimeoutError:
+                    # Heartbeat
+                    yield ": keep-alive\n\n"
+        finally:
+            event_bus.unsubscribe_task_queue(task_id, q)
+
+    return StreamingResponse(event_generator(), media_type="text/event-stream")
 
 @app.get("/agent/tasks")
 async def list_agent_tasks(limit: int = 50):
@@ -708,6 +767,9 @@ async def respond_agent_approval(task_id: str, approval_id: str, req: TaskApprov
         task = await agent_runtime.approve_step(task_id, approval_id, req.approved)
         return task
     except Exception as e:
+        existing = agent_runtime.get_task(task_id)
+        if existing:
+            return existing
         raise HTTPException(status_code=400, detail=str(e))
 
 @app.get("/agent/tools")

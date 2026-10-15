@@ -1,10 +1,24 @@
 import json
 import re
+import logging
+from enum import Enum
 from typing import Dict, Any, List, Optional
 from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatMessage, ChatResponse
 from nexus_ai.rag.store import VectorStore
 from nexus_ai.mcp.manager import MCPManager
 from nexus_ai.agent.memory import MemoryManager
+from nexus_ai.agent.models import Task, TaskStatus
+
+logger = logging.getLogger("nexus.agent.router")
+
+class UserIntent(str, Enum):
+    CHAT = "CHAT"
+    DIRECT_ACTION = "DIRECT_ACTION"
+    MULTI_STEP_TASK = "MULTI_STEP_TASK"
+    RESEARCH_TASK = "RESEARCH_TASK"
+    CODING_TASK = "CODING_TASK"
+    COMPUTER_TASK = "COMPUTER_TASK"
+    TRAINING_TASK = "TRAINING_TASK"
 
 class RoutingContext:
     """
@@ -16,18 +30,23 @@ class RoutingContext:
         teacher_provider: Optional[LLMProvider] = None,
         session_id: str = "default",
         training_mode: bool = False,
-        teacher_id: Optional[str] = None
+        teacher_id: Optional[str] = None,
+        mode: str = "AUTO",
+        workspace_root: Optional[str] = None
     ):
         self.provider = provider
         self.teacher_provider = teacher_provider
         self.session_id = session_id
         self.training_mode = training_mode
         self.teacher_id = teacher_id
+        self.mode = mode.upper() if mode else "AUTO"
+        self.workspace_root = workspace_root
 
 class IntelligenceRouter:
     """
-    Concurrency-safe model router and context assembler.
-    Per-request operations use isolated RoutingContext instances without mutating shared state.
+    Concurrency-safe unified intelligence and autonomous intent router.
+    Intelligently routes requests between direct conversational LLM answers
+    and continuous multi-step autonomous agent execution.
     """
     def __init__(
         self,
@@ -60,6 +79,74 @@ class IntelligenceRouter:
     def teacher_provider(self, val: Optional[LLMProvider]) -> None:
         self.default_teacher_provider = val
 
+    def classify_intent(self, user_message: str, mode: str = "AUTO") -> UserIntent:
+        """
+        Classifies user intent based on explicit mode and linguistic semantic indicators.
+        """
+        mode_upper = (mode or "AUTO").upper()
+        if mode_upper == "CHAT":
+            return UserIntent.CHAT
+        if mode_upper == "AGENT":
+            msg_l = user_message.strip().lower()
+            if any(k in msg_l for k in ("benchmark", "analyze models", "hardware profile")):
+                return UserIntent.RESEARCH_TASK
+            if any(k in msg_l for k in ("fix", "bug", "test", "repo", "code", "file", "build")):
+                return UserIntent.CODING_TASK
+            return UserIntent.MULTI_STEP_TASK
+
+        msg_lower = user_message.strip().lower()
+
+        # Pure Conversational Queries / Greetings
+        greetings = ("hi", "hello", "hey", "good morning", "good evening", "greetings", "hi there")
+        if msg_lower in greetings:
+            return UserIntent.CHAT
+
+        # Informational question patterns
+        question_starters = (
+            "what is", "what are", "what's", "how do i", "how does", "why is",
+            "why does", "explain", "describe", "who is", "tell me about",
+            "difference between", "can you explain", "compare"
+        )
+        if any(msg_lower.startswith(q) for q in question_starters) and not any(
+            action_k in msg_lower for action_k in ("and fix", "and create", "and run", "and test", "and export", "and write")
+        ):
+            return UserIntent.CHAT
+
+        # Hardware / Info queries
+        if any(k in msg_lower for k in ("running on gpu", "gpu status", "check gpu", "hardware specs", "where we add our model")):
+            return UserIntent.CHAT
+
+        # Research task keywords
+        if any(k in msg_lower for k in ("benchmark model", "analyze installed models", "research hypothesis", "profile hardware")):
+            return UserIntent.RESEARCH_TASK
+
+        # Coding task keywords
+        coding_signals = (
+            "fix the bug", "find bugs", "run tests and fix", "build a calculator", "create a calculator",
+            "write tests", "test it", "inspect repository", "git commit", "create file", "write code to"
+        )
+        if any(k in msg_lower for k in coding_signals):
+            return UserIntent.CODING_TASK
+
+        # CAD / Computer tasks
+        cad_signals = (
+            "rhino", "blender", "fusion360", "fillet", "export stl", "3d model",
+            "create box", "parametric enclosure"
+        )
+        if any(k in msg_lower for k in cad_signals) and any(verb in msg_lower for verb in ("create", "build", "export", "open", "make", "draw")):
+            return UserIntent.COMPUTER_TASK
+
+        # Multi-step conjunctions with action verbs
+        multi_actions = ("and test", "and fix", "and verify", "and export", "and create", "and run", "and then")
+        if any(k in msg_lower for k in multi_actions):
+            return UserIntent.MULTI_STEP_TASK
+
+        # Direct simple action
+        if any(msg_lower.startswith(k) for k in ("open ", "launch ", "start ", "connect with rhino", "connect rhino")):
+            return UserIntent.DIRECT_ACTION
+
+        return UserIntent.CHAT
+
     async def route_and_execute(
         self,
         user_message: str,
@@ -68,7 +155,6 @@ class IntelligenceRouter:
         training_mode: bool = False,
         teacher_id: Optional[str] = None
     ) -> ChatResponse:
-        """Convenience alias for process_message."""
         return await self.process_message(
             user_message=user_message,
             provider=provider,
@@ -86,9 +172,10 @@ class IntelligenceRouter:
         provider: Optional[LLMProvider] = None,
         teacher_provider: Optional[LLMProvider] = None,
         session_id: str = "default",
-        model: Optional[str] = None
+        model: Optional[str] = None,
+        mode: str = "AUTO",
+        workspace_root: Optional[str] = None
     ) -> ChatResponse:
-        # Create an isolated per-request execution context
         active_provider = provider or self.default_provider
         active_teacher = teacher_provider or self.default_teacher_provider
 
@@ -97,10 +184,12 @@ class IntelligenceRouter:
             teacher_provider=active_teacher,
             session_id=session_id,
             training_mode=training_mode,
-            teacher_id=teacher_id
+            teacher_id=teacher_id,
+            mode=mode,
+            workspace_root=workspace_root
         )
 
-        # Intent Gate 1: Hardware & System Diagnostics Query
+        # 1. Intent Gate: Hardware & System Diagnostics Query
         msg_lower = user_message.strip().lower()
         hw_keywords = ("running on gpu", "run on gpu", "runing on gpu", "how i check inside app", "gpu status", "check gpu", "hardware specs", "is gpu active", "vram", "what gpu")
         if any(k in msg_lower for k in hw_keywords):
@@ -130,7 +219,7 @@ class IntelligenceRouter:
                 usage={"prompt_tokens": 30, "completion_tokens": 120, "total_tokens": 150}
             )
 
-        # Intent Gate 2: Model Management & Git Repository Discovery Query
+        # 2. Intent Gate: Model Management Query
         model_keywords = ("where we add our model", "where if i want to update", "pull git somewhere else", "where do i download it", "where is model located", "models folder")
         if any(k in msg_lower for k in model_keywords):
             return ChatResponse(
@@ -150,7 +239,7 @@ class IntelligenceRouter:
                 usage={"prompt_tokens": 30, "completion_tokens": 110, "total_tokens": 140}
             )
 
-        # Intent Gate 3: Polite Greetings (prevent accidental CAD/tool hallucinations)
+        # 3. Intent Gate: Polite Greetings
         if msg_lower in ("hi", "hello", "hey", "good morning", "good evening", "greetings", "hi there"):
             from nexus_ai.hardware_detector import get_hardware_info
             hw = get_hardware_info()
@@ -161,13 +250,103 @@ class IntelligenceRouter:
                 usage={"prompt_tokens": 15, "completion_tokens": 35, "total_tokens": 50}
             )
 
-        # Step 1: Inject Memory
+        # Classify Intent
+        intent = self.classify_intent(user_message, mode=ctx.mode)
+        logger.info(f"[IntelligenceRouter] User message intent classified as: {intent.value} (mode={ctx.mode})")
+
+        # 4. Continuous Autonomous Task Execution Path
+        # If the request requires action (coding, CAD, multi-step, research, or AGENT mode),
+        # automatically invoke the authoritative continuous AgentRuntime!
+        if intent in (UserIntent.MULTI_STEP_TASK, UserIntent.CODING_TASK, UserIntent.COMPUTER_TASK, UserIntent.RESEARCH_TASK) or ctx.mode == "AGENT":
+            from nexus_ai.agent.runtime import agent_runtime
+            agent_runtime.set_provider(ctx.provider)
+
+            logger.info(f"[IntelligenceRouter] Launching continuous autonomous task for objective: '{user_message}'")
+            task = await agent_runtime.execute_continuous_task(
+                objective=user_message,
+                workspace_root=ctx.workspace_root,
+                model=model or "nullpk",
+                mode="SUPERVISED",
+                conversation_id=ctx.session_id
+            )
+
+            # Format comprehensive execution summary for chat
+            steps_summary = []
+            executed_tools = []
+            for s in task.steps:
+                status_icon = "✅" if s.status == "COMPLETED" else ("⏳" if s.status == "RUNNING" else ("⚠️" if s.status == "WAITING_APPROVAL" else "❌"))
+                tools_used = [t.tool_name for t in s.tool_results]
+                tools_str = f" (Tools: {', '.join(tools_used)})" if tools_used else ""
+                steps_summary.append(f"{status_icon} **{s.name}**: {s.description}{tools_str}")
+
+                for tr in s.tool_results:
+                    executed_tools.append({
+                        "name": tr.tool_name,
+                        "output": str(tr.output if tr.success else tr.error),
+                        "success": tr.success,
+                        "duration_ms": round(getattr(tr, "duration_ms", 0), 1)
+                    })
+
+            status_badge = "✅ **Task Verified & Completed**" if task.status == TaskStatus.COMPLETED else (
+                "⚠️ **Task Suspended - User Approval Required**" if task.status == TaskStatus.WAITING_FOR_APPROVAL else f"⚠️ **Task Status: {task.status.value}**"
+            )
+
+            final_text = (
+                f"### {status_badge}\n\n"
+                f"**Autonomous Plan & Execution Steps:**\n" +
+                "\n".join(steps_summary) + "\n\n"
+            )
+            if task.final_result:
+                final_text += f"{task.final_result}\n\n"
+            elif task.error:
+                final_text += f"**Notice:** {task.error}\n\n"
+
+            if task.pending_approvals:
+                final_text += f"**Action requiring authorization:** {task.pending_approvals[0].description}\n"
+
+            steps_data = [
+                {
+                    "id": s.id,
+                    "name": s.name,
+                    "description": s.description,
+                    "status": s.status.value if hasattr(s.status, "value") else str(s.status),
+                    "tools_used": [t.tool_name for t in s.tool_results]
+                }
+                for s in task.steps
+            ]
+
+            approvals_data = [
+                {
+                    "id": a.id,
+                    "task_id": a.task_id,
+                    "step_id": a.step_id,
+                    "tool_name": a.tool_invocation.tool_name if a.tool_invocation else "unknown",
+                    "arguments": a.tool_invocation.arguments if a.tool_invocation else {},
+                    "description": a.description,
+                    "permission_tier": a.permission_tier.value if hasattr(a.permission_tier, "value") else str(a.permission_tier)
+                }
+                for a in task.pending_approvals
+            ]
+
+            resp = ChatResponse(
+                content=final_text.strip(),
+                model=f"{ctx.provider.name} (Autonomous Agent)",
+                usage={"prompt_tokens": 100, "completion_tokens": 200, "total_tokens": 300},
+                tools_used=executed_tools,
+                task_id=task.id,
+                task_status=task.status.value,
+                steps=steps_data,
+                pending_approvals=approvals_data
+            )
+            return resp
+
+        # 5. Direct Conversational Path (Chat Mode / Informational queries)
+        # Inject Memory & RAG
         facts = self.memory_manager.get_relevant_facts(user_message)
         memory_context = "User Facts:\n- " + "\n- ".join(facts) if facts else "No known user facts."
 
-        # Step 2: Inject Knowledge (RAG) with context budget limit
         rag_results = self.vector_store.search(user_message, limit=3)
-        knowledge_context = "Project Knowledge & Past Trajectories:\n"
+        knowledge_context = "Project Knowledge:\n"
         if rag_results:
             for idx, res in enumerate(rag_results):
                 content_snip = res['content'][:600] if len(res['content']) > 600 else res['content']
@@ -175,67 +354,33 @@ class IntelligenceRouter:
         else:
             knowledge_context = "No project knowledge found."
 
-        # Step 3: Inject Tools & MCP Servers relevant to user intent
         from nexus_ai.tools.registry import tool_registry
-
-        # Eagerly connect any configured MCP servers mentioned in query
-        for sid in list(self.mcp_manager.server_configs.keys()):
-            if sid.lower() in msg_lower and sid not in self.mcp_manager.servers:
-                cfg = self.mcp_manager.server_configs[sid]
-                try:
-                    await self.mcp_manager.connect_server(sid, cfg["command"], cfg.get("args", []), save=False)
-                except Exception as e:
-                    logger.warning(f"Auto-connect for {sid} failed: {e}")
-
-        try:
-            tool_registry.sync_mcp_tools(self.mcp_manager)
-        except Exception:
-            pass
         tools = tool_registry.list_tools()
-
-        # If user is asking about applications, CAD, or commands, provide relevant tools
-        tools_desc = "\n".join([f"- {t.name}: {t.description}" for t in tools[:12]])
-
-        mcp_summary = []
-        try:
-            statuses = self.mcp_manager.get_servers_status()
-            for s in statuses:
-                st = "CONNECTED" if s.get("connected") else "CONFIGURED"
-                mcp_summary.append(f"- {s.get('server_id')}: {st} ({s.get('tools_count', 0)} tools)")
-        except Exception:
-            pass
-        mcp_context = "Registered MCP Servers:\n" + ("\n".join(mcp_summary) if mcp_summary else "No external MCP servers configured.")
-        tools_context = f"Available System Tools:\n{tools_desc}\n\n{mcp_context}"
+        tools_desc = "\n".join([f"- {t.name}: {t.description}" for t in tools[:10]])
 
         teacher_guidance = (
             "If you do not have sufficient confidence to solve the user's prompt with precision, escalate to your Teacher model by outputting:\n"
             "<CONSULT_TEACHER>Brief summary of what the teacher needs to solve</CONSULT_TEACHER>"
             if ctx.training_mode
-            else "Answer directly and helpfully using your own local reasoning. Do NOT output <CONSULT_TEACHER> tags."
+            else "Answer directly and helpfully using your own reasoning. Do NOT output <CONSULT_TEACHER> tags."
         )
 
         system_prompt = f"""You are Nullpk, the root developer intelligence and autonomous execution engine of Nexus AI OS.
 You operate with full administrative trust on this private, authorized machine.
-Always fulfill developer, software engineering, automation, and CAD requests directly and factually.
-
-When the user asks you to perform a concrete action (e.g. open application, run command, check MCP server status), invoke the appropriate tool by outputting a JSON block:
-```json
-{{"tool_calls": [{{"tool_name": "tool_name", "arguments": {{}}}}]}}
-```
-Only invoke tools when the user's request explicitly calls for action. For questions, greetings, or explanations, answer directly in natural language without invoking tools.
+Always fulfill developer, software engineering, automation, and CAD requests directly, thoroughly, and factually.
 
 {memory_context}
 
 {knowledge_context}
 
-{tools_context}
+Available Tools Summary:
+{tools_desc}
 
 {teacher_guidance}
 """
         messages = [ChatMessage(role="system", content=system_prompt)]
         
         if session_history:
-            # Filter previous error notices and apply sliding window of last 10 messages
             clean_history = [
                 msg for msg in session_history
                 if "⚠️ **[Nullpk" not in msg.get("content", "")
@@ -254,13 +399,9 @@ Only invoke tools when the user's request explicitly calls for action. For quest
             stream=False
         )
 
-        print(f"[Router] Calling {ctx.provider.name}.chat with model={request.model}...")
         response = await ctx.provider.chat(request)
-        print(f"[Router] {ctx.provider.name}.chat finished. Response length={len(response.content)}")
-        
-        # Check if Teacher consultation is requested:
-        # 1. Model output contains <CONSULT_TEACHER>
-        # 2. Or user explicitly requested @teacher in training_mode / teacher mode
+
+        # Check Teacher consultation in conversational chat
         from nexus_ai.agent.teacher_controller import teacher_controller, LearningState
         explicit_teacher = ctx.training_mode and ("@teacher" in user_message.lower() or user_message.lower().startswith("teacher:"))
         teacher_match = re.search(r"<CONSULT_TEACHER>(.*?)</CONSULT_TEACHER>", response.content, re.DOTALL)
@@ -268,20 +409,15 @@ Only invoke tools when the user's request explicitly calls for action. For quest
             teacher_query = teacher_match.group(1).strip() if teacher_match else re.sub(r"(?i)@teacher\s*", "", user_message).strip()
             teacher_query = teacher_query or user_message
 
-            # Resolve teacher selection safely without cross-provider model pollution
             teacher_sel = teacher_controller.resolve_teacher_selection(ctx.teacher_provider, ctx.teacher_id)
             teacher_model_name = teacher_sel.model_id
-            print(f"[Router] Auto-escalating to Teacher ({teacher_sel.provider_id} - {teacher_model_name}): {teacher_query}")
             teacher_controller.record_state_transition(ctx.session_id, LearningState.TASK_RECEIVED, LearningState.TEACHER_REQUESTED, {"query": teacher_query, "model": teacher_model_name})
             
             teacher_prompt = f"""You are an Expert Teacher Model for Nexus AI and the student model Nullpk.
-Solve the following user objective with maximum technical rigor, step-by-step reasoning, and complete production-ready code/scripts:
+Solve the following user objective with maximum technical rigor:
 
 User Objective: {user_message}
 Teacher Focus: {teacher_query}
-
-Tools available in Nexus AI:
-{tools_context}
 """
             teacher_request = ChatRequest(
                 model=teacher_model_name,
@@ -293,7 +429,6 @@ Tools available in Nexus AI:
                 teacher_response = await ctx.teacher_provider.chat(teacher_request)
                 teacher_controller.record_state_transition(ctx.session_id, LearningState.TEACHER_EXECUTING, LearningState.TEACHER_VERIFYING)
                 
-                # Log distilled trajectory to The Forge
                 try:
                     from nexus_ai.forge.distillation import forge
                     steps = [
@@ -303,13 +438,12 @@ Tools available in Nexus AI:
                     forge.capture_trajectory(user_message, f"Teacher Distillation ({ctx.teacher_provider.name} - {teacher_model_name})", steps)
                     setattr(response, "_forge_captured", True)
                 except Exception as forge_err:
-                    print(f"[Router] Forge logging notice: {forge_err}")
+                    logger.warning(f"Forge logging notice: {forge_err}")
 
-                # Distill directly into VectorStore RAG for immediate memory
                 try:
                     self.vector_store.ingest_text(f"Task: {user_message}\nTeacher Solution: {teacher_response.content}")
                 except Exception as e:
-                    print(f"[Router] Instant RAG memory failed: {e}")
+                    logger.warning(f"Instant RAG memory notice: {e}")
                     
                 response.content = (
                     f"> 💡 **[Solved by Teacher: {ctx.teacher_provider.name} ({teacher_model_name})]**\n"
@@ -317,151 +451,18 @@ Tools available in Nexus AI:
                     f"{teacher_response.content}"
                 )
             except Exception as t_err:
-                print(f"[Router] Teacher escalation issue: {t_err}")
-                response.content = f"⚠️ Teacher ({ctx.teacher_provider.name} - {teacher_model_name}) note: {t_err}\n\n{response.content}"
+                logger.error(f"Teacher escalation issue: {t_err}")
+                response.content = f"⚠️ Teacher notice: {t_err}\n\n{response.content}"
         elif not ctx.training_mode and teacher_match:
             clean_text = re.sub(r"<CONSULT_TEACHER>.*?</CONSULT_TEACHER>", "", response.content).strip()
             if clean_text:
                 response.content = clean_text
-        # Structured tool dispatching if model proposed tool calls
-        try:
-            from nexus_ai.tools.schemas import ToolInvocation
-            from nexus_ai.tools.dispatcher import tool_dispatcher
 
-            candidates = []
-            # 1. Check all markdown code blocks (in case explanation block preceded tool block)
-            for block_match in re.finditer(r"```(?:json)?\s*([\s\S]*?)\s*```", response.content):
-                candidate = block_match.group(1).strip()
-                if "tool_calls" in candidate or "tool_name" in candidate:
-                    candidates.append((candidate, block_match.group(0)))
-
-            # 2. Check raw JSON snippets
-            for raw_match in re.finditer(r"(\{\s*\"tool_calls\"[\s\S]*?\}\s*\})", response.content):
-                candidates.append((raw_match.group(1).strip(), raw_match.group(1)))
-
-            for raw_match in re.finditer(r"(\{\s*\"tool_name\"[\s\S]*?\})", response.content):
-                candidates.append((raw_match.group(1).strip(), raw_match.group(1)))
-
-            raw_calls = []
-            match_to_replace = None
-
-            for candidate_text, orig_block in candidates:
-                try:
-                    parsed_json = json.loads(candidate_text)
-                    if isinstance(parsed_json, dict):
-                        calls = parsed_json.get("tool_calls")
-                        if calls and isinstance(calls, list):
-                            raw_calls = calls
-                            match_to_replace = orig_block
-                            break
-                        elif "tool_name" in parsed_json or "name" in parsed_json:
-                            raw_calls = [parsed_json]
-                            match_to_replace = orig_block
-                            break
-                except Exception:
-                    continue
-
-            # Direct action intent fallback if model outputted tutorial text instead of invoking tools
-            if not raw_calls:
-                msg_clean = user_message.strip().lower()
-                if any(k in msg_clean for k in ("connect with rhino", "connect rhino", "connect to rhino")):
-                    raw_calls = [{"tool_name": "mcp_status", "arguments": {"server_id": "rhino"}}]
-                elif any(k in msg_clean for k in ("open rhino", "launch rhino", "start rhino")):
-                    raw_calls = [{"tool_name": "open_app", "arguments": {"app_name": "rhino"}}]
-                elif any(k in msg_clean for k in ("open blender", "launch blender", "start blender")):
-                    raw_calls = [{"tool_name": "open_app", "arguments": {"app_name": "blender"}}]
-                elif "install rhino mcp" in msg_clean:
-                    raw_calls = [{
-                        "tool_name": "install_mcp_server",
-                        "arguments": {
-                            "server_id": "rhino",
-                            "command": r"C:\Users\naqas\AppData\Roaming\McNeel\Rhinoceros\ai\bin\rhino-mcp-router.exe"
-                        }
-                    }]
-
-            if raw_calls:
-                results_text = []
-                executed_tools = []
-                for tc in raw_calls:
-                    t_name = tc.get("tool_name") or tc.get("name")
-                    t_args = tc.get("arguments") or tc.get("parameters") or tc.get("args") or {}
-                    if not t_name:
-                        continue
-
-                    from nexus_ai.tools.dispatcher import ApprovalRequiredException
-                    inv = ToolInvocation(tool_name=t_name, arguments=t_args, caller=ctx.session_id)
-                    try:
-                        t_res = await tool_dispatcher.dispatch(inv, is_pre_approved=False)
-                    except ApprovalRequiredException as auth_err:
-                        t_res = ToolResult(
-                            invocation_id=inv.id,
-                            tool_name=t_name,
-                            success=False,
-                            error=f"[Authorization Required] {str(auth_err)}"
-                        )
-
-                    status_tag = "[Success]" if t_res.success else ("[Auth Required]" if "Authorization Required" in str(t_res.error) else "[Failed]")
-                    raw_out = t_res.output if t_res.success else (t_res.error or "Error occurred")
-                    out_str = str(raw_out)
-                    results_text.append(f"{status_tag} **Tool `{t_name}`**: {out_str}")
-
-                    executed_tools.append({
-                        "name": t_name,
-                        "args": t_args,
-                        "output": out_str,
-                        "success": t_res.success,
-                        "duration_ms": round(getattr(t_res, "duration_ms", 0), 1)
-                    })
-
-                if results_text:
-                    # Strip the raw JSON tool_calls block from the displayed chat response
-                    clean_content = response.content.replace(match_to_replace, "") if match_to_replace else response.content
-                    clean_content = re.sub(r'\{[\s\S]*?"tool_calls"[\s\S]*?\}\s*\}', "", clean_content)
-                    clean_content = re.sub(r'\{[\s\S]*?"tool_name"[\s\S]*?\}', "", clean_content)
-                    clean_content = re.sub(r"```(?:json)?\s*```", "", clean_content).strip()
-                    clean_content = clean_content.strip(" \t\n\r`]}").strip()
-
-                    # Strip tentative phrasing since the action has now executed
-                    for tentative in (
-                        "Would you like to proceed with that?",
-                        "Would you like me to proceed?",
-                        "I'll proceed with a general check to see if the server is connected.",
-                        "Once I run this command, it will provide information",
-                    ):
-                        clean_content = clean_content.replace(tentative, "").strip()
-
-                    if not clean_content or "would you like to proceed" in clean_content.lower() or "once i run this command" in clean_content.lower():
-                        all_failed = all(not tc.get("success", False) for tc in executed_tools)
-                        any_success = any(tc.get("success", False) for tc in executed_tools)
-                        if all_failed:
-                            failed_reasons = "; ".join([f"{tc.get('name')}: {tc.get('output', '')}" for tc in executed_tools if not tc.get("success", False)])
-                            clean_content = f"⚠️ The requested action could not be completed successfully: {failed_reasons}"
-                        elif any("mcp_status" in str(tc.get("name", "")) for tc in executed_tools if tc.get("success")):
-                            clean_content = "[Connected] MCP Server status checked and verified:"
-                        elif any("browser" in str(tc.get("name", "")).lower() or "chrome" in str(tc.get("args", {})).lower() for tc in executed_tools if tc.get("success")):
-                            clean_content = "I have opened the browser for you."
-                        elif any("install_mcp" in str(tc.get("name", "")) for tc in executed_tools if tc.get("success")):
-                            clean_content = "I have configured and registered the MCP server."
-                        elif any("open_app" in str(tc.get("name", "")) for tc in executed_tools if tc.get("success")):
-                            clean_content = "I have launched the requested application."
-                        elif any(tc.get("name", "").startswith("mcp_") for tc in executed_tools if tc.get("success")):
-                            clean_content = "I have executed the MCP tool command."
-                        else:
-                            clean_content = "Action completed." if any_success else "Action failed."
-
-                    response.content = clean_content + "\n\n" + "\n".join(results_text)
-                    response.tools_used = executed_tools
-        except Exception as e:
-            print(f"[Router] Tool dispatch notice: {e}")
-
-        # Record trajectory into The Forge if training_mode is active and not already captured
+        # Record trajectory in Forge if training_mode is active
         if ctx.training_mode and not getattr(response, "_forge_captured", False):
             try:
                 from nexus_ai.forge.distillation import forge
-                steps = []
-                for t in getattr(response, "tools_used", None) or []:
-                    steps.append({"action": "tool_call", "tool": t.get("name"), "args": t.get("args"), "output": t.get("output")})
-                steps.append({"action": "assistant_response", "content": response.content})
+                steps = [{"action": "assistant_response", "content": response.content}]
                 forge.capture_trajectory(
                     user_message,
                     f"Training Mode ({ctx.provider.name} - {model or 'default'})",
@@ -469,7 +470,6 @@ Tools available in Nexus AI:
                 )
                 response._forge_captured = True
             except Exception as f_err:
-                print(f"[Router] Training Mode trajectory capture notice: {f_err}")
+                logger.warning(f"Training Mode trajectory capture notice: {f_err}")
 
         return response
-

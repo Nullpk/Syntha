@@ -1,0 +1,6 @@
+Lamp Concept: Modern Desk Lamp
+Base Diameter: 180mm
+Stem Height: 400mm
+Stem Thickness: 20mm
+Shade Diameter: 250mm
+Shade Height: 150mm

@@ -1,0 +1,17 @@
+{
+  "version": "ds_hyp-1792091719",
+  "created_at": 1792091719.7842562,
+  "total_examples": 6,
+  "train_count": 4,
+  "validation_count": 2,
+  "train_path": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core\\nexus_ai\\research_store\\datasets\\ds_hyp-1792091719\\train.jsonl",
+  "validation_path": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core\\nexus_ai\\research_store\\datasets\\ds_hyp-1792091719\\val.jsonl",
+  "manifest_path": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core\\nexus_ai\\research_store\\datasets\\ds_hyp-1792091719\\dataset_manifest.json",
+  "sha256_hash": "c3a59e2bfd2f88a3fd59a6322ea607db46107d1bdf5e9712f2130140fac2303c",
+  "category_counts": {
+    "tool_use": 6
+  },
+  "provenance_summary": {
+    "claude-3-5-sonnet": 6
+  }
+}

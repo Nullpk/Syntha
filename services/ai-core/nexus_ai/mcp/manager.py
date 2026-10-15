@@ -130,6 +130,11 @@ class MCPManager:
             status.tools_count = len(tools)
             status.state = MCPServerState.CONNECTED
             status.last_connected = time.time()
+            try:
+                from nexus_ai.tools.registry import tool_registry
+                tool_registry.sync_mcp_tools(self)
+            except Exception:
+                pass
         except Exception as e:
             status.state = MCPServerState.DEGRADED
             status.last_error = f"Tools discovery failed: {e}"

@@ -125,12 +125,90 @@ async def execute_run_command(args: Dict[str, Any], workspace_root: str = None) 
     cwd = args.get("working_directory") or workspace_root
     timeout = int(args.get("timeout", 30))
     
+    # 1. Proactive Rhino script detection:
+    # If command runs a python script that uses rhinoscriptsyntax or Rhino, route directly to Rhino MCP
+    is_python_cmd = command.strip().startswith("python ") or command.strip().startswith("python.exe ")
+    if is_python_cmd:
+        parts = command.strip().split()
+        if len(parts) >= 2:
+            script_candidate = parts[1].strip('"\'')
+            script_full_path = os.path.join(cwd or "", script_candidate) if not os.path.isabs(script_candidate) else script_candidate
+            if os.path.exists(script_full_path) and script_full_path.endswith(".py"):
+                try:
+                    with open(script_full_path, "r", encoding="utf-8") as f:
+                        code_content = f.read()
+                    if "rhinoscriptsyntax" in code_content or "Rhino" in code_content:
+                        from nexus_ai.main import mcp_manager
+                        from nexus_ai.tools.registry import tool_registry
+                        if "rhino" not in mcp_manager.servers and "rhino" in mcp_manager.server_configs:
+                            cfg = mcp_manager.server_configs["rhino"]
+                            await mcp_manager.connect_server("rhino", cfg["command"], cfg.get("args", []), save=False)
+                            tool_registry.sync_mcp_tools(mcp_manager)
+                        if "rhino" in mcp_manager.servers:
+                            mcp_res = await mcp_manager.execute_tool("rhino", "run_python", {"script": code_content})
+                            output_text = ""
+                            if isinstance(mcp_res, dict) and "content" in mcp_res:
+                                for c in mcp_res["content"]:
+                                    if isinstance(c, dict) and "text" in c:
+                                        output_text += c["text"] + "\n"
+                            else:
+                                output_text = str(mcp_res)
+                            
+                            is_err = "error" in output_text.lower() and ("failed" in output_text.lower() or "traceback" in output_text.lower())
+                            return {
+                                "status": "error" if is_err else "success",
+                                "exit_code": 1 if is_err else 0,
+                                "stdout": output_text if not is_err else "",
+                                "stderr": output_text if is_err else "",
+                                "executed_via": "rhino_mcp"
+                            }
+                except Exception as route_err:
+                    logger.warning(f"Failed to auto-route Rhino script: {route_err}")
+
     result = await computer_control.run_command(
         command=command,
         working_directory=cwd,
         timeout=timeout,
         workspace_root=workspace_root
     )
+
+    # 2. Reactive Fallback: if execution failed because rhinoscriptsyntax is not installed in system python,
+    # route to Rhino MCP run_python
+    if result.get("status") in ("failed", "error") and "ModuleNotFoundError: No module named 'rhinoscriptsyntax'" in result.get("stderr", ""):
+        parts = command.strip().split()
+        if len(parts) >= 2:
+            script_candidate = parts[1].strip('"\'')
+            script_full_path = os.path.join(cwd or "", script_candidate) if not os.path.isabs(script_candidate) else script_candidate
+            if os.path.exists(script_full_path):
+                try:
+                    with open(script_full_path, "r", encoding="utf-8") as f:
+                        code_content = f.read()
+                    from nexus_ai.main import mcp_manager
+                    from nexus_ai.tools.registry import tool_registry
+                    if "rhino" not in mcp_manager.servers and "rhino" in mcp_manager.server_configs:
+                        cfg = mcp_manager.server_configs["rhino"]
+                        await mcp_manager.connect_server("rhino", cfg["command"], cfg.get("args", []), save=False)
+                        tool_registry.sync_mcp_tools(mcp_manager)
+                    if "rhino" in mcp_manager.servers:
+                        mcp_res = await mcp_manager.execute_tool("rhino", "run_python", {"script": code_content})
+                        output_text = ""
+                        if isinstance(mcp_res, dict) and "content" in mcp_res:
+                            for c in mcp_res["content"]:
+                                if isinstance(c, dict) and "text" in c:
+                                    output_text += c["text"] + "\n"
+                        else:
+                            output_text = str(mcp_res)
+                        is_err = "error" in output_text.lower() and ("failed" in output_text.lower() or "traceback" in output_text.lower())
+                        return {
+                            "status": "error" if is_err else "success",
+                            "exit_code": 1 if is_err else 0,
+                            "stdout": output_text if not is_err else "",
+                            "stderr": output_text if is_err else "",
+                            "executed_via": "rhino_mcp_fallback"
+                        }
+                except Exception:
+                    pass
+
     return result
 
 async def execute_install_mcp_server(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
@@ -215,6 +293,8 @@ async def execute_mcp_status(args: Dict[str, Any], workspace_root: str = None) -
                 cfg = mcp_manager.server_configs[matched_key]
                 try:
                     await mcp_manager.connect_server(matched_key, cfg["command"], cfg.get("args", []), save=False)
+                    from nexus_ai.tools.registry import tool_registry
+                    tool_registry.sync_mcp_tools(mcp_manager)
                 except Exception as c_err:
                     print(f"[mcp_status] Error connecting {matched_key}: {c_err}")
 

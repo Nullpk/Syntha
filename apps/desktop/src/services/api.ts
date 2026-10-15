@@ -288,6 +288,10 @@ class ApiClient {
     return this.post('/agent/tasks/create', { title, prompt, policy });
   }
 
+  public async getTask(taskId: string): Promise<any> {
+    return this.get(`/agent/tasks/${taskId}`);
+  }
+
   public async runTask(taskId: string): Promise<any> {
     return this.post(`/agent/tasks/${taskId}/run`);
   }
@@ -296,12 +300,69 @@ class ApiClient {
     return this.post(`/agent/tasks/${taskId}/pause`);
   }
 
+  public async resumeTask(taskId: string): Promise<any> {
+    return this.post(`/agent/tasks/${taskId}/resume`);
+  }
+
   public async cancelTask(taskId: string): Promise<any> {
     return this.post(`/agent/tasks/${taskId}/cancel`);
   }
 
   public async respondApproval(taskId: string, approvalId: string, approved: boolean): Promise<any> {
     return this.post(`/agent/tasks/${taskId}/approvals/${approvalId}/respond`, { approved });
+  }
+
+  /**
+   * Subscribe to live SSE events for an active agent task
+   */
+  public async streamTaskEvents(
+    taskId: string,
+    onEvent: (event: any) => void,
+    signal?: AbortSignal,
+    sinceSeq: number = 0
+  ): Promise<void> {
+    const url = `${this.baseUrl}/agent/tasks/${encodeURIComponent(taskId)}/events?since_seq=${sinceSeq}`;
+    const headers = await this.getHeaders({ Accept: 'text/event-stream' });
+
+    try {
+      const response = await fetch(url, {
+        headers,
+        signal
+      });
+
+      if (!response.ok) {
+        throw new ApiError(`Event stream failed: ${response.statusText}`, response.status);
+      }
+
+      if (!response.body) return;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n\n');
+        buffer = lines.pop() || '';
+
+        for (const line of lines) {
+          const trimmed = line.trim();
+          if (trimmed.startsWith('data: ')) {
+            try {
+              const data = JSON.parse(trimmed.slice(6));
+              onEvent(data);
+            } catch (err) {
+              console.warn('[streamTaskEvents] JSON parse error:', err);
+            }
+          }
+        }
+      }
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        console.warn(`[streamTaskEvents] Stream connection closed: ${err.message}`);
+      }
+    }
   }
 
   // Memory

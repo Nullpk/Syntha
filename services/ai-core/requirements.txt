@@ -13,3 +13,4 @@ ruff
 mypy
 playwright
 python-multipart
+psutil

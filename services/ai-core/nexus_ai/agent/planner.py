@@ -1,19 +1,36 @@
 import json
-from typing import List, Dict, Any
+import logging
+from typing import List, Dict, Any, Optional
 from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatMessage
+from nexus_ai.agent.models import Task, TaskStep
+
+logger = logging.getLogger("nexus.agent.planner")
 
 class TaskPlanner:
     def __init__(self, provider: LLMProvider):
         self.provider = provider
 
-    async def create_plan(self, objective: str) -> List[Dict[str, str]]:
-        system_prompt = """You are an expert AI Planner. Break down the user's objective into a logical sequence of actionable steps.
-Output strictly as a JSON array of objects, where each object has a 'step_name' and 'description'.
+    async def create_plan(self, objective: str, tools_summary: str = "") -> List[Dict[str, Any]]:
+        system_prompt = f"""You are an expert AI Autonomous Task Planner.
+Break down the user's objective into a minimal, logical, dependency-ordered sequence of concrete, verifiable steps.
+Available Tools:
+{tools_summary or "File tools, Shell commands, MCP tools, Computer automation"}
+
+Output STRICTLY a JSON array of objects with these keys:
+- "step_name": Concise name of the step
+- "description": Concrete instructions on what to inspect, execute, or produce
+- "required_tools": List of tool names likely needed (e.g. ["write_file", "execute_command"])
+- "expected_artifacts": List of expected files/outputs (e.g. ["calculator.py"])
+- "success_criteria": Verifiable condition for success
+- "risk_level": "LOW", "MEDIUM", or "HIGH"
+
 Example:
 [
-  {"step_name": "Read File", "description": "Read the contents of the target file."},
-  {"step_name": "Analyze", "description": "Identify errors in the read file."}
-]"""
+  {{"step_name": "Inspect Code", "description": "Read source files and identify bug", "required_tools": ["read_file"], "expected_artifacts": [], "success_criteria": "Root cause identified", "risk_level": "LOW"}},
+  {{"step_name": "Apply Fix", "description": "Write corrected implementation", "required_tools": ["write_file"], "expected_artifacts": ["main.py"], "success_criteria": "File saved without syntax error", "risk_level": "MEDIUM"}},
+  {{"step_name": "Run Verification Tests", "description": "Execute test suite", "required_tools": ["execute_command"], "expected_artifacts": [], "success_criteria": "All unit tests pass", "risk_level": "LOW"}}
+]
+"""
         messages = [
             ChatMessage(role="system", content=system_prompt),
             ChatMessage(role="user", content=objective)
@@ -27,16 +44,69 @@ Example:
         )
         
         response = await self.provider.chat(request)
+        return self._parse_plan_json(response.content, fallback_objective=objective)
+
+    async def replan(self, task: Task, reason: str, failed_step: Optional[TaskStep] = None) -> List[Dict[str, Any]]:
+        """
+        Dynamically adjusts remaining steps based on runtime observations or failures.
+        """
+        completed = [s.name for s in task.steps if s.sequence_num <= task.current_step_index]
+        last_obs = [f"{o.tool_name}: {'Success' if o.success else 'Error - ' + str(o.error)}" for o in task.observations[-5:]]
+
+        system_prompt = f"""You are an AI Autonomous Task Planner performing dynamic self-correction and replanning.
+The original plan encountered a blocker or new evidence requiring plan adjustment.
+
+Original Objective: {task.objective}
+Steps Completed So Far: {completed}
+Failure/Replan Trigger: {reason}
+Recent Observations: {last_obs}
+
+Generate an UPDATED sequence of remaining steps to bypass the obstacle and verify the final objective.
+Output STRICTLY a JSON array of step objects with: step_name, description, required_tools, expected_artifacts, success_criteria, risk_level.
+"""
+        messages = [
+            ChatMessage(role="system", content=system_prompt),
+            ChatMessage(role="user", content=f"Replanning needed: {reason}")
+        ]
+        request = ChatRequest(model=task.selected_model or "default", messages=messages, temperature=0.2, stream=False)
+        response = await self.provider.chat(request)
+        return self._parse_plan_json(response.content, fallback_objective=f"Recover: {reason}")
+
+    def _parse_plan_json(self, content: str, fallback_objective: str) -> List[Dict[str, Any]]:
         try:
-            # Strip markdown code blocks if present
-            content = response.content.strip()
-            if content.startswith("```json"):
-                content = content[7:-3].strip()
-            elif content.startswith("```"):
-                content = content[3:-3].strip()
-                
-            plan = json.loads(content)
-            return plan
+            cleaned = content.strip()
+            if cleaned.startswith("```json"):
+                cleaned = cleaned[7:]
+            elif cleaned.startswith("```"):
+                cleaned = cleaned[3:]
+            if cleaned.endswith("```"):
+                cleaned = cleaned[:-3]
+            cleaned = cleaned.strip()
+
+            parsed = json.loads(cleaned)
+            if isinstance(parsed, list) and len(parsed) > 0:
+                normalized = []
+                for idx, p in enumerate(parsed):
+                    if isinstance(p, dict):
+                        normalized.append({
+                            "step_name": p.get("step_name") or f"Step {idx+1}",
+                            "description": p.get("description") or "",
+                            "required_tools": p.get("required_tools", []),
+                            "expected_artifacts": p.get("expected_artifacts", []),
+                            "success_criteria": p.get("success_criteria", "Successful tool execution"),
+                            "risk_level": p.get("risk_level", "LOW")
+                        })
+                if normalized:
+                    return normalized
         except Exception as e:
-            print(f"Failed to parse plan: {e}")
-            return [{"step_name": "Execute Request", "description": objective}]
+            logger.warning(f"Plan JSON parsing fallback: {e}")
+
+        return [{
+            "step_name": "Execute Objective",
+            "description": fallback_objective,
+            "required_tools": [],
+            "expected_artifacts": [],
+            "success_criteria": "Objective fulfilled",
+            "risk_level": "LOW"
+        }]
+

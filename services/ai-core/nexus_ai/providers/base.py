@@ -1,6 +1,6 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, AsyncIterable, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 class ChatMessage(BaseModel):
     role: str
@@ -14,10 +14,16 @@ class ChatRequest(BaseModel):
     stream: bool = False
 
 class ChatResponse(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     content: str
     model: str
     usage: Optional[Dict[str, Any]] = None
     tools_used: Optional[List[Dict[str, Any]]] = None
+    task_id: Optional[str] = None
+    task_status: Optional[str] = None
+    steps: Optional[List[Dict[str, Any]]] = None
+    pending_approvals: Optional[List[Dict[str, Any]]] = None
 
 class LLMProvider(ABC):
     @property

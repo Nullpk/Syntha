@@ -400,6 +400,7 @@ export default function App() {
         conversation_id: targetConvId,
         provider_id: providerId,
         model: model,
+        mode: mode || 'AUTO',
         teacher_id: teacherModel,
         session_history: messages
           .filter((m) => {
@@ -424,7 +425,9 @@ export default function App() {
         content: data?.content || data?.response || 'Response completed with verified status.',
         model: data?.model || model,
         timestamp: Date.now(),
-        toolsUsed: data?.tools_used
+        toolsUsed: data?.tools_used || data?.toolsUsed,
+        taskId: data?.task_id || data?.taskId,
+        taskStatus: data?.task_status || data?.taskStatus || (data?.task_id ? 'COMPLETED' : undefined)
       };
       setConversations((prev) =>
         prev.map((conv) =>
@@ -433,6 +436,7 @@ export default function App() {
             : conv
         )
       );
+      fetchActiveStats();
     } catch (err: any) {
       if (err.name !== 'AbortError') {
         const errorMsg = err.message || 'Communication error: Could not reach Nexus AI Core.';
@@ -484,6 +488,134 @@ export default function App() {
     } catch (e) {}
   };
 
+  const handlePauseTask = async (taskId: string) => {
+    try {
+      await api.pauseTask(taskId);
+      setConversations((prev) =>
+        prev.map((c) => ({
+          ...c,
+          messages: c.messages.map((m) =>
+            m.taskId === taskId ? { ...m, taskStatus: 'PAUSED' } : m
+          )
+        }))
+      );
+      fetchActiveStats();
+    } catch (e) {
+      console.error('Failed to pause task', e);
+    }
+  };
+
+  const handleResumeTask = async (taskId: string) => {
+    try {
+      await api.resumeTask(taskId);
+      setConversations((prev) =>
+        prev.map((c) => ({
+          ...c,
+          messages: c.messages.map((m) =>
+            m.taskId === taskId ? { ...m, taskStatus: 'RUNNING' } : m
+          )
+        }))
+      );
+      fetchActiveStats();
+    } catch (e) {
+      console.error('Failed to resume task', e);
+    }
+  };
+
+  const handleCancelTask = async (taskId: string) => {
+    try {
+      await api.cancelTask(taskId);
+      setConversations((prev) =>
+        prev.map((c) => ({
+          ...c,
+          messages: c.messages.map((m) =>
+            m.taskId === taskId ? { ...m, taskStatus: 'CANCELLED' } : m
+          )
+        }))
+      );
+      fetchActiveStats();
+    } catch (e) {
+      console.error('Failed to cancel task', e);
+    }
+  };
+
+  const updateConversationWithTask = (taskId: string, updatedTask: any) => {
+    setConversations((prev) =>
+      prev.map((c) => ({
+        ...c,
+        messages: c.messages.map((m) => {
+          const effectiveTaskId = m.taskId || m.content.match(/task_[a-f0-9]{12}/)?.[0];
+          if (effectiveTaskId === taskId) {
+            const newStatus = updatedTask?.status || m.taskStatus;
+            const newSteps = updatedTask?.steps?.map((s: any) => ({
+              id: s.id,
+              name: s.name,
+              description: s.description,
+              status: s.status,
+              tools_used: s.tool_results?.map((tr: any) => tr.tool_name)
+            }));
+            let newContent = m.content;
+            if (updatedTask?.status === 'COMPLETED') {
+              newContent = newContent.replace(
+                '### ⚠️ **Task Suspended - User Approval Required**',
+                '### ✅ **Task Verified & Completed**'
+              );
+              if (updatedTask.final_result && !newContent.includes(updatedTask.final_result)) {
+                newContent += `\n\n${updatedTask.final_result}`;
+              }
+            } else if (updatedTask?.status === 'FAILED') {
+              newContent = newContent.replace(
+                '### ⚠️ **Task Suspended - User Approval Required**',
+                '### ❌ **Task Execution Failed**'
+              );
+              if (updatedTask.error && !newContent.includes(updatedTask.error)) {
+                newContent += `\n\n**Error Details:**\n\`\`\`\n${updatedTask.error}\n\`\`\``;
+              }
+            }
+            return {
+              ...m,
+              taskStatus: newStatus,
+              steps: newSteps || m.steps,
+              pendingApprovals: (newStatus === 'COMPLETED' || newStatus === 'FAILED') ? [] : (updatedTask?.pending_approvals || []),
+              content: newContent
+            };
+          }
+          return m;
+        })
+      }))
+    );
+  };
+
+  const handleRespondApproval = async (taskId: string, approvalId: string, approved: boolean) => {
+    try {
+      let resolvedApprovalId = approvalId;
+      if (!resolvedApprovalId || resolvedApprovalId === 'pending_initial') {
+        const taskInfo = await api.getTask(taskId);
+        if (taskInfo?.pending_approvals?.[0]?.id) {
+          resolvedApprovalId = taskInfo.pending_approvals[0].id;
+        } else if (taskInfo?.status === 'COMPLETED' || taskInfo?.status === 'FAILED') {
+          updateConversationWithTask(taskId, taskInfo);
+          fetchActiveStats();
+          return;
+        }
+      }
+
+      let updatedTask;
+      try {
+        updatedTask = await api.respondApproval(taskId, resolvedApprovalId || 'latest', approved);
+      } catch (err) {
+        console.warn('respondApproval error, retrieving current task state:', err);
+        updatedTask = await api.getTask(taskId);
+      }
+
+      if (updatedTask) {
+        updateConversationWithTask(taskId, updatedTask);
+      }
+      fetchActiveStats();
+    } catch (e) {
+      console.error('Failed to respond to approval', e);
+    }
+  };
 
   // Toggle Omni Voice
   const handleToggleVoice = async () => {
@@ -594,6 +726,11 @@ export default function App() {
               onToggleTrainingMode={toggleTrainingMode}
               teacherModel={teacherModel}
               onSelectTeacherModel={handleSelectTeacherModel}
+              onPauseTask={handlePauseTask}
+              onResumeTask={handleResumeTask}
+              onCancelTask={handleCancelTask}
+              onRespondApproval={handleRespondApproval}
+              onTaskUpdate={updateConversationWithTask}
               availableModels={[
                 'nullpk-3b.gguf',
                 'nullpk-1.5b.gguf',

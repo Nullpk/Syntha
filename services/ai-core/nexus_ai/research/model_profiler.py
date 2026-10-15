@@ -38,9 +38,15 @@ class ModelProfiler:
         prompts = test_prompts or ["Write a python function to compute fibonacci numbers."]
         
         # Real memory measurement via psutil / torch
-        import psutil
-        process = psutil.Process(os.getpid())
-        ram_before = process.memory_info().rss / (1024 * 1024)
+        ram_before = 0.0
+        ram_after = 0.0
+        process = None
+        try:
+            import psutil
+            process = psutil.Process(os.getpid())
+            ram_before = process.memory_info().rss / (1024 * 1024)
+        except Exception:
+            process = None
 
         vram_peak = 0.0
         try:
@@ -60,7 +66,11 @@ class ModelProfiler:
         if elapsed <= 0:
             elapsed = 0.001
 
-        ram_after = process.memory_info().rss / (1024 * 1024)
+        if process:
+            try:
+                ram_after = process.memory_info().rss / (1024 * 1024)
+            except Exception:
+                ram_after = ram_before
         
         return ProfileReport(
             model_id=model_id,

@@ -48,11 +48,42 @@ class AgentRuntime:
     async def pause_task(self, task_id: str) -> Task:
         return await self.orchestrator.pause_task(task_id)
 
+    async def resume_task(self, task_id: str) -> Task:
+        return await self.orchestrator.resume_task(task_id)
+
     async def cancel_task(self, task_id: str) -> Task:
         return await self.orchestrator.cancel_task(task_id)
 
     async def approve_step(self, task_id: str, approval_id: str, approved: bool) -> Task:
         return await self.orchestrator.approve_and_resume(task_id, approval_id, approved)
+
+    async def respond_approval(self, task_id: str, approval_id: str, approved: bool) -> Task:
+        return await self.orchestrator.approve_and_resume(task_id, approval_id, approved)
+
+    def recover_interrupted_tasks(self) -> List[Task]:
+        return self.checkpoints.recover_interrupted_tasks()
+
+    async def execute_continuous_task(
+        self,
+        objective: str,
+        workspace_root: Optional[str] = None,
+        model: str = "nullpk",
+        mode: str = "SUPERVISED",
+        conversation_id: Optional[str] = None
+    ) -> Task:
+        """
+        Creates, plans, and immediately executes a continuous autonomous task to verified completion.
+        """
+        task = await self.orchestrator.create_task(
+            objective=objective,
+            workspace_root=workspace_root,
+            model=model,
+            mode=mode,
+            conversation_id=conversation_id
+        )
+        task = await self.orchestrator.plan_task(task.id)
+        task = await self.orchestrator.run_task(task.id)
+        return task
 
     def get_task(self, task_id: str) -> Optional[Task]:
         return self.checkpoints.get_task(task_id)
@@ -65,3 +96,4 @@ class AgentRuntime:
 
 # Global singleton runtime
 agent_runtime = AgentRuntime()
+

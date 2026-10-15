@@ -1,0 +1,13 @@
+{
+  "concept": "Modern minimalist desk lamp",
+  "dimensions": {
+    "base_diameter": 150.0,
+    "base_height": 25.0,
+    "stem_thickness": 15.0,
+    "stem_height": 350.0,
+    "shade_top_diameter": 100.0,
+    "shade_bottom_diameter": 250.0,
+    "shade_height": 180.0
+  },
+  "units": "mm"
+}
