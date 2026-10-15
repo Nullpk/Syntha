@@ -177,6 +177,16 @@ class IntelligenceRouter:
 
         # Step 3: Inject Tools & MCP Servers relevant to user intent
         from nexus_ai.tools.registry import tool_registry
+
+        # Eagerly connect any configured MCP servers mentioned in query
+        for sid in list(self.mcp_manager.server_configs.keys()):
+            if sid.lower() in msg_lower and sid not in self.mcp_manager.servers:
+                cfg = self.mcp_manager.server_configs[sid]
+                try:
+                    await self.mcp_manager.connect_server(sid, cfg["command"], cfg.get("args", []), save=False)
+                except Exception as e:
+                    logger.warning(f"Auto-connect for {sid} failed: {e}")
+
         try:
             tool_registry.sync_mcp_tools(self.mcp_manager)
         except Exception:
@@ -406,17 +416,30 @@ Tools available in Nexus AI:
                 if results_text:
                     # Strip the raw JSON tool_calls block from the displayed chat response
                     clean_content = response.content.replace(match_to_replace, "") if match_to_replace else response.content
+                    clean_content = re.sub(r'\{[\s\S]*?"tool_calls"[\s\S]*?\}\s*\}', "", clean_content)
+                    clean_content = re.sub(r'\{[\s\S]*?"tool_name"[\s\S]*?\}', "", clean_content)
                     clean_content = re.sub(r"```(?:json)?\s*```", "", clean_content).strip()
-                    if not clean_content:
+                    clean_content = clean_content.strip(" \t\n\r`]}").strip()
+
+                    # Strip tentative phrasing since the action has now executed
+                    for tentative in (
+                        "Would you like to proceed with that?",
+                        "Would you like me to proceed?",
+                        "I'll proceed with a general check to see if the server is connected.",
+                        "Once I run this command, it will provide information",
+                    ):
+                        clean_content = clean_content.replace(tentative, "").strip()
+
+                    if not clean_content or "would you like to proceed" in clean_content.lower() or "once i run this command" in clean_content.lower():
                         all_failed = all(not tc.get("success", False) for tc in executed_tools)
                         any_success = any(tc.get("success", False) for tc in executed_tools)
                         if all_failed:
                             failed_reasons = "; ".join([f"{tc.get('name')}: {tc.get('output', '')}" for tc in executed_tools if not tc.get("success", False)])
                             clean_content = f"⚠️ The requested action could not be completed successfully: {failed_reasons}"
+                        elif any("mcp_status" in str(tc.get("name", "")) for tc in executed_tools if tc.get("success")):
+                            clean_content = "[Connected] MCP Server status checked and verified:"
                         elif any("browser" in str(tc.get("name", "")).lower() or "chrome" in str(tc.get("args", {})).lower() for tc in executed_tools if tc.get("success")):
                             clean_content = "I have opened the browser for you."
-                        elif any("mcp_status" in str(tc.get("name", "")) for tc in executed_tools if tc.get("success")):
-                            clean_content = "Here is the current MCP server connection status:"
                         elif any("install_mcp" in str(tc.get("name", "")) for tc in executed_tools if tc.get("success")):
                             clean_content = "I have configured and registered the MCP server."
                         elif any("open_app" in str(tc.get("name", "")) for tc in executed_tools if tc.get("success")):
