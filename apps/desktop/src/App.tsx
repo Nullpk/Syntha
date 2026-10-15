@@ -198,10 +198,22 @@ export default function App() {
   const [isChatLoading, setIsChatLoading] = useState(false);
   const abortControllerRef = React.useRef<AbortController | null>(null);
 
+  const [hardwareInfo, setHardwareInfo] = useState<{ gpu_name?: string; gpu_short_name?: string; gpu_available?: boolean }>({});
+
   // Backend Health Polling
   const checkHealth = async () => {
     const isOk = await api.checkHealth();
     setBackendConnected(isOk);
+    if (isOk) {
+      const telemetry = api.getTelemetry();
+      if (telemetry) {
+        setHardwareInfo({
+          gpu_name: telemetry.gpu_name || telemetry.device,
+          gpu_short_name: telemetry.gpu_short_name,
+          gpu_available: telemetry.gpu_accelerated
+        });
+      }
+    }
   };
 
   const fetchActiveStats = async () => {
@@ -637,6 +649,8 @@ export default function App() {
           isTrainingActive={isTrainingActive}
           isVisionActive={isVisionActive}
           isVoiceActive={isOmniVoiceActive}
+          gpuName={hardwareInfo.gpu_short_name || hardwareInfo.gpu_name}
+          gpuAvailable={hardwareInfo.gpu_available}
         />
       </div>
 

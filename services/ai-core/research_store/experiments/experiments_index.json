@@ -1,0 +1,120 @@
+{
+  "experiments": [
+    {
+      "experiment_id": "exp-1792079096",
+      "hypothesis_id": "hyp-1792079096",
+      "model_id": "nullpk-3b",
+      "dataset_version": "ds_m1_tool_clean",
+      "hyperparameters": {
+        "base_model": "nullpk-3b",
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "lora_target_modules": [
+          "q_proj",
+          "v_proj",
+          "k_proj",
+          "o_proj"
+        ],
+        "learning_rate": 0.0002,
+        "epochs": 3,
+        "batch_size": 1,
+        "gradient_accumulation_steps": 4,
+        "quantization": "4bit"
+      },
+      "hardware_snapshot": {
+        "vram_max_mb": 8192,
+        "device": "NVIDIA RTX 4060 Class"
+      },
+      "status": "completed",
+      "start_time": 1792079096.6192052,
+      "end_time": 1792079096.6213868,
+      "duration_seconds": 0.0,
+      "training_loss_history": [],
+      "final_loss": null,
+      "baseline_metrics": {
+        "verified_task_success_pct": 25.0,
+        "tool_use_accuracy_pct": 25.0,
+        "coding_quality_pct": 75.0,
+        "inference_vram_mb": 2200.0,
+        "system_ram_mb": 1400.0,
+        "avg_latency_ms": 0.02,
+        "tokens_per_second": 22.0,
+        "cost_per_1k_tasks": 0.0,
+        "teacher_dependency_pct": 0.0
+      },
+      "candidate_metrics": {
+        "verified_task_success_pct": 100.0,
+        "tool_use_accuracy_pct": 100.0,
+        "coding_quality_pct": 80.0,
+        "inference_vram_mb": 2200.0,
+        "system_ram_mb": 1400.0,
+        "avg_latency_ms": 0.02,
+        "tokens_per_second": 24.5,
+        "cost_per_1k_tasks": 0.0,
+        "teacher_dependency_pct": 0.0
+      },
+      "regression_detected": false,
+      "manifest_hash": "891e67da12fb90bec3a5bb4f864aa5724b6a48e2e9d299a57ca5e7d18617d3f4",
+      "git_commit": null,
+      "error_message": null
+    },
+    {
+      "experiment_id": "exp-1792079132",
+      "hypothesis_id": "hyp-1792079132",
+      "model_id": "nullpk-3b",
+      "dataset_version": "ds_m1_tool_clean",
+      "hyperparameters": {
+        "base_model": "nullpk-3b",
+        "lora_r": 16,
+        "lora_alpha": 32,
+        "lora_target_modules": [
+          "q_proj",
+          "v_proj",
+          "k_proj",
+          "o_proj"
+        ],
+        "learning_rate": 0.0002,
+        "epochs": 3,
+        "batch_size": 1,
+        "gradient_accumulation_steps": 4,
+        "quantization": "4bit"
+      },
+      "hardware_snapshot": {
+        "vram_max_mb": 8192,
+        "device": "NVIDIA RTX 4060 Class"
+      },
+      "status": "completed",
+      "start_time": 1792079132.9095244,
+      "end_time": 1792079132.9113843,
+      "duration_seconds": 0.0,
+      "training_loss_history": [],
+      "final_loss": null,
+      "baseline_metrics": {
+        "verified_task_success_pct": 25.0,
+        "tool_use_accuracy_pct": 25.0,
+        "coding_quality_pct": 75.0,
+        "inference_vram_mb": 2200.0,
+        "system_ram_mb": 1400.0,
+        "avg_latency_ms": 0.02,
+        "tokens_per_second": 22.0,
+        "cost_per_1k_tasks": 0.0,
+        "teacher_dependency_pct": 0.0
+      },
+      "candidate_metrics": {
+        "verified_task_success_pct": 100.0,
+        "tool_use_accuracy_pct": 100.0,
+        "coding_quality_pct": 80.0,
+        "inference_vram_mb": 2200.0,
+        "system_ram_mb": 1400.0,
+        "avg_latency_ms": 0.02,
+        "tokens_per_second": 24.5,
+        "cost_per_1k_tasks": 0.0,
+        "teacher_dependency_pct": 0.0
+      },
+      "regression_detected": false,
+      "manifest_hash": "b26edd50b65477a0812c05c8f120e16ce46392837ec9b9775fa03648290734a8",
+      "git_commit": null,
+      "error_message": null
+    }
+  ]
+}

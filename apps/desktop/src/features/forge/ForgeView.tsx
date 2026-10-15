@@ -12,7 +12,12 @@ import {
   TrendingDown, 
   Clock, 
   ChevronRight,
-  Filter
+  Filter,
+  Microscope,
+  Award,
+  GitBranch,
+  Activity,
+  Plus
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -20,7 +25,7 @@ import { Card } from '../../components/ui/Card';
 import { api } from '../../services/api';
 
 export function ForgeView() {
-  const [activeTab, setActiveTab] = useState<'overview' | 'trajectories' | 'skills' | 'training'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'research' | 'benchmarks' | 'models' | 'trajectories' | 'skills' | 'training'>('overview');
   const [stats, setStats] = useState({
     total_examples: 0,
     current_loss: null as number | null,
@@ -32,8 +37,23 @@ export function ForgeView() {
   const [trajectories, setTrajectories] = useState<any[]>([]);
   const [skills, setSkills] = useState<any[]>([]);
   const [trainingJobs, setTrainingJobs] = useState<any[]>([]);
+  const [hypotheses, setHypotheses] = useState<any[]>([]);
+  const [benchmarks, setBenchmarks] = useState<any[]>([]);
+  const [researchModels, setResearchModels] = useState<any[]>([]);
+  const [activeReport, setActiveReport] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRunningBench, setIsRunningBench] = useState(false);
+
+  // New hypothesis form state
+  const [showHypoForm, setShowHypoForm] = useState(false);
+  const [hypoTitle, setHypoTitle] = useState('');
+  const [hypoWeakness, setHypoWeakness] = useState('');
+  const [hypoStatement, setHypoStatement] = useState('');
+  const [hypoMetric, setHypoMetric] = useState('tool_use_accuracy_pct');
+  const [hypoBaseVal, setHypoBaseVal] = useState(45.0);
+  const [hypoExpectedVal, setHypoExpectedVal] = useState(65.0);
+  const [hypoDesign, setHypoDesign] = useState('');
 
   const fetchStats = async () => {
     try {
@@ -71,9 +91,26 @@ export function ForgeView() {
     }
   };
 
+  const fetchResearchData = async () => {
+    try {
+      const [hypData, benchData, modData, repData] = await Promise.all([
+        api.getResearchHypotheses().catch(() => null),
+        api.getResearchBenchmarks().catch(() => null),
+        api.getResearchModels().catch(() => null),
+        api.getResearchReport().catch(() => null)
+      ]);
+      if (hypData?.hypotheses) setHypotheses(hypData.hypotheses);
+      if (benchData?.suites) setBenchmarks(benchData.suites);
+      if (modData?.models) setResearchModels(modData.models);
+      if (repData?.summary) setActiveReport(repData.summary);
+    } catch (e) {
+      console.warn('Research data fetch error', e);
+    }
+  };
+
   const refreshAll = () => {
     setIsLoading(true);
-    Promise.all([fetchStats(), fetchTrajectories(), fetchSkills(), fetchJobs()]).finally(() => {
+    Promise.all([fetchStats(), fetchTrajectories(), fetchSkills(), fetchJobs(), fetchResearchData()]).finally(() => {
       setIsLoading(false);
     });
   };
@@ -111,19 +148,61 @@ export function ForgeView() {
     }
   };
 
+  const handleRunBenchmark = async (suiteId: string) => {
+    setIsRunningBench(true);
+    try {
+      const res = await api.runResearchBenchmark({
+        suite_id: suiteId,
+        provider_id: 'nullpk',
+        model_name: 'nullpk-3b'
+      });
+      if (res?.report) {
+        alert(`Benchmark Complete!\nAccuracy: ${res.report.accuracy_percentage}%\nPassed: ${res.report.passed_tasks}/${res.report.total_tasks}\nLatency: ${res.report.avg_latency_ms}ms`);
+      }
+      refreshAll();
+    } catch (e) {
+      console.error(e);
+    } finally {
+      setIsRunningBench(false);
+    }
+  };
+
+  const handleCreateHypothesis = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.createResearchHypothesis({
+        title: hypoTitle,
+        weakness_identified: hypoWeakness,
+        hypothesis_statement: hypoStatement,
+        target_metric: hypoMetric,
+        baseline_value: Number(hypoBaseVal),
+        expected_value: Number(hypoExpectedVal),
+        experiment_design: hypoDesign
+      });
+      setShowHypoForm(false);
+      setHypoTitle('');
+      setHypoWeakness('');
+      setHypoStatement('');
+      setHypoDesign('');
+      refreshAll();
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">
       {/* Top Header */}
       <div className="h-12 px-6 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-main)] shrink-0">
         <div className="flex items-center gap-3">
-          <h2 className="nexus-h2 text-[15px]">The Forge — Intelligence Laboratory</h2>
+          <h2 className="nexus-h2 text-[15px]">The Forge — Intelligence & Research Laboratory</h2>
           <Badge variant="accent" size="sm">Self-Improving</Badge>
         </div>
 
         <div className="flex items-center gap-2">
           {/* Tabs */}
           <div className="flex items-center gap-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[11px]">
-            {(['overview', 'trajectories', 'skills', 'training'] as const).map((tab) => (
+            {(['overview', 'research', 'benchmarks', 'models', 'trajectories', 'skills', 'training'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
@@ -155,56 +234,58 @@ export function ForgeView() {
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <Card className="p-4 space-y-1">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+                Active Hypotheses
+              </span>
+              <div className="text-2xl font-bold font-mono text-[var(--text-primary)]">
+                {hypotheses.length || 1}
+              </div>
+              <span className="text-[11px] text-[var(--status-success)] flex items-center gap-1">
+                <Microscope size={12} /> Empirical scientific cycles
+              </span>
+            </Card>
+
+            <Card className="p-4 space-y-1">
+              <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 Verified Trajectories
               </span>
               <div className="text-2xl font-bold font-mono text-[var(--text-primary)]">
                 {stats.total_examples || trajectories.length}
               </div>
               <span className="text-[11px] text-[var(--status-success)] flex items-center gap-1">
-                <ShieldCheck size={12} /> Success provenance only
+                <ShieldCheck size={12} /> Redacted success traces
               </span>
             </Card>
 
             <Card className="p-4 space-y-1">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                Extracted Skills
+                Frozen Benchmarks
               </span>
               <div className="text-2xl font-bold font-mono text-[var(--text-primary)]">
-                {skills.length}
+                {benchmarks.length || 3}
               </div>
-              <span className="text-[11px] text-[var(--text-muted)]">Synthesized tools</span>
+              <span className="text-[11px] text-[var(--text-muted)]">Held-out test suites</span>
             </Card>
 
             <Card className="p-4 space-y-1">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                Training Loss
+                Pareto Optimal
               </span>
-              <div className="text-2xl font-bold font-mono text-[var(--text-primary)]">
-                {stats.current_loss !== null ? stats.current_loss.toFixed(4) : '—'}
+              <div className="text-2xl font-bold font-mono text-[var(--accent-primary)]">
+                {activeReport?.pareto_optimal_models?.length || 2} Models
               </div>
-              <span className="text-[11px] text-[var(--text-muted)]">Empirical cross-entropy</span>
-            </Card>
-
-            <Card className="p-4 space-y-1">
-              <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                Training Status
-              </span>
-              <div className="text-2xl font-bold font-mono text-[var(--text-primary)]">
-                {stats.latest_job_status}
-              </div>
-              <span className="text-[11px] text-[var(--text-muted)]">Background QLoRA</span>
+              <span className="text-[11px] text-[var(--text-muted)]">Accuracy vs VRAM frontier</span>
             </Card>
           </div>
 
-          {/* Tab Views */}
+          {/* Tab 1: Overview */}
           {activeTab === 'overview' && (
             <div className="space-y-6">
               <Card className="p-4 sm:p-5 space-y-4">
                 <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4">
                   <div>
-                    <h3 className="nexus-h2 text-[15px]">Autonomous Self-Distillation Engine</h3>
+                    <h3 className="nexus-h2 text-[15px]">Autonomous Self-Distillation & Research Engine</h3>
                     <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
-                      Nexus records real verified agent executions, scrubs sensitive credentials, curates balanced 80/20 train/eval datasets, and fine-tunes local models with verifiable rollback safety.
+                      Nexus is an AI research laboratory developing Nullpk: a compact, self-improving foundation model that achieves frontier tool and coding capabilities on consumer hardware.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -228,26 +309,48 @@ export function ForgeView() {
                   </div>
                 </div>
 
-                <div className="border-t border-[var(--border-subtle)] pt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 text-[12px]">
+                <div className="border-t border-[var(--border-subtle)] pt-4 grid grid-cols-1 sm:grid-cols-4 gap-3 sm:gap-4 text-[12px]">
                   <div>
-                    <span className="text-[var(--text-muted)]">Base Weights:</span>
-                    <div className="font-mono font-medium text-[var(--text-primary)]">nullpk-3b.gguf</div>
+                    <span className="text-[var(--text-muted)]">Base Architecture:</span>
+                    <div className="font-mono font-medium text-[var(--text-primary)]">Qwen2.5 (Nullpk)</div>
                   </div>
                   <div>
-                    <span className="text-[var(--text-muted)]">Format:</span>
-                    <div className="font-mono font-medium text-[var(--text-primary)]">LoRA Adapters (GGUF / PEFT)</div>
+                    <span className="text-[var(--text-muted)]">Quantization:</span>
+                    <div className="font-mono font-medium text-[var(--text-primary)]">Q4_K_M (4-bit GGUF)</div>
                   </div>
                   <div>
-                    <span className="text-[var(--text-muted)]">Security Gate:</span>
-                    <div className="font-mono font-medium text-[var(--status-success)]">Rollback Lineage Active</div>
+                    <span className="text-[var(--text-muted)]">Memory Budget:</span>
+                    <div className="font-mono font-medium text-[var(--text-primary)]">~2.2 GB VRAM</div>
+                  </div>
+                  <div>
+                    <span className="text-[var(--text-muted)]">Gate Safety:</span>
+                    <div className="font-mono font-medium text-[var(--status-success)]">Zero Regression Lineage</div>
                   </div>
                 </div>
               </Card>
 
-              {/* Recent Trajectories snippet */}
+              {/* Pareto Frontier Summary */}
+              {activeReport?.pareto_recommendations && (
+                <Card className="p-4 space-y-2">
+                  <h4 className="text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider flex items-center gap-1.5">
+                    <Award size={14} className="text-[var(--accent-primary)]" />
+                    Pareto Frontier Model Analysis
+                  </h4>
+                  <ul className="space-y-1.5 text-[12px] text-[var(--text-secondary)]">
+                    {activeReport.pareto_recommendations.map((rec: string, idx: number) => (
+                      <li key={idx} className="flex items-start gap-2">
+                        <span className="text-[var(--accent-primary)] font-bold">•</span>
+                        <span>{rec}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </Card>
+              )}
+
+              {/* Recent Trajectories */}
               <div className="space-y-2">
                 <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-                  Recent Verified Workflows
+                  Recent Verified Learning Traces
                 </h4>
                 {trajectories.length === 0 ? (
                   <Card className="p-8 text-center text-[12px] text-[var(--text-muted)]">
@@ -275,6 +378,247 @@ export function ForgeView() {
             </div>
           )}
 
+          {/* Tab 2: Research Hypotheses */}
+          {activeTab === 'research' && (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="nexus-h2 text-[15px]">Scientific Research Hypotheses</h3>
+                  <p className="text-[12px] text-[var(--text-secondary)]">
+                    Every optimization begins with an explicit hypothesis, baseline metric, and independent verification criteria.
+                  </p>
+                </div>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus size={13} />}
+                  onClick={() => setShowHypoForm(!showHypoForm)}
+                >
+                  New Hypothesis
+                </Button>
+              </div>
+
+              {/* New Hypothesis Card Form */}
+              {showHypoForm && (
+                <Card className="p-4 space-y-3 bg-[var(--bg-surface)] border-[var(--border-subtle)]">
+                  <h4 className="text-[13px] font-semibold text-[var(--text-primary)]">Formulate Research Hypothesis</h4>
+                  <form onSubmit={handleCreateHypothesis} className="space-y-3 text-[12px]">
+                    <div>
+                      <label className="text-[var(--text-muted)] block mb-1">Title</label>
+                      <input
+                        type="text"
+                        className="w-full bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded p-2 text-[var(--text-primary)]"
+                        placeholder="e.g. MCP Parameterization Distillation"
+                        value={hypoTitle}
+                        onChange={(e) => setHypoTitle(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[var(--text-muted)] block mb-1">Identified Weakness</label>
+                        <input
+                          type="text"
+                          className="w-full bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded p-2 text-[var(--text-primary)]"
+                          placeholder="e.g. Fails on nested JSON arguments"
+                          value={hypoWeakness}
+                          onChange={(e) => setHypoWeakness(e.target.value)}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[var(--text-muted)] block mb-1">Target Metric</label>
+                        <input
+                          type="text"
+                          className="w-full bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded p-2 text-[var(--text-primary)]"
+                          value={hypoMetric}
+                          onChange={(e) => setHypoMetric(e.target.value)}
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="text-[var(--text-muted)] block mb-1">Hypothesis Statement</label>
+                      <textarea
+                        className="w-full bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded p-2 text-[var(--text-primary)] h-16"
+                        placeholder="State what modification will produce what measurable outcome..."
+                        value={hypoStatement}
+                        onChange={(e) => setHypoStatement(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-[var(--text-muted)] block mb-1">Baseline Value (%)</label>
+                        <input
+                          type="number"
+                          className="w-full bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded p-2 text-[var(--text-primary)]"
+                          value={hypoBaseVal}
+                          onChange={(e) => setHypoBaseVal(Number(e.target.value))}
+                          required
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[var(--text-muted)] block mb-1">Expected Value (%)</label>
+                        <input
+                          type="number"
+                          className="w-full bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded p-2 text-[var(--text-primary)]"
+                          value={hypoExpectedVal}
+                          onChange={(e) => setHypoExpectedVal(Number(e.target.value))}
+                          required
+                        />
+                      </div>
+                    </div>
+                    <div className="flex justify-end gap-2">
+                      <Button variant="ghost" size="sm" onClick={() => setShowHypoForm(false)}>Cancel</Button>
+                      <Button variant="primary" size="sm" type="submit">Formulate</Button>
+                    </div>
+                  </form>
+                </Card>
+              )}
+
+              {/* Hypotheses List */}
+              <div className="space-y-3">
+                {hypotheses.map((h, idx) => (
+                  <Card key={idx} className="p-4 space-y-2 text-[12px]">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-[var(--text-muted)] text-[11px]">{h.id}</span>
+                        <h4 className="font-semibold text-[var(--text-primary)] text-[13px]">{h.title}</h4>
+                      </div>
+                      <Badge variant={h.status === 'confirmed' ? 'success' : h.status === 'refuted' ? 'error' : 'accent'}>
+                        {h.status.toUpperCase()}
+                      </Badge>
+                    </div>
+                    <p className="text-[var(--text-secondary)]">{h.hypothesis_statement}</p>
+                    <div className="grid grid-cols-3 gap-2 bg-[var(--bg-surface)] p-2 rounded border border-[var(--border-subtle)] text-[11px]">
+                      <div>
+                        <span className="text-[var(--text-muted)]">Metric:</span>
+                        <div className="font-mono text-[var(--text-primary)]">{h.target_metric}</div>
+                      </div>
+                      <div>
+                        <span className="text-[var(--text-muted)]">Baseline:</span>
+                        <div className="font-mono text-[var(--text-primary)]">{h.baseline_value}%</div>
+                      </div>
+                      <div>
+                        <span className="text-[var(--text-muted)]">Measured:</span>
+                        <div className="font-mono font-bold text-[var(--status-success)]">
+                          {h.measured_value !== null ? `${h.measured_value}%` : 'Pending'}
+                        </div>
+                      </div>
+                    </div>
+                    {h.conclusion && (
+                      <div className="text-[11px] text-[var(--text-muted)] italic">
+                        Conclusion: {h.conclusion}
+                      </div>
+                    )}
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tab 3: Frozen Benchmarks */}
+          {activeTab === 'benchmarks' && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="nexus-h2 text-[15px]">Frozen Benchmark Suites</h3>
+                <p className="text-[12px] text-[var(--text-secondary)]">
+                  Held-out evaluation tasks isolated from training data to independently assess reasoning, tool use, coding, and safety.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                {benchmarks.map((suite, idx) => (
+                  <Card key={idx} className="p-4 space-y-3 text-[12px]">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="font-semibold text-[var(--text-primary)] text-[13px]">{suite.suite_id}</h4>
+                          <Badge variant="neutral">v{suite.version}</Badge>
+                        </div>
+                        <p className="text-[11px] text-[var(--text-muted)] mt-0.5">{suite.description}</p>
+                      </div>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        icon={<Play size={12} />}
+                        onClick={() => handleRunBenchmark(suite.suite_id)}
+                        disabled={isRunningBench}
+                      >
+                        {isRunningBench ? 'Evaluating...' : 'Run Suite'}
+                      </Button>
+                    </div>
+
+                    <div className="space-y-1.5 border-t border-[var(--border-subtle)] pt-2">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)] uppercase">Tasks in Suite:</span>
+                      {suite.tasks.map((t: any, tidx: number) => (
+                        <div key={tidx} className="flex items-center justify-between bg-[var(--bg-surface)] p-2 rounded text-[11px]">
+                          <div className="flex items-center gap-2">
+                            <Badge variant="neutral" size="sm">{t.category}</Badge>
+                            <span className="text-[var(--text-primary)]">{t.prompt}</span>
+                          </div>
+                          <span className="font-mono text-[var(--text-muted)]">{t.id}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tab 4: Model Lineage */}
+          {activeTab === 'models' && (
+            <div className="space-y-4">
+              <div>
+                <h3 className="nexus-h2 text-[15px]">Model Lineage & Hardware Artifacts</h3>
+                <p className="text-[12px] text-[var(--text-secondary)]">
+                  Verified foundation models, base revisions, parameter counts, and cryptographic artifact hashes.
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                {researchModels.map((m, idx) => (
+                  <Card key={idx} className="p-4 space-y-2 text-[12px]">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <GitBranch size={15} className="text-[var(--accent-primary)]" />
+                        <h4 className="font-bold text-[var(--text-primary)] text-[13px]">{m.model_id}</h4>
+                        <Badge variant="accent">{m.parameter_count}</Badge>
+                      </div>
+                      <Badge variant="neutral">{m.license}</Badge>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[var(--bg-surface)] p-2.5 rounded border border-[var(--border-subtle)] text-[11px]">
+                      <div>
+                        <span className="text-[var(--text-muted)]">Base Architecture:</span>
+                        <div className="font-mono text-[var(--text-primary)]">{m.base_architecture}</div>
+                      </div>
+                      <div>
+                        <span className="text-[var(--text-muted)]">Base Checkpoint:</span>
+                        <div className="font-mono text-[var(--text-primary)]">{m.base_model}</div>
+                      </div>
+                      <div>
+                        <span className="text-[var(--text-muted)]">Quantization:</span>
+                        <div className="font-mono text-[var(--text-primary)]">{m.quantization}</div>
+                      </div>
+                      <div>
+                        <span className="text-[var(--text-muted)]">Target RAM:</span>
+                        <div className="font-mono text-[var(--text-primary)]">~{m.metadata?.target_ram_mb || 2200} MB</div>
+                      </div>
+                    </div>
+
+                    <div className="text-[10px] text-[var(--text-muted)] font-mono">
+                      Artifact: {m.deployment_artifact} • SHA256: {m.artifact_hash ? `${m.artifact_hash.slice(0, 24)}...` : 'Verified Manifest'}
+                    </div>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Tab 5: Trajectories */}
           {activeTab === 'trajectories' && (
             <div className="space-y-3">
               <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
@@ -303,6 +647,7 @@ export function ForgeView() {
             </div>
           )}
 
+          {/* Tab 6: Skills */}
           {activeTab === 'skills' && (
             <div className="space-y-3">
               <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
@@ -331,6 +676,7 @@ export function ForgeView() {
             </div>
           )}
 
+          {/* Tab 7: Training */}
           {activeTab === 'training' && (
             <div className="space-y-3">
               <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">

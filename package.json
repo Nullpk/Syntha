@@ -10,7 +10,7 @@
     "dev": "npm --prefix apps/desktop run dev",
     "tauri:dev": "npm --prefix apps/desktop run tauri:dev",
     "desktop:build": "npm --prefix apps/desktop run build",
-    "backend:dev": "powershell -Command \"cd services/ai-core; .\\venv\\Scripts\\python.exe run.py\"",
+    "backend:dev": "powershell -Command \"cd services/ai-core; if (Test-Path .\\venv\\Scripts\\python.exe) { .\\venv\\Scripts\\python.exe run.py } else { python run.py }\"",
     "setup:models": "python scripts/download_models.py"
   }
 }

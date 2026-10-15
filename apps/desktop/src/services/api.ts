@@ -253,6 +253,10 @@ class ApiClient {
     return this.telemetry;
   }
 
+  public async getSystemHardware(): Promise<any> {
+    return this.get('/system/hardware');
+  }
+
   // Config & Credentials (Protected, strictly returns masked hints)
   public async getConfig(): Promise<any> {
     return this.get('/config');
@@ -375,6 +379,39 @@ class ApiClient {
 
   public async agentChat(payload: any): Promise<any> {
     return this.post('/agent/chat', payload);
+  }
+
+  // Research Laboratory
+  public async getResearchModels(): Promise<any> {
+    return this.get('/research/models');
+  }
+
+  public async getResearchHypotheses(): Promise<any> {
+    return this.get('/research/hypotheses');
+  }
+
+  public async createResearchHypothesis(payload: any): Promise<any> {
+    return this.post('/research/hypotheses', payload);
+  }
+
+  public async getResearchBenchmarks(): Promise<any> {
+    return this.get('/research/benchmarks');
+  }
+
+  public async runResearchBenchmark(payload: any): Promise<any> {
+    return this.post('/research/benchmark/run', payload);
+  }
+
+  public async getResearchExperiments(): Promise<any> {
+    return this.get('/research/experiments');
+  }
+
+  public async getResearchReport(): Promise<any> {
+    return this.get('/research/reports');
+  }
+
+  public async getResearchHardwareProfile(modelId: string = 'nullpk-3b'): Promise<any> {
+    return this.get(`/research/hardware/profile?model_id=${encodeURIComponent(modelId)}`);
   }
 }
 

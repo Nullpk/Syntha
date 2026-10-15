@@ -113,15 +113,24 @@ class NullpkProvider(LLMProvider):
 
     def get_diagnostics(self) -> Dict[str, Any]:
         """Returns active engine context, model, and hardware offload status."""
-        from llama_cpp import llama_supports_gpu_offload
+        try:
+            from llama_cpp import llama_supports_gpu_offload
+            gpu_supported = llama_supports_gpu_offload()
+        except Exception:
+            gpu_supported = False
         cur_ctx = self.llama_engine.n_ctx() if (self.llama_engine and hasattr(self.llama_engine, "n_ctx")) else 8192
+        from nexus_ai.hardware_detector import get_hardware_info
+        hw = get_hardware_info()
+        dev_name = hw.get("gpu_name", "CPU")
         return {
             "loaded_model": os.path.basename(self._loaded_path) if self._loaded_path else os.path.basename(self.gguf_path),
             "model_path": self._loaded_path or self.gguf_path,
             "actual_n_ctx": cur_ctx,
-            "gpu_offloaded": llama_supports_gpu_offload() and getattr(self.llama_engine, "n_gpu_layers", -1) != 0,
-            "device": "NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)" if llama_supports_gpu_offload() else "CPU",
-            "vram_mb": 4095 if llama_supports_gpu_offload() else 0,
+            "gpu_offloaded": gpu_supported and getattr(self.llama_engine, "n_gpu_layers", -1) != 0,
+            "device": f"{dev_name} (CUDA 12.4)" if gpu_supported else f"{dev_name} (CPU Mode)",
+            "gpu_name": dev_name,
+            "gpu_short_name": hw.get("gpu_short_name", "CPU"),
+            "vram_mb": hw.get("vram_mb", 0) if gpu_supported else 0,
         }
 
     async def list_models(self) -> List[Dict[str, Any]]:
@@ -176,10 +185,15 @@ class NullpkProvider(LLMProvider):
                     temperature=request.temperature,
                     max_tokens=max_gen
                 )
-                content = output["choices"][0]["message"]["content"]
-
-                from llama_cpp import llama_supports_gpu_offload
-                accel_tag = "Native GPU Accelerated" if llama_supports_gpu_offload() else "Native CPU"
+                content = ""
+                if output and "choices" in output and len(output["choices"]) > 0:
+                    content = output["choices"][0].get("message", {}).get("content", "") or ""
+                try:
+                    from llama_cpp import llama_supports_gpu_offload
+                    gpu_active = llama_supports_gpu_offload()
+                except Exception:
+                    gpu_active = False
+                accel_tag = "Native GPU Accelerated" if gpu_active else "Native CPU"
                 display_name = f"nullpk ({os.path.basename(target_path)} - {accel_tag})"
                 if active_adapter:
                     display_name += f" + Adapter: {os.path.basename(active_adapter)}"
@@ -202,6 +216,8 @@ class NullpkProvider(LLMProvider):
 
         # If model file was not found or failed
         err_detail = getattr(self, "_last_local_error", f"Model file not found: {target_path}")
+        raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
+        est_tokens = sum(len(m.get("content", "").split()) for m in raw_msgs) * 2
         return ChatResponse(
             content=(
                 f"⚠️ **[Nullpk Native Engine Notice]**:\n\n"
@@ -209,7 +225,14 @@ class NullpkProvider(LLMProvider):
                 f"Please ensure model files exist in `{self.models_dir}`."
             ),
             model="nullpk-local-notice",
-            usage=None
+            usage={
+                "prompt_tokens": min(est_tokens, 8192),
+                "completion_tokens": 30,
+                "total_tokens": min(est_tokens, 8192) + 30,
+                "context_limit": 8192,
+                "pruned_turns": max(0, len(request.messages) - 10) if len(request.messages) > 10 else 0,
+                "truncated": est_tokens > 4000
+            }
         )
 
     async def stream_chat(self, request: ChatRequest) -> AsyncIterable[str]:

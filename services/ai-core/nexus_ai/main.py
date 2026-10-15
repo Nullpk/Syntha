@@ -82,6 +82,7 @@ from nexus_ai.security.auth import AUTHORIZED_ORIGINS
 app.add_middleware(
     CORSMiddleware,
     allow_origins=list(AUTHORIZED_ORIGINS),
+    allow_origin_regex=r"^(https?://(localhost|127\.0\.0\.1)(:[0-9]+)?|tauri://localhost|https?://tauri\.localhost)$",
     allow_credentials=True,
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["*"],
@@ -136,11 +137,14 @@ def get_git_commit() -> str:
     except Exception:
         return "070cb34"
 
+from nexus_ai.hardware_detector import get_hardware_info
+
 @app.get("/health")
 @app.get("/system/version")
 async def health_and_version():
     nullpk = providers.get("nullpk")
     diag = nullpk.get_diagnostics() if (nullpk and hasattr(nullpk, "get_diagnostics")) else {}
+    hw = get_hardware_info()
     return {
         "status": "healthy",
         "app": "Nexus AI Core",
@@ -148,10 +152,12 @@ async def health_and_version():
         "git_commit": get_git_commit(),
         "loaded_model": diag.get("loaded_model", "nullpk-3b.gguf"),
         "actual_n_ctx": diag.get("actual_n_ctx", 8192),
-        "gpu_accelerated": diag.get("gpu_offloaded", True),
-        "device": diag.get("device", "NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)"),
-        "vram_mb": diag.get("vram_mb", 4095),
-        "offload_strategy": "100% layers offloaded to VRAM (n_gpu_layers=-1)" if diag.get("gpu_offloaded") else "None",
+        "gpu_accelerated": diag.get("gpu_offloaded", hw.get("gpu_available", False)),
+        "device": diag.get("device", hw.get("gpu_name", "CPU Only")),
+        "gpu_name": hw.get("gpu_name", "CPU Only"),
+        "gpu_short_name": hw.get("gpu_short_name", "CPU"),
+        "vram_mb": diag.get("vram_mb", hw.get("vram_mb", 0)),
+        "offload_strategy": "100% layers offloaded to VRAM (n_gpu_layers=-1)" if diag.get("gpu_offloaded") else ("GPU Acceleration Ready" if hw.get("gpu_available") else "None"),
         "min_frontend_version": "0.1.0"
     }
 
@@ -167,19 +173,15 @@ async def get_session_token(request: Request):
 
 @app.get("/system/hardware")
 async def system_hardware():
-    gpu_ok = False
-    try:
-        from llama_cpp import llama_supports_gpu_offload
-        gpu_ok = llama_supports_gpu_offload()
-    except Exception:
-        pass
+    hw = get_hardware_info(force_refresh=True)
     return {
-        "gpu_available": gpu_ok,
-        "gpu_name": "NVIDIA RTX A2000 Laptop GPU" if gpu_ok else "CPU Only",
-        "vram_mb": 4095 if gpu_ok else 0,
-        "cuda_runtime": "12.4" if gpu_ok else "N/A",
-        "offload_layers": "All (-1)" if gpu_ok else "0",
-        "engine": "Embedded llama.cpp Native CUDA"
+        "gpu_available": hw.get("gpu_available", False),
+        "gpu_name": hw.get("gpu_name", "CPU Only"),
+        "gpu_short_name": hw.get("gpu_short_name", "CPU"),
+        "vram_mb": hw.get("vram_mb", 0),
+        "cuda_runtime": hw.get("cuda_version", "N/A"),
+        "offload_layers": "All (-1)" if hw.get("gpu_available") else "0",
+        "engine": hw.get("engine", "Embedded llama.cpp")
     }
 
 @app.get("/models")
@@ -1045,6 +1047,83 @@ async def export_support_bundle():
         task_orchestrator=task_orchestrator,
         training_trainer=finetuning_trainer
     )
+
+
+# --- RESEARCH ENGINE ENDPOINTS (Nexus V4 Research Laboratory) ---
+from nexus_ai.research.model_registry import model_registry
+from nexus_ai.research.hypothesis_manager import hypothesis_manager
+from nexus_ai.research.benchmark_registry import benchmark_registry
+from nexus_ai.research.benchmark_runner import benchmark_runner
+from nexus_ai.research.experiment_tracker import experiment_tracker
+from nexus_ai.research.experiment_agent import experiment_agent
+from nexus_ai.research.research_reports import research_reports
+from nexus_ai.research.model_profiler import model_profiler
+
+class CreateHypothesisRequest(BaseModel):
+    title: str
+    weakness_identified: str
+    hypothesis_statement: str
+    target_metric: str
+    baseline_value: float
+    expected_value: float
+    experiment_design: str
+
+class RunBenchmarkRequest(BaseModel):
+    suite_id: str = "tool_use_frozen_v1"
+    provider_id: str = "nullpk"
+    model_name: str = "nullpk"
+
+@app.get("/research/models")
+async def list_research_models():
+    return {"models": [m.model_dump() for m in model_registry.list_models()]}
+
+@app.get("/research/hypotheses")
+async def list_research_hypotheses():
+    return {"hypotheses": [h.model_dump() for h in hypothesis_manager.list_hypotheses()]}
+
+@app.post("/research/hypotheses")
+async def create_research_hypothesis(req: CreateHypothesisRequest):
+    h = hypothesis_manager.create_hypothesis(
+        title=req.title,
+        weakness_identified=req.weakness_identified,
+        hypothesis_statement=req.hypothesis_statement,
+        target_metric=req.target_metric,
+        baseline_value=req.baseline_value,
+        expected_value=req.expected_value,
+        experiment_design=req.experiment_design
+    )
+    return {"hypothesis": h.model_dump()}
+
+@app.get("/research/benchmarks")
+async def list_research_benchmarks():
+    return {"suites": [s.model_dump() for s in benchmark_registry.list_suites()]}
+
+@app.post("/research/benchmark/run")
+async def run_research_benchmark(req: RunBenchmarkRequest):
+    provider = providers.get(req.provider_id) or providers.get("nullpk")
+    if not provider:
+        raise HTTPException(status_code=400, detail=f"Provider '{req.provider_id}' unavailable")
+    report = await benchmark_runner.run_suite(
+        provider=provider,
+        suite_id=req.suite_id,
+        model_name=req.model_name
+    )
+    return {"report": report.model_dump()}
+
+@app.get("/research/experiments")
+async def list_research_experiments():
+    return {"experiments": [e.model_dump() for e in experiment_tracker.list_experiments()]}
+
+@app.get("/research/reports")
+async def get_research_report():
+    return {
+        "summary": research_reports.generate_research_summary(),
+        "markdown": research_reports.generate_markdown_report()
+    }
+
+@app.get("/research/hardware/profile")
+async def get_model_hardware_profile(model_id: str = "nullpk-3b"):
+    return model_profiler.profile_inference(model_id).model_dump()
 
 
 if __name__ == "__main__":

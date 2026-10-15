@@ -104,21 +104,29 @@ class IntelligenceRouter:
         msg_lower = user_message.strip().lower()
         hw_keywords = ("running on gpu", "run on gpu", "runing on gpu", "how i check inside app", "gpu status", "check gpu", "hardware specs", "is gpu active", "vram", "what gpu")
         if any(k in msg_lower for k in hw_keywords):
-            from llama_cpp import llama_supports_gpu_offload
-            gpu_active = llama_supports_gpu_offload()
+            try:
+                from llama_cpp import llama_supports_gpu_offload
+                gpu_active = llama_supports_gpu_offload()
+            except Exception:
+                gpu_active = False
+            from nexus_ai.hardware_detector import get_hardware_info
+            hw = get_hardware_info()
+            dev_name = hw.get("gpu_name", "GPU")
+            short_name = hw.get("gpu_short_name", "GPU")
+            vram_mb = hw.get("vram_mb", 0)
             return ChatResponse(
                 content=(
                     f"### 🟢 System Hardware & GPU Status\n\n"
-                    f"- **Active Engine:** Embedded llama.cpp Native CUDA 12.4 Runtime\n"
-                    f"- **GPU Hardware:** NVIDIA RTX A2000 Laptop GPU (Compute 8.6, 4,095 MiB VRAM)\n"
+                    f"- **Active Engine:** {hw.get('engine', 'Embedded llama.cpp')}\n"
+                    f"- **GPU Hardware:** {dev_name} ({vram_mb:,} MiB VRAM)\n"
                     f"- **GPU Offload Status:** {'✅ 100% of transformer layers offloaded to VRAM (n_gpu_layers=-1)' if gpu_active else '❌ CPU Execution'}\n"
                     f"- **Active Context Window:** 8,192 tokens (Adaptive dynamic budget)\n\n"
                     f"**How to verify inside the Nexus App:**\n"
-                    f"1. **Bottom Status Bar:** Check the status bar at the bottom for the active badge `🟢 GPU: RTX A2000`.\n"
-                    f"2. **Models View (Cmd/Ctrl + 4):** Displays full CUDA 12.4 offload metrics and VRAM allocation.\n"
+                    f"1. **Bottom Status Bar:** Check the status bar at the bottom for the active badge `🟢 GPU: {short_name}`.\n"
+                    f"2. **Models View (Cmd/Ctrl + 4):** Displays full CUDA offload metrics and VRAM allocation.\n"
                     f"3. **API Diagnostics:** Open `http://127.0.0.1:8000/system/hardware` in your browser for raw telemetry."
                 ),
-                model="nullpk (RTX A2000 GPU Diagnostics)",
+                model=f"nullpk ({short_name} GPU Diagnostics)",
                 usage={"prompt_tokens": 30, "completion_tokens": 120, "total_tokens": 150}
             )
 
@@ -144,8 +152,11 @@ class IntelligenceRouter:
 
         # Intent Gate 3: Polite Greetings (prevent accidental CAD/tool hallucinations)
         if msg_lower in ("hi", "hello", "hey", "good morning", "good evening", "greetings", "hi there"):
+            from nexus_ai.hardware_detector import get_hardware_info
+            hw = get_hardware_info()
+            short_name = hw.get("gpu_short_name", "local")
             return ChatResponse(
-                content="Hello! I am Nullpk, your local autonomous AI assistant running natively on your RTX A2000 GPU. How can I help you today with your code, CAD models, missions, or system automation?",
+                content=f"Hello! I am Nullpk, your local autonomous AI assistant running natively on your {short_name} GPU. How can I help you today with your code, CAD models, missions, or system automation?",
                 model="nullpk (Native GPU)",
                 usage={"prompt_tokens": 15, "completion_tokens": 35, "total_tokens": 50}
             )

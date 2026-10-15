@@ -15,6 +15,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { api } from '../../services/api';
 
 interface ModelItem {
   id: string;
@@ -38,6 +39,13 @@ export function ModelsView({
   const [filterType, setFilterType] = useState<'all' | 'local' | 'cloud'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
+  const [hardware, setHardware] = useState<any>(null);
+
+  useEffect(() => {
+    api.getSystemHardware().then((hw) => {
+      if (hw) setHardware(hw);
+    }).catch(() => {});
+  }, []);
 
   const defaultModels: ModelItem[] = [
     {
@@ -177,10 +185,12 @@ export function ModelsView({
             </div>
             <div className="sm:text-right text-[12px] text-[var(--text-muted)]">
               <div className="text-[var(--status-success)] font-medium flex items-center sm:justify-end gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[var(--status-success)] animate-pulse" />
-                NVIDIA RTX A2000 Laptop GPU (CUDA 12.4)
+                <span className={`w-2 h-2 rounded-full ${hardware?.gpu_available !== false ? 'bg-[var(--status-success)] animate-pulse' : 'bg-[var(--text-muted)]'}`} />
+                {hardware?.gpu_name || 'Detecting GPU Hardware...'}
               </div>
-              <div className="font-mono text-[11px]">100% Layers Offloaded in VRAM (n_gpu_layers=-1)</div>
+              <div className="font-mono text-[11px]">
+                {hardware?.vram_mb ? `${hardware.vram_mb.toLocaleString()} MiB VRAM (${hardware.offload_layers || 'All'} Layers Offloaded)` : 'Execution Mode: Dynamic Hardware'}
+              </div>
             </div>
           </Card>
 

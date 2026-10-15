@@ -39,7 +39,7 @@ class HardwarePlanner:
                 try:
                     import bitsandbytes
                     info["recommended_quantization"] = "4bit_nf4"
-                except ImportError:
+                except Exception:
                     info["recommended_quantization"] = "fp16"
 
                 if info["vram_total_gb"] >= 16.0:

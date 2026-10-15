@@ -141,8 +141,8 @@ async def test_hardware_diagnostics_intent_no_cad_tools(router):
     for q in queries:
         resp = await router.route_and_execute(q)
         assert resp is not None
-        assert "RTX A2000" in resp.content
-        assert "CUDA 12.4" in resp.content
+        assert "System Hardware & GPU Status" in resp.content
+        assert "CUDA" in resp.content or "Engine" in resp.content
         # Ensure no Rhino tool calls were proposed or executed
         assert getattr(resp, "tools_used", None) is None or len(resp.tools_used) == 0
         assert "open_app" not in resp.content.lower()
@@ -216,7 +216,7 @@ def test_health_and_version_endpoint():
     assert data["version"] == "0.1.0"
     assert "git_commit" in data
     assert data["actual_n_ctx"] == 8192
-    assert "RTX A2000" in data["device"]
+    assert "device" in data and len(data["device"]) > 0
     assert res.headers.get("access-control-allow-origin") == "http://tauri.localhost"
 
 

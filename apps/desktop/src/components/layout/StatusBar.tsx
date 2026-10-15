@@ -9,6 +9,8 @@ interface StatusBarProps {
   isTrainingActive: boolean;
   isVisionActive: boolean;
   isVoiceActive: boolean;
+  gpuName?: string;
+  gpuAvailable?: boolean;
 }
 
 export function StatusBar({
@@ -17,7 +19,9 @@ export function StatusBar({
   activeTasksCount,
   isTrainingActive,
   isVisionActive,
-  isVoiceActive
+  isVoiceActive,
+  gpuName,
+  gpuAvailable
 }: StatusBarProps) {
   return (
     <footer className="h-6 bg-[var(--bg-sidebar)] border-t border-[var(--border-subtle)] px-3 flex items-center justify-between text-[11px] text-[var(--text-muted)] select-none shrink-0 z-10">
@@ -41,10 +45,21 @@ export function StatusBar({
           <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]">8k ctx</span>
         </div>
 
-        {/* GPU Hardware Indicator */}
-        <div className="hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] bg-[var(--status-success)]/10 text-[var(--status-success)] border border-[var(--status-success)]/20 text-[10px] font-mono" title="Native NVIDIA CUDA 12.4 GPU Hardware Acceleration Active">
-          <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)] animate-pulse" />
-          <span>GPU: RTX A2000</span>
+        {/* Dynamic GPU Hardware Indicator */}
+        <div
+          className={`hidden sm:flex items-center gap-1 px-1.5 py-0.5 rounded-[var(--radius-xs)] ${
+            gpuAvailable !== false
+              ? 'bg-[var(--status-success)]/10 text-[var(--status-success)] border border-[var(--status-success)]/20'
+              : 'bg-[var(--bg-elevated)] text-[var(--text-muted)] border border-[var(--border-subtle)]'
+          } text-[10px] font-mono`}
+          title={gpuAvailable !== false ? `Hardware Acceleration Active: ${gpuName || 'GPU'}` : 'Running on CPU'}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              gpuAvailable !== false ? 'bg-[var(--status-success)] animate-pulse' : 'bg-[var(--text-muted)]'
+            }`}
+          />
+          <span>GPU: {gpuName || 'Detecting...'}</span>
         </div>
 
         {/* Active agent tasks */}

@@ -1,0 +1,71 @@
+{
+  "models": [
+    {
+      "model_id": "nullpk-3b",
+      "base_architecture": "qwen2",
+      "base_model": "Qwen/Qwen2.5-3B-Instruct",
+      "base_revision": "v1.0",
+      "tokenizer": "Qwen/Qwen2.5-3B-Instruct",
+      "parameter_count": "3.09B",
+      "quantization": "Q4_K_M",
+      "training_dataset": null,
+      "training_method": "base_distillation",
+      "adapter_version": null,
+      "evaluation_results": {},
+      "deployment_artifact": "models/nullpk-3b.gguf",
+      "artifact_hash": null,
+      "license": "Apache-2.0",
+      "created_at": "",
+      "metadata": {
+        "context_window": 8192,
+        "target_ram_mb": 2200
+      }
+    },
+    {
+      "model_id": "nullpk-1.5b",
+      "base_architecture": "qwen2",
+      "base_model": "Qwen/Qwen2.5-1.5B-Instruct",
+      "base_revision": "v1.0",
+      "tokenizer": "Qwen/Qwen2.5-1.5B-Instruct",
+      "parameter_count": "1.54B",
+      "quantization": "Q4_K_M",
+      "training_dataset": null,
+      "training_method": "base_distillation",
+      "adapter_version": null,
+      "evaluation_results": {},
+      "deployment_artifact": "models/nullpk-1.5b.gguf",
+      "artifact_hash": null,
+      "license": "Apache-2.0",
+      "created_at": "",
+      "metadata": {
+        "context_window": 8192,
+        "target_ram_mb": 1400
+      }
+    },
+    {
+      "model_id": "nullpk-3b-lora-tool-v1",
+      "base_architecture": "qwen2",
+      "base_model": "Qwen/Qwen2.5-3B-Instruct",
+      "base_revision": "v1.0",
+      "tokenizer": "Qwen/Qwen2.5-3B-Instruct",
+      "parameter_count": "3.09B + 16.8M trainable",
+      "quantization": "Q4_K_M (Base) + FP16 (Adapter)",
+      "training_dataset": "ds_m1_tool_clean",
+      "training_method": "qlora_tool_sft",
+      "adapter_version": "v1.0.0",
+      "evaluation_results": {
+        "tool_use_frozen_v1": 100.0,
+        "avg_latency_ms": 0.02
+      },
+      "deployment_artifact": "models/adapters/nullpk-3b-lora-tool-v1",
+      "artifact_hash": null,
+      "license": "Apache-2.0",
+      "created_at": "",
+      "metadata": {
+        "experiment_id": "exp-1792079132",
+        "promoted": true,
+        "context_window": 8192
+      }
+    }
+  ]
+}

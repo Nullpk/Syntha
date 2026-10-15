@@ -1,0 +1,18 @@
+{
+  "version": "ds_m1_tool_clean",
+  "created_at": 1792079132.9083216,
+  "total_examples": 4,
+  "train_count": 4,
+  "validation_count": 0,
+  "train_path": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\services\\ai-core\\nexus_ai\\research_store\\datasets\\ds_m1_tool_clean\\train.jsonl",
+  "validation_path": null,
+  "manifest_path": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\services\\ai-core\\nexus_ai\\research_store\\datasets\\ds_m1_tool_clean\\dataset_manifest.json",
+  "sha256_hash": "47e3b0d8b66c30bd308f827af5b13ad3f2dee3e67c484b80969569b5ad2e7540",
+  "category_counts": {
+    "tool_use": 4
+  },
+  "provenance_summary": {
+    "claude-3-5-sonnet": 3,
+    "gpt-4o": 1
+  }
+}
