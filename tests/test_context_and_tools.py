@@ -218,3 +218,32 @@ def test_health_and_version_endpoint():
     assert data["actual_n_ctx"] == 8192
     assert "RTX A2000" in data["device"]
     assert res.headers.get("access-control-allow-origin") == "http://tauri.localhost"
+
+
+def test_session_bootstrap_and_authenticated_access():
+    """
+    Test 9: Verify /auth/session allows authorized desktop origins to bootstrap session tokens,
+    rejects unauthorized origins, and the token unlocks protected endpoints like /agent/chat.
+    """
+    from nexus_ai.main import app
+    from starlette.testclient import TestClient
+    client = TestClient(app)
+
+    # Unauthorized origin must be rejected
+    bad_res = client.get("/auth/session", headers={"Origin": "http://evil.com"})
+    assert bad_res.status_code == 403
+
+    # Authorized origin receives session capability
+    good_res = client.get("/auth/session", headers={"Origin": "http://tauri.localhost"})
+    assert good_res.status_code == 200
+    token = good_res.json().get("token")
+    assert token and len(token) >= 32
+
+    # Request to protected endpoint with token succeeds (no 401 Unauthorized)
+    chat_res = client.post(
+        "/agent/chat",
+        headers={"Origin": "http://tauri.localhost", "X-Nexus-Token": token},
+        json={"user_message": "hi", "provider_id": "nullpk", "model": "default"}
+    )
+    assert chat_res.status_code != 401
+    assert "Missing or invalid Nexus security session token" not in chat_res.text

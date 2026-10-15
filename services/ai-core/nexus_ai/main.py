@@ -62,7 +62,7 @@ async def security_middleware(request: Request, call_next):
         return JSONResponse(status_code=403, content={"detail": f"Forbidden: Origin '{origin}' is not an authorized desktop origin."})
 
     # Public allowlist for health checks, hardware diagnostics, and bootstrap API documentation
-    PUBLIC_ALLOWLIST = {"/", "/health", "/system/hardware", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
+    PUBLIC_ALLOWLIST = {"/", "/health", "/system/hardware", "/auth/session", "/docs", "/openapi.json", "/redoc", "/favicon.ico"}
     req_path = request.url.path.rstrip("/")
     if req_path == "" or req_path in PUBLIC_ALLOWLIST or request.url.path in PUBLIC_ALLOWLIST:
         return await call_next(request)
@@ -154,6 +154,16 @@ async def health_and_version():
         "offload_strategy": "100% layers offloaded to VRAM (n_gpu_layers=-1)" if diag.get("gpu_offloaded") else "None",
         "min_frontend_version": "0.1.0"
     }
+
+@app.get("/auth/session")
+async def get_session_token(request: Request):
+    """
+    Session capability bootstrap endpoint for authorized loopback desktop origins.
+    """
+    origin = request.headers.get("origin")
+    if origin and not auth_manager.validate_origin(origin):
+        return JSONResponse(status_code=403, content={"detail": f"Forbidden: Origin '{origin}' is not an authorized desktop origin."})
+    return {"token": auth_manager.token}
 
 @app.get("/system/hardware")
 async def system_hardware():

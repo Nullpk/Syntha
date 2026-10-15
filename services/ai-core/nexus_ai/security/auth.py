@@ -37,26 +37,42 @@ class AuthManager:
 
         self.token = self._load_or_generate_token()
 
+    def _candidate_secret_paths(self):
+        paths = [self.secret_path]
+        workspace_secret = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".nexus_session_secret"))
+        paths.append(workspace_secret)
+        app_data = os.environ.get("APPDATA") or os.path.expanduser("~")
+        app_data_secret = os.path.join(app_data, "NexusAI", ".nexus_session_secret")
+        paths.append(app_data_secret)
+        return paths
+
+    def _persist_token(self, token: str):
+        for path in self._candidate_secret_paths():
+            try:
+                os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+                with open(path, "w", encoding="utf-8") as f:
+                    f.write(token)
+            except Exception:
+                pass
+
     def _load_or_generate_token(self) -> str:
         env_token = os.environ.get("NEXUS_SESSION_TOKEN")
         if env_token and len(env_token.strip()) >= 32:
             return env_token.strip()
 
-        if os.path.exists(self.secret_path):
-            try:
-                with open(self.secret_path, "r", encoding="utf-8") as f:
-                    tok = f.read().strip()
-                    if tok and len(tok) >= 32:
-                        return tok
-            except Exception:
-                pass
+        for path in self._candidate_secret_paths():
+            if os.path.exists(path):
+                try:
+                    with open(path, "r", encoding="utf-8") as f:
+                        tok = f.read().strip()
+                        if tok and len(tok) >= 32:
+                            self._persist_token(tok)
+                            return tok
+                except Exception:
+                    pass
 
         new_token = secrets.token_hex(32)
-        try:
-            with open(self.secret_path, "w", encoding="utf-8") as f:
-                f.write(new_token)
-        except Exception as e:
-            print(f"[AuthManager] Warning: could not write session secret to {self.secret_path}: {e}")
+        self._persist_token(new_token)
         return new_token
 
     def verify_token(self, token: Optional[str]) -> bool:
@@ -66,24 +82,21 @@ class AuthManager:
         return hmac.compare_digest(token.strip(), self.token)
 
     def rotate_token(self) -> str:
-        """Rotates session token and persists the new token."""
+        """Rotates session token and persists the new token across paths."""
         new_token = secrets.token_hex(32)
         self.token = new_token
-        try:
-            with open(self.secret_path, "w", encoding="utf-8") as f:
-                f.write(new_token)
-        except Exception as e:
-            print(f"[AuthManager] Warning: could not write rotated secret to {self.secret_path}: {e}")
+        self._persist_token(new_token)
         return new_token
 
     def revoke_token(self):
         """Revokes the current session token immediately."""
         self.token = ""
-        try:
-            if os.path.exists(self.secret_path):
-                os.remove(self.secret_path)
-        except Exception as e:
-            print(f"[AuthManager] Warning: could not remove secret file on revoke: {e}")
+        for path in self._candidate_secret_paths():
+            try:
+                if os.path.exists(path):
+                    os.remove(path)
+            except Exception:
+                pass
 
     def validate_origin(self, origin: Optional[str]) -> bool:
         """

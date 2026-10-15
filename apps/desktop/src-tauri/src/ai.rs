@@ -32,7 +32,9 @@ pub fn get_session_token() -> Option<String> {
         }
     }
     let possible_paths = [
+        "../../../services/ai-core/.nexus_session_secret",
         "../../services/ai-core/.nexus_session_secret",
+        "../services/ai-core/.nexus_session_secret",
         "services/ai-core/.nexus_session_secret",
         ".nexus_session_secret",
     ];
@@ -44,6 +46,39 @@ pub fn get_session_token() -> Option<String> {
             }
         }
     }
+
+    if let Ok(appdata) = std::env::var("APPDATA") {
+        let p = std::path::Path::new(&appdata).join("NexusAI").join(".nexus_session_secret");
+        if let Ok(content) = std::fs::read_to_string(p) {
+            let trimmed = content.trim();
+            if !trimmed.is_empty() {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+
+    if let Ok(mut current) = std::env::current_dir() {
+        for _ in 0..6 {
+            let candidate1 = current.join("services").join("ai-core").join(".nexus_session_secret");
+            if let Ok(content) = std::fs::read_to_string(&candidate1) {
+                let trimmed = content.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+            let candidate2 = current.join(".nexus_session_secret");
+            if let Ok(content) = std::fs::read_to_string(&candidate2) {
+                let trimmed = content.trim();
+                if !trimmed.is_empty() {
+                    return Some(trimmed.to_string());
+                }
+            }
+            if !current.pop() {
+                break;
+            }
+        }
+    }
+
     None
 }
 

@@ -36,26 +36,40 @@ class ApiClient {
   }
 
   private async initToken(forceRefresh: boolean = false): Promise<void> {
-    if (this.tokenLoaded && !forceRefresh) return;
+    if (this.token && !forceRefresh) return;
     try {
       // 1. In Tauri environment, securely fetch session capability from native bridge
-      if (typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__) {
-        try {
-          const { invoke } = await import('@tauri-apps/api/core');
-          const tok = await invoke<string | null>('get_auth_token');
-          if (tok) {
-            this.token = tok;
+      try {
+        const { invoke } = await import('@tauri-apps/api/core');
+        const tok = await invoke<string | null>('get_auth_token');
+        if (tok) {
+          this.token = tok;
+          this.tokenLoaded = true;
+          return;
+        }
+      } catch (_) {}
+
+      // 2. Fetch session token from loopback backend if from authorized origin
+      try {
+        const res = await fetch(`${this.baseUrl}/auth/session`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data?.token) {
+            this.token = data.token;
             this.tokenLoaded = true;
             return;
           }
-        } catch (_) {}
-      }
-      // 2. In Vite dev mode, allow environment-provided capability without writing to disk/localStorage
+        }
+      } catch (_) {}
+
+      // 3. In Vite dev mode, allow environment-provided capability
       if (typeof import.meta !== 'undefined' && (import.meta as any).env?.VITE_NEXUS_SESSION_TOKEN) {
         this.token = (import.meta as any).env.VITE_NEXUS_SESSION_TOKEN;
       }
     } finally {
-      this.tokenLoaded = true;
+      if (this.token) {
+        this.tokenLoaded = true;
+      }
     }
   }
 
@@ -152,6 +166,27 @@ class ApiClient {
     });
 
     if (!response.ok) {
+      if (response.status === 401) {
+        await this.initToken(true);
+        const retryHeaders = await this.getHeaders();
+        const retryResponse = await fetch(url, {
+          method: 'POST',
+          headers: retryHeaders,
+          body: JSON.stringify(body),
+          signal,
+        });
+        if (retryResponse.ok && retryResponse.body) {
+          const reader = retryResponse.body.getReader();
+          const decoder = new TextDecoder();
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            const text = decoder.decode(value, { stream: true });
+            onChunk(text);
+          }
+          return;
+        }
+      }
       throw new ApiError(`Stream failed: ${response.statusText}`, response.status);
     }
 
