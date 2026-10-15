@@ -90,7 +90,8 @@ if __name__ == "__main__":
 
     is_dev = os.environ.get("TAURI_SIDECAR") != "true"
     if is_dev:
-        uvicorn.run("nexus_ai.main:app", host="127.0.0.1", port=8000, reload=True)
+        ai_src_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "nexus_ai"))
+        uvicorn.run("nexus_ai.main:app", host="127.0.0.1", port=8000, reload=True, reload_dirs=[ai_src_dir])
     else:
         uvicorn.run(app, host="127.0.0.1", port=8000)
 
