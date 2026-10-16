@@ -3,6 +3,7 @@ import uuid
 import time
 import asyncio
 import logging
+import urllib.parse
 from typing import Dict, Any, List, Optional, Tuple
 from playwright.async_api import Page, BrowserContext, Download
 
@@ -333,6 +334,108 @@ class BrowserSession:
         else:
             await asyncio.sleep(timeout_ms / 1000.0)
             return {"status": "success", "slept_ms": timeout_ms}
+
+    async def search(self, query: str, prefer_current_page: bool = True) -> Dict[str, Any]:
+        """
+        Autonomously executes a search in the browser.
+        If prefer_current_page is True and the active page contains a visible search field,
+        it types the query and submits it. Otherwise, navigates directly to Google Search.
+        Extracts structured search results (titles, links, snippets).
+        """
+        query = query.strip()
+        if not query:
+            raise ValueError("Search query cannot be empty.")
+
+        page = await self.ensure_active_page()
+        tab = self.tabs[self.active_tab_id]
+
+        search_executed = False
+
+        # 1. Attempt to find and use a search field on the current active page
+        if prefer_current_page and tab.url and not tab.url.startswith("about:"):
+            search_input_selectors = [
+                'input[name="q"]',
+                'textarea[name="q"]',
+                'input[type="search"]',
+                'input[name="search"]',
+                'input[name="query"]',
+                'input[placeholder*="search" i]',
+                'textarea[placeholder*="search" i]',
+                'input[aria-label*="search" i]',
+                'input[id*="search" i]',
+                'input[type="text"]'
+            ]
+            for sel in search_input_selectors:
+                try:
+                    locator = page.locator(sel).first
+                    if await locator.count() > 0 and await locator.is_visible():
+                        await locator.click(timeout=2000)
+                        await locator.fill(query)
+                        await locator.press("Enter")
+                        search_executed = True
+                        try:
+                            await page.wait_for_load_state("domcontentloaded", timeout=12000)
+                        except Exception:
+                            pass
+                        await asyncio.sleep(1.2)
+                        break
+                except Exception:
+                    continue
+
+        # 2. If not executed on current page, navigate directly to Google Search
+        if not search_executed:
+            encoded_q = urllib.parse.quote_plus(query)
+            target_url = f"https://www.google.com/search?q={encoded_q}"
+            try:
+                await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+            except Exception:
+                target_url = f"https://duckduckgo.com/?q={encoded_q}"
+                await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+            await asyncio.sleep(1.2)
+
+        await tab.update_info()
+
+        # 3. Extract top structured search results
+        results = await page.evaluate("""
+        () => {
+            const items = [];
+            const cards = document.querySelectorAll('div.g, li[data-layout], article, .result, .b_algo');
+            for (const card of cards) {
+                const link = card.querySelector('a[href]');
+                const titleEl = card.querySelector('h3, h2, .title, a');
+                const snippetEl = card.querySelector('.VwiC3b, .snippet, [data-result="snippet"], p');
+                if (link && titleEl) {
+                    const href = link.href;
+                    const title = (titleEl.innerText || '').trim();
+                    const snippet = snippetEl ? (snippetEl.innerText || '').trim() : '';
+                    if (title && href && href.startsWith('http') && !href.includes('google.com/search') && !href.includes('duckduckgo.com/?q=')) {
+                        items.push({ title, href, snippet });
+                    }
+                }
+                if (items.length >= 6) break;
+            }
+            if (items.length === 0) {
+                const headings = document.querySelectorAll('h3, h2');
+                for (const h of headings) {
+                    const a = h.closest('a') || h.querySelector('a');
+                    if (a && a.href && a.href.startsWith('http') && !a.href.includes('google.com/search')) {
+                        items.push({ title: (h.innerText || '').trim(), href: a.href, snippet: '' });
+                    }
+                    if (items.length >= 5) break;
+                }
+            }
+            return items;
+        }
+        """)
+
+        self._record_action("search", {"query": query, "url": tab.url, "results_count": len(results)})
+        return {
+            "status": "success",
+            "query": query,
+            "url": tab.url,
+            "title": tab.title,
+            "results": results
+        }
 
     # ================= Extractors & Observations =================
 

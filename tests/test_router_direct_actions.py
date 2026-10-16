@@ -59,3 +59,58 @@ async def test_process_message_open_url_direct_browser():
         assert "https://nullpk.com" in resp.content
         assert len(resp.tools_used) == 1
         assert resp.tools_used[0]["name"] == "open_browser"
+
+def test_extract_search_query():
+    router = IntelligenceRouter(
+        default_provider=None,
+        vector_store=None,
+        mcp_manager=None,
+        memory_manager=None
+    )
+
+    assert router._extract_search_query("search nullpk here") == "nullpk"
+    assert router._extract_search_query("search for cinema 4d on google") == "cinema 4d"
+    assert router._extract_search_query("search cinema 4d") == "cinema 4d"
+    assert router._extract_search_query("google nullpk") == "nullpk"
+    assert router._extract_search_query("find blender tutorials on the web") == "blender tutorials"
+    assert router._extract_search_query("what is search algorithm") is None
+    assert router._extract_search_query("fix the bug in search") is None
+
+@pytest.mark.asyncio
+async def test_process_message_search_direct_browser():
+    from unittest.mock import AsyncMock, patch
+    from nexus_ai.providers.base import LLMProvider
+
+    mock_provider = AsyncMock(spec=LLMProvider)
+    mock_provider.name = "nullpk"
+
+    router = IntelligenceRouter(
+        default_provider=mock_provider,
+        vector_store=None,
+        mcp_manager=None,
+        memory_manager=None
+    )
+
+    with patch("nexus_ai.tools.builtin.browser_tools.execute_browser_search", new_callable=AsyncMock) as mock_search:
+        mock_search.return_value = {
+            "status": "success",
+            "query": "nullpk",
+            "url": "https://nullpk.com",
+            "title": "NullPK - Software, Freebies, Premium Digital Products",
+            "results": [
+                {
+                    "title": "Cinema 4D Models - NullPK",
+                    "href": "https://nullpk.com/c4d-models",
+                    "snippet": "High quality assets and 3D models."
+                }
+            ]
+        }
+
+        resp = await router.process_message("search nullpk here")
+        mock_search.assert_awaited_once_with({"query": "nullpk", "prefer_current_page": True}, workspace_root=None)
+        assert "Autonomous Browser Search" in resp.content
+        assert "nullpk" in resp.content
+        assert "Cinema 4D Models - NullPK" in resp.content
+        assert len(resp.tools_used) == 1
+        assert resp.tools_used[0]["name"] == "browser_search"
+

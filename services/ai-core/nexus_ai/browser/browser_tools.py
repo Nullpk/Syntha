@@ -50,6 +50,28 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
             ]
         ),
         ToolDefinition(
+            name="browser_search",
+            description="Autonomously search the web or the current page for a query. Types the query into the search field, submits the search, and returns top ranked results with clickable links.",
+            permission_tier="LOW_RISK_WRITE",
+            required_permissions=["browser.navigate"],
+            idempotent=False,
+            parameters=[
+                ToolParameter(
+                    name="query",
+                    type=ToolParameterType.STRING,
+                    description="The search query text (e.g. 'nullpk', 'cinema 4d tutorials', 'blender 3d models').",
+                    required=True
+                ),
+                ToolParameter(
+                    name="prefer_current_page",
+                    type=ToolParameterType.BOOLEAN,
+                    description="Whether to use the search box on the current page if available (defaults to True).",
+                    required=False,
+                    default=True
+                )
+            ]
+        ),
+        ToolDefinition(
             name="browser_back",
             description="Navigate back to the previous page in history.",
             permission_tier="LOW_RISK_WRITE",
@@ -456,6 +478,14 @@ async def execute_browser_navigate(args: Dict[str, Any], workspace_root: str = N
 
     session = await browser_manager.get_or_create_session()
     return await session.navigate(url)
+
+async def execute_browser_search(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    query = args.get("query")
+    if not query:
+        raise ValueError("Missing required 'query' parameter.")
+    prefer_current_page = bool(args.get("prefer_current_page", True))
+    session = await browser_manager.get_or_create_session()
+    return await session.search(query=query, prefer_current_page=prefer_current_page)
 
 async def execute_browser_back(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
     session = await browser_manager.get_or_create_session()

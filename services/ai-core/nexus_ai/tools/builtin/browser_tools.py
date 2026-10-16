@@ -90,3 +90,18 @@ async def execute_open_browser(args: Dict[str, Any], workspace_root: str = None)
             "status": "error",
             "error": f"Failed to open browser: {str(e)}"
         }
+
+async def execute_browser_search(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    query = args.get("query")
+    if not query:
+        raise ValueError("Missing 'query' parameter.")
+    prefer_current_page = bool(args.get("prefer_current_page", True))
+    try:
+        from nexus_ai.browser.browser_manager import browser_manager
+        session = await browser_manager.get_or_create_session()
+        return await session.search(query=query, prefer_current_page=prefer_current_page)
+    except Exception as e:
+        return {
+            "status": "error",
+            "error": f"Browser search failed: {str(e)}"
+        }
