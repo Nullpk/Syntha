@@ -10,6 +10,11 @@ def test_extract_url_from_message():
     )
 
     assert router._extract_url_from_message("open nullpk.com") == "https://nullpk.com"
+    assert router._extract_url_from_message("open zsdecor.pk") == "https://zsdecor.pk"
+    assert router._extract_url_from_message("open google") == "https://google.com"
+    assert router._extract_url_from_message("open google in nexus") == "https://google.com"
+    assert router._extract_url_from_message("open google.com in nexus") == "https://google.com"
+    assert router._extract_url_from_message("open maxon.net") == "https://maxon.net"
     assert router._extract_url_from_message("browse https://duckduckgo.com") == "https://duckduckgo.com"
     assert router._extract_url_from_message("open http://localhost:3000/app") == "http://localhost:3000/app"
     assert router._extract_url_from_message("navigate to github.com/user/repo") == "https://github.com/user/repo"

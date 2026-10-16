@@ -1,3 +1,4 @@
+import os
 import json
 import re
 import logging
@@ -80,27 +81,69 @@ class IntelligenceRouter:
         self.default_teacher_provider = val
 
     def _extract_url_from_message(self, text: str) -> Optional[str]:
-        """Extracts and normalizes web URLs, domains, and localhost references from user messages."""
+        """
+        Extracts and normalizes web URLs, domains, and web service references from user messages.
+        Supports all global and country-code TLDs (.pk, .com, .org, .de, .uk, etc.) and
+        common web services ('google', 'nullpk', 'youtube', etc.), especially when user says
+        'open google', 'open google in nexus', or 'open zsdecor.pk'.
+        """
         strip_chars = ".,;!?'\")"
+        cleaned = text.strip()
+
+        # Clean trailing container phrases like "in nexus", "in browser", "in nexus browser", "on nexus"
+        target_clean = re.sub(r'\s+(?:in|on)\s+(?:nexus(?:\s+browser)?|browser)\s*$', '', cleaned, flags=re.IGNORECASE).strip()
+
         # 1. Explicit http/https URL
-        url_match = re.search(r'https?://[^\s]+', text, re.IGNORECASE)
+        url_match = re.search(r'https?://[^\s]+', target_clean, re.IGNORECASE)
         if url_match:
             return url_match.group(0).rstrip(strip_chars)
-        
+
         # 2. Localhost or IP addresses with optional port
-        local_match = re.search(r'\b((?:localhost|127\.0\.0\.1)(?::\d+)?(?:/[^\s]*)?)\b', text, re.IGNORECASE)
+        local_match = re.search(r'\b((?:localhost|127\.0\.0\.1)(?::\d+)?(?:/[^\s]*)?)\b', target_clean, re.IGNORECASE)
         if local_match:
             return f"http://{local_match.group(1).rstrip(strip_chars)}"
 
-        # 3. Domain names like nullpk.com, google.com, sub.domain.org/path
+        # 3. Known web services (e.g. "open google", "open google in nexus", "open nullpk")
+        known_web_services = {
+            "google": "https://google.com",
+            "nullpk": "https://nullpk.com",
+            "youtube": "https://youtube.com",
+            "duckduckgo": "https://duckduckgo.com",
+            "bing": "https://bing.com",
+            "github": "https://github.com",
+            "reddit": "https://reddit.com",
+            "wikipedia": "https://wikipedia.org",
+            "chatgpt": "https://chatgpt.com",
+            "claude": "https://claude.ai",
+            "twitter": "https://x.com",
+            "amazon": "https://amazon.com"
+        }
+
+        # Check if the text is asking to open a known web service
+        service_match = re.match(r'^(?:please\s+)?(?:open|browse|goto|go\s+to|launch|visit|load)\s+([a-zA-Z0-9]+)$', target_clean, re.IGNORECASE)
+        if service_match:
+            svc_name = service_match.group(1).lower()
+            if svc_name in known_web_services:
+                return known_web_services[svc_name]
+
+        # 4. Domain names with ANY valid TLD (2 to 12 chars), e.g. zsdecor.pk, nullpk.com, bbc.co.uk, site.org
         domain_match = re.search(
-            r'\b([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.(?:com|org|net|io|ai|co|app|dev|edu|gov|me|info|xyz|cc|tv|so|local|site|tech|online)(?:/[^\s]*)?)\b',
-            text,
+            r'\b([a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)*\.[a-zA-Z]{2,12}(?:/[^\s]*)?)\b',
+            target_clean,
             re.IGNORECASE
         )
         if domain_match:
-            clean_dom = domain_match.group(1).rstrip(strip_chars)
-            return f"https://{clean_dom}"
+            candidate = domain_match.group(1).rstrip(strip_chars)
+            # Filter out common programming file extensions that are NOT web domains
+            non_domain_exts = {
+                ".py", ".ts", ".js", ".json", ".txt", ".md", ".exe", ".dll",
+                ".cpp", ".h", ".cs", ".rs", ".go", ".zip", ".tar", ".gz",
+                ".png", ".jpg", ".jpeg", ".svg", ".pdf", ".toml", ".yaml", ".yml",
+                ".html", ".css", ".bat", ".sh", ".ps1", ".lnk"
+            }
+            ext = os.path.splitext(candidate)[1].lower()
+            if ext not in non_domain_exts:
+                return f"https://{candidate}"
 
         return None
 
@@ -385,7 +428,24 @@ class IntelligenceRouter:
                         f"- **Interactive Viewport:** View live web rendering, take human control, or inspect DOM in the **Nexus Browser** panel on the right (<kbd>Ctrl+B</kbd>)."
                     )
                 else:
-                    content = f"⚠️ Could not load `{target_url}`: {b_res.get('error', 'Browser navigation issue')}"
+                    err_msg = str(b_res.get('error', 'Browser navigation issue'))
+                    if "ERR_NAME_NOT_RESOLVED" in err_msg:
+                        parsed = urllib.parse.urlparse(target_url)
+                        host = parsed.netloc or parsed.path
+                        alt_suggestion = ""
+                        if host.endswith(".com"):
+                            alt_host = host[:-4] + ".pk"
+                            alt_suggestion = f"- **Alternative Domain:** The `.com` address was not found in DNS. If you meant the Pakistani extension, try: [{alt_host}](https://{alt_host})\n"
+                        clean_name = host.split('.')[0] if '.' in host else host
+                        content = (
+                            f"### ⚠️ Domain Not Found (DNS Error)\n\n"
+                            f"- **Attempted URL:** `{target_url}`\n"
+                            f"- **Reason:** DNS name resolution failed (`ERR_NAME_NOT_RESOLVED`). The hostname does not exist or has a typo.\n"
+                            f"{alt_suggestion}"
+                            f"- **Search:** [Search for '{clean_name}' on Google](https://www.google.com/search?q={urllib.parse.quote_plus(clean_name)})"
+                        )
+                    else:
+                        content = f"⚠️ Could not load `{target_url}`: {err_msg}"
 
                 # Record verified trajectory for Forge training
                 try:
