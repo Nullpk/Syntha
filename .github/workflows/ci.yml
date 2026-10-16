@@ -1,0 +1,79 @@
+name: Nexus CI - Multi-Tier Verification
+
+on:
+  push:
+    branches: [ master, main ]
+  pull_request:
+    branches: [ master, main ]
+
+jobs:
+  python-verification:
+    name: Backend Validation (Python 3.11)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r services/ai-core/requirements.txt
+          pip install pytest pytest-asyncio
+
+      - name: Security & Hygiene Audit
+        run: |
+          python -c "import os; assert not os.path.exists('node_modules'), 'Tracked node_modules detected'"
+
+      - name: Run Backend Unit & Hardening Tests
+        run: |
+          python -m pytest tests -v
+
+  frontend-verification:
+    name: Desktop Frontend Validation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: 'npm'
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install Desktop Dependencies
+        run: |
+          cd apps/desktop
+          npm ci
+
+      - name: Typecheck and Build Desktop Bundle
+        run: |
+          cd apps/desktop
+          npm run build
+
+  rust-tauri-check:
+    name: Tauri Rust Backend Validation
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust Cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+
+      - name: Tauri Cargo Check
+        run: |
+          cd apps/desktop/src-tauri
+          cargo check

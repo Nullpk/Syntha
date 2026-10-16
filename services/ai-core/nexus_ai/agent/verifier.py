@@ -9,10 +9,13 @@ from nexus_ai.security.permissions import PermissionEngine
 
 logger = logging.getLogger("nexus.agent.verifier")
 
-class VerificationStatus:
+from enum import Enum
+
+class VerificationStatus(str, Enum):
     VERIFIED_SUCCESS = "VERIFIED_SUCCESS"
     VERIFIED_FAILURE = "VERIFIED_FAILURE"
     INCONCLUSIVE = "INCONCLUSIVE"
+    NEEDS_USER_REVIEW = "NEEDS_USER_REVIEW"
     AWAITING_USER_REVIEW = "AWAITING_USER_REVIEW"
     NOT_EVALUATED = "NOT_EVALUATED"
     IN_PROGRESS = "IN_PROGRESS"
@@ -119,7 +122,11 @@ class OutcomeVerifier:
                                 "evidence": f"File expected at {target_path} was missing or empty after tool execution."
                             }
                     except Exception as e:
-                        evidence_items.append(f"Workspace boundary check note: {e}")
+                        return {
+                            "verified": False,
+                            "status": VerificationStatus.VERIFIED_FAILURE,
+                            "evidence": f"Security boundary violation or resolution failure for target path '{target_path}': {e}"
+                        }
 
             # Check CAD operations
             elif tool_name and ("fusion360" in tool_name or "rhino" in tool_name or "cad" in tool_name):

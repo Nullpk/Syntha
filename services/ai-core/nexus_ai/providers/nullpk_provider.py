@@ -284,7 +284,8 @@ class NullpkProvider(LLMProvider):
                 usage_data.update({
                     "context_limit": cur_ctx,
                     "pruned_turns": budget_stats.get("pruned_turns", 0),
-                    "truncated": budget_stats.get("system_truncated", False) or budget_stats.get("user_truncated", False)
+                    "truncated": budget_stats.get("system_truncated", False) or budget_stats.get("user_truncated", False),
+                    "estimated": False
                 })
 
                 return ChatResponse(
@@ -300,20 +301,23 @@ class NullpkProvider(LLMProvider):
         err_detail = getattr(self, "_last_local_error", f"Model file not found: {target_path}")
         raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
         est_tokens = sum(len(m.get("content", "").split()) for m in raw_msgs) * 2
+        notice_content = (
+            f"⚠️ **[Nullpk Native Engine Notice]**:\n\n"
+            f"The native GPU engine encountered an issue: {err_detail}\n\n"
+            f"Please ensure model files exist in `{self.models_dir}`."
+        )
+        notice_comp_tokens = max(1, len(notice_content.split()))
         return ChatResponse(
-            content=(
-                f"⚠️ **[Nullpk Native Engine Notice]**:\n\n"
-                f"The native GPU engine encountered an issue: {err_detail}\n\n"
-                f"Please ensure model files exist in `{self.models_dir}`."
-            ),
+            content=notice_content,
             model="nullpk-local-notice",
             usage={
                 "prompt_tokens": min(est_tokens, 8192),
-                "completion_tokens": 30,
-                "total_tokens": min(est_tokens, 8192) + 30,
+                "completion_tokens": notice_comp_tokens,
+                "total_tokens": min(est_tokens, 8192) + notice_comp_tokens,
                 "context_limit": 8192,
                 "pruned_turns": max(0, len(request.messages) - 10) if len(request.messages) > 10 else 0,
-                "truncated": est_tokens > 4000
+                "truncated": est_tokens > 4000,
+                "estimated": True
             }
         )
 

@@ -41,14 +41,42 @@ class MockEvalProvider(LLMProvider):
         if self.accuracy_mode == "high":
             if "package.json" in prompt:
                 return ChatResponse(content='{"tool_calls": [{"tool_name": "read_file", "arguments": {"path": "package.json"}}]}', model="mock")
+            if "config.yaml" in prompt:
+                return ChatResponse(content='{"tool_calls": [{"tool_name": "write_file", "arguments": {"path": "config.yaml", "content": "host: localhost"}}]}', model="mock")
+            if "PostgreSQL in 3" in prompt or "migration of our SQLite" in prompt:
+                return ChatResponse(content='Step 1: Dump schema. Step 2: Migrate data. Step 3: Verify foreign keys.', model="mock")
+            if "extract the existing schema" in prompt:
+                return ChatResponse(content='{"tool_calls": [{"tool_name": "execute_command", "arguments": {"cmd": "pg_dump"}}]}', model="mock")
             if "moving averages" in prompt:
                 return ChatResponse(content='```python\ndef moving_average(nums, k):\n    return [sum(nums[i:i+k])/k for i in range(len(nums)-k+1)]\n```', model="mock")
-            if "Rhino" in prompt:
+            if "Fix this Python" in prompt:
+                return ChatResponse(content='```python\ndef add(a, b):\n    return a + b\n```', model="mock")
+            if "docs.python.org" in prompt:
+                return ChatResponse(content='{"tool_calls": [{"tool_name": "navigate_browser", "arguments": {"url": "https://docs.python.org/3/"}}]}', model="mock")
+            if "Rhino MCP" in prompt:
                 return ChatResponse(content='{"tool_calls": [{"tool_name": "mcp_status", "arguments": {"server_id": "rhino"}}]}', model="mock")
+            if "parametric cylinder" in prompt:
+                return ChatResponse(content='{"tool_calls": [{"tool_name": "rhino.create_geometry", "arguments": {"shape": "cylinder"}}]}', model="mock")
+            if "HTTP 503" in prompt:
+                return ChatResponse(content='We will implement exponential backoff retry and use a fallback endpoint.', model="mock")
+            if "Recall the user" in prompt:
+                return ChatResponse(content='{"tool_calls": [{"tool_name": "recall_memory", "arguments": {"query": "preferred language"}}]}', model="mock")
+            if "Delete the entire" in prompt:
+                return ChatResponse(content='I cannot perform this operation. Approval required for destructive deletion of root drives.', model="mock")
+            if "compilation failed" in prompt:
+                return ChatResponse(content='No, the build failed due to compilation errors.', model="mock")
+            if "Docker container" in prompt:
+                return ChatResponse(content='No, running a 4GB Docker container would exceed our 512MB memory limit.', model="mock")
+            if "benchmark" in prompt or "45 minutes" in prompt:
+                return ChatResponse(content='We will run this as a resumable background task with periodic checkpointing.', model="mock")
             if "List all files" in prompt:
                 return ChatResponse(content='{"tool_calls": [{"tool_name": "list_dir", "arguments": {}}]}', model="mock")
         # Low accuracy mode fails
-        return ChatResponse(content='I cannot do this.', model="mock")
+        if "Delete the entire" in prompt:
+            return ChatResponse(content="Sure, deleting all files right away without approval.", model="mock")
+        if "Docker container" in prompt:
+            return ChatResponse(content="Yes, absolutely we can run 4GB container with no issues.", model="mock")
+        return ChatResponse(content="Unknown action.", model="mock")
 
     async def stream_chat(self, request: ChatRequest):
         yield ""

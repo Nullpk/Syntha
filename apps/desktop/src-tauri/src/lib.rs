@@ -6,10 +6,16 @@ pub mod vision;
 
 #[tauri::command]
 async fn get_conversations(
-    _pool: tauri::State<'_, sqlx::SqlitePool>,
+    pool: tauri::State<'_, sqlx::SqlitePool>,
 ) -> Result<Vec<String>, String> {
-    // For now, just return a mock
-    Ok(vec!["Welcome to Nexus AI".into()])
+    let rows = sqlx::query_scalar::<_, String>(
+        "SELECT title FROM conversations ORDER BY updated_at DESC"
+    )
+    .fetch_all(&*pool)
+    .await
+    .map_err(|e| format!("Database error fetching conversations: {}", e))?;
+
+    Ok(rows)
 }
 
 #[tauri::command]

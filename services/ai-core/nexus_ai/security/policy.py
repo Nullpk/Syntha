@@ -135,18 +135,15 @@ class SecurityPolicy:
             common = os.path.commonpath([abs_target, root])
             if common == root:
                 return abs_target
-            # Also permit paths located within the current user profile (e.g. AppData, .config, Desktop)
+            # When explicit workspace_root is provided, enforce strict boundary (no user profile escape)
+            if workspace_root is not None:
+                raise PermissionError(f"Access denied: '{target_path}' escapes workspace boundary '{root}'.")
+            # Only if no explicit workspace was specified, permit paths located within the current user profile
             user_home = os.path.abspath(os.path.expanduser("~"))
             if os.path.commonpath([abs_target, user_home]) == user_home:
                 return abs_target
             raise PermissionError(f"Access denied: '{target_path}' escapes workspace boundary '{root}'.")
         except ValueError:
-            user_home = os.path.abspath(os.path.expanduser("~"))
-            try:
-                if os.path.commonpath([abs_target, user_home]) == user_home:
-                    return abs_target
-            except Exception:
-                pass
             raise PermissionError(f"Access denied: '{target_path}' is on a different drive than '{root}'.")
         return abs_target
 

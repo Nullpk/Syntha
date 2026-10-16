@@ -48,6 +48,15 @@ class BrowserSecurityManager:
         if scheme not in self.allowed_schemes:
             return False, f"URL scheme '{scheme}' is prohibited. Only http, https, and workspace file URLs are permitted."
 
+        # Check for credential embedding in URLs
+        if parsed.username or parsed.password:
+            return False, "Embedding credentials in URLs is prohibited for security."
+
+        # Check for cloud metadata SSRF endpoints
+        hostname = (parsed.hostname or "").lower()
+        if hostname in ("169.254.169.254", "metadata.google.internal", "instance-data"):
+            return False, f"Access to cloud instance metadata service ({hostname}) is prohibited."
+
         if scheme == "file":
             raw_path = parsed.path
             # Strip leading slash on Windows (e.g. /C:/path -> C:/path)

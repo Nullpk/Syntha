@@ -1,6 +1,7 @@
 import os
 import json
 import re
+import time
 import logging
 from enum import Enum
 from typing import Dict, Any, List, Optional, Tuple
@@ -79,6 +80,20 @@ class IntelligenceRouter:
     @teacher_provider.setter
     def teacher_provider(self, val: Optional[LLMProvider]) -> None:
         self.default_teacher_provider = val
+
+    @staticmethod
+    def _estimate_usage(prompt: str, content: str) -> Dict[str, Any]:
+        """Calculates token counts derived from actual text with transparent estimation metadata."""
+        prompt_words = len(prompt.strip().split()) if prompt else 0
+        comp_words = len(content.strip().split()) if content else 0
+        prompt_tokens = max(1, int(prompt_words * 1.3))
+        comp_tokens = max(1, int(comp_words * 1.3))
+        return {
+            "prompt_tokens": prompt_tokens,
+            "completion_tokens": comp_tokens,
+            "total_tokens": prompt_tokens + comp_tokens,
+            "estimated": True
+        }
 
     def _extract_url_from_message(self, text: str) -> Optional[str]:
         """
@@ -353,40 +368,42 @@ class IntelligenceRouter:
             dev_name = hw.get("gpu_name", "GPU")
             short_name = hw.get("gpu_short_name", "GPU")
             vram_mb = hw.get("vram_mb", 0)
+            diag_content = (
+                f"### 🟢 System Hardware & GPU Status\n\n"
+                f"- **Active Engine:** {hw.get('engine', 'Embedded llama.cpp')}\n"
+                f"- **GPU Hardware:** {dev_name} ({vram_mb:,} MiB VRAM)\n"
+                f"- **GPU Offload Status:** {'✅ 100% of transformer layers offloaded to VRAM (n_gpu_layers=-1)' if gpu_active else '❌ CPU Execution'}\n"
+                f"- **Active Context Window:** 8,192 tokens (Adaptive dynamic budget)\n\n"
+                f"**How to verify inside the Nexus App:**\n"
+                f"1. **Bottom Status Bar:** Check the status bar at the bottom for the active badge `🟢 GPU: {short_name}`.\n"
+                f"2. **Models View (Cmd/Ctrl + 4):** Displays full CUDA offload metrics and VRAM allocation.\n"
+                f"3. **API Diagnostics:** Open `http://127.0.0.1:8000/system/hardware` in your browser for raw telemetry."
+            )
             return ChatResponse(
-                content=(
-                    f"### 🟢 System Hardware & GPU Status\n\n"
-                    f"- **Active Engine:** {hw.get('engine', 'Embedded llama.cpp')}\n"
-                    f"- **GPU Hardware:** {dev_name} ({vram_mb:,} MiB VRAM)\n"
-                    f"- **GPU Offload Status:** {'✅ 100% of transformer layers offloaded to VRAM (n_gpu_layers=-1)' if gpu_active else '❌ CPU Execution'}\n"
-                    f"- **Active Context Window:** 8,192 tokens (Adaptive dynamic budget)\n\n"
-                    f"**How to verify inside the Nexus App:**\n"
-                    f"1. **Bottom Status Bar:** Check the status bar at the bottom for the active badge `🟢 GPU: {short_name}`.\n"
-                    f"2. **Models View (Cmd/Ctrl + 4):** Displays full CUDA offload metrics and VRAM allocation.\n"
-                    f"3. **API Diagnostics:** Open `http://127.0.0.1:8000/system/hardware` in your browser for raw telemetry."
-                ),
+                content=diag_content,
                 model=f"nullpk ({short_name} GPU Diagnostics)",
-                usage={"prompt_tokens": 30, "completion_tokens": 120, "total_tokens": 150}
+                usage=self._estimate_usage(user_message, diag_content)
             )
 
         # 2. Intent Gate: Model Management Query
         model_keywords = ("where we add our model", "where if i want to update", "pull git somewhere else", "where do i download it", "where is model located", "models folder")
         if any(k in msg_lower for k in model_keywords):
+            guide_content = (
+                f"### 🧠 Nexus AI Model Management & Setup Guide\n\n"
+                f"- **Model Storage Directory:** `services/ai-core/models/`\n"
+                f"- **Default Native Model:** `nullpk-3b.gguf` (Qwen2.5-3B-Instruct quantized)\n"
+                f"- **Secondary Model:** `nullpk-1.5b.gguf`\n\n"
+                f"**When cloning or pulling from Git on a new machine:**\n"
+                f"GGUF binaries are excluded from Git to keep the repository lightweight. To automatically set up your models on any fresh clone:\n"
+                f"```bash\n"
+                f"npm run setup:models\n"
+                f"```\n"
+                f"This runs `scripts/download_models.py`, which validates existing models and automatically downloads missing GGUF weights directly into `services/ai-core/models/`."
+            )
             return ChatResponse(
-                content=(
-                    f"### 🧠 Nexus AI Model Management & Setup Guide\n\n"
-                    f"- **Model Storage Directory:** `services/ai-core/models/`\n"
-                    f"- **Default Native Model:** `nullpk-3b.gguf` (Qwen2.5-3B-Instruct quantized)\n"
-                    f"- **Secondary Model:** `nullpk-1.5b.gguf`\n\n"
-                    f"**When cloning or pulling from Git on a new machine:**\n"
-                    f"GGUF binaries are excluded from Git to keep the repository lightweight. To automatically set up your models on any fresh clone:\n"
-                    f"```bash\n"
-                    f"npm run setup:models\n"
-                    f"```\n"
-                    f"This runs `scripts/download_models.py`, which validates existing models and automatically downloads missing GGUF weights directly into `services/ai-core/models/`."
-                ),
+                content=guide_content,
                 model="nullpk (Model Registry Guide)",
-                usage={"prompt_tokens": 30, "completion_tokens": 110, "total_tokens": 140}
+                usage=self._estimate_usage(user_message, guide_content)
             )
 
         # 3. Intent Gate: Polite Greetings
@@ -394,10 +411,11 @@ class IntelligenceRouter:
             from nexus_ai.hardware_detector import get_hardware_info
             hw = get_hardware_info()
             short_name = hw.get("gpu_short_name", "local")
+            greet_content = f"Hello! I am Nullpk, your local autonomous AI assistant running natively on your {short_name} GPU. How can I help you today with your code, CAD models, missions, or system automation?"
             return ChatResponse(
-                content=f"Hello! I am Nullpk, your local autonomous AI assistant running natively on your {short_name} GPU. How can I help you today with your code, CAD models, missions, or system automation?",
+                content=greet_content,
                 model="nullpk (Native GPU)",
-                usage={"prompt_tokens": 15, "completion_tokens": 35, "total_tokens": 50}
+                usage=self._estimate_usage(user_message, greet_content)
             )
 
         # Classify Intent
@@ -413,7 +431,9 @@ class IntelligenceRouter:
             try:
                 from nexus_ai.tools.builtin.browser_tools import execute_open_browser
                 logger.info(f"[IntelligenceRouter] Direct autonomous browser navigation for URL: {target_url}")
+                t_start = time.perf_counter()
                 b_res = await execute_open_browser({"url": target_url}, workspace_root=ctx.workspace_root)
+                duration_ms = round((time.perf_counter() - t_start) * 1000, 2)
                 is_ok = b_res.get("status") == "success"
                 details = b_res.get("details", {})
                 page_title = details.get("title") if isinstance(details, dict) else ""
@@ -461,12 +481,12 @@ class IntelligenceRouter:
                 return ChatResponse(
                     content=content,
                     model=f"{ctx.provider.name} (Nexus Browser)",
-                    usage={"prompt_tokens": 25, "completion_tokens": 80, "total_tokens": 105},
+                    usage=self._estimate_usage(user_message, content),
                     tools_used=[{
                         "name": "open_browser",
                         "output": f"Navigated to {target_url} (HTTP {details.get('http_status', 200) if isinstance(details, dict) else 200})",
                         "success": is_ok,
-                        "duration_ms": 150
+                        "duration_ms": duration_ms
                     }]
                 )
             except Exception as b_err:
@@ -483,10 +503,12 @@ class IntelligenceRouter:
             try:
                 from nexus_ai.tools.builtin.browser_tools import execute_browser_search
                 logger.info(f"[IntelligenceRouter] Direct autonomous browser search: query='{search_query}', target_site='{target_site}'")
+                t_start = time.perf_counter()
                 s_res = await execute_browser_search(
                     {"query": search_query, "target_site": target_site, "prefer_current_page": True},
                     workspace_root=ctx.workspace_root
                 )
+                duration_ms = round((time.perf_counter() - t_start) * 1000, 2)
                 is_ok = s_res.get("status") == "success"
                 current_url = s_res.get("url", "")
                 page_title = s_res.get("title", "")
@@ -536,12 +558,12 @@ class IntelligenceRouter:
                 return ChatResponse(
                     content=content,
                     model=f"{ctx.provider.name} (Nexus Autonomous Browser)",
-                    usage={"prompt_tokens": 25, "completion_tokens": 120, "total_tokens": 145},
+                    usage=self._estimate_usage(user_message, content),
                     tools_used=[{
                         "name": "browser_search",
                         "output": f"Searched for '{search_query}' on {target_site or 'current page'} ({len(results)} results)",
                         "success": is_ok,
-                        "duration_ms": 250
+                        "duration_ms": duration_ms
                     }]
                 )
             except Exception as s_err:
@@ -558,7 +580,9 @@ class IntelligenceRouter:
                 try:
                     from nexus_ai.tools.builtin.system_tools import execute_open_app
                     logger.info(f"[IntelligenceRouter] Direct app launch for: {app_target}")
+                    t_start = time.perf_counter()
                     app_res = await execute_open_app({"app_name": app_target}, workspace_root=ctx.workspace_root)
+                    duration_ms = round((time.perf_counter() - t_start) * 1000, 2)
                     is_ok = app_res.get("status") == "success"
                     if is_ok:
                         content = f"🚀 **Launched Desktop Application:** `{app_target}`\n\n{app_res.get('message', 'Application started successfully.')}"
@@ -568,8 +592,8 @@ class IntelligenceRouter:
                     return ChatResponse(
                         content=content,
                         model=f"{ctx.provider.name} (Computer Control)",
-                        usage={"prompt_tokens": 20, "completion_tokens": 40, "total_tokens": 60},
-                        tools_used=[{"name": "open_app", "output": str(app_res), "success": is_ok, "duration_ms": 100}]
+                        usage=self._estimate_usage(user_message, content),
+                        tools_used=[{"name": "open_app", "output": str(app_res), "success": is_ok, "duration_ms": duration_ms}]
                     )
                 except Exception as app_err:
                     logger.warning(f"Direct app launch notice: {app_err}")
@@ -651,7 +675,7 @@ class IntelligenceRouter:
             resp = ChatResponse(
                 content=final_text.strip(),
                 model=f"{ctx.provider.name} (Autonomous Agent)",
-                usage={"prompt_tokens": 100, "completion_tokens": 200, "total_tokens": 300},
+                usage=self._estimate_usage(task.objective, final_text),
                 tools_used=executed_tools,
                 task_id=task.id,
                 task_status=task.status.value,

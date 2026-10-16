@@ -86,8 +86,12 @@ chroma_db/
 nexus_ai_memory.db
 nexus_ai_vector_db/
 
-# --- The Forge Distillation Dataset ---
+# --- The Forge Distillation Dataset & Research Stores ---
 services/ai-core/training_data/distillation_pairs.jsonl
+research_store/
+**/research_store/
+services/ai-core/research_store/
+services/ai-core/nexus_ai/research_store/
 
 # --- OS & Editor Files ---
 .DS_Store

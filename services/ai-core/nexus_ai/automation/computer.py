@@ -225,7 +225,8 @@ class ComputerControl:
             resolved_app = self.find_windows_executable(target)
 
         if resolved_app:
-            args = [resolved_app] + tokens[1:]
+            remaining_tokens = tokens[2:] if (tokens[0].lower() in ("start", "open") and len(tokens) > 1) else tokens[1:]
+            args = [resolved_app] + remaining_tokens
             try:
                 if resolved_app.lower().endswith(".lnk"):
                     os.startfile(resolved_app)

@@ -40,6 +40,14 @@ class PromotionRecord(BaseModel):
     promoted_at: float = Field(default_factory=time.time)
     deployment_manifest: Optional[ActiveDeploymentManifest] = None
 
+from enum import Enum
+
+class SmokeTestStatus(str, Enum):
+    PASSED = "PASSED"
+    FAILED = "FAILED"
+    NOT_RUN = "NOT_RUN"
+    INCONCLUSIVE = "INCONCLUSIVE"
+
 class ModelPromoter:
     """
     Manages genuine model adapter promotion, atomic deployment manifests, and rollback.
@@ -53,7 +61,8 @@ class ModelPromoter:
         base = os.path.dirname(os.path.abspath(__file__))
         self.root_dir = os.path.abspath(os.path.join(base, "..", ".."))
         self.state_file = state_file or os.path.join(self.root_dir, "promotion_state.json")
-        self.manifest_file = os.path.join(self.root_dir, "active_deployment.json")
+        manifest_dir = os.path.dirname(os.path.abspath(self.state_file))
+        self.manifest_file = os.path.join(manifest_dir, "active_deployment.json")
         self.history: List[PromotionRecord] = []
         self.active_deployment: Optional[ActiveDeploymentManifest] = None
         self._load_state()
@@ -82,6 +91,9 @@ class ModelPromoter:
             try:
                 with open(self.manifest_file, "r", encoding="utf-8") as f:
                     data = json.load(f)
+                    base_art = data.get("base_artifact")
+                    if base_art and not os.path.isabs(base_art):
+                        data["base_artifact"] = os.path.abspath(os.path.join(self.root_dir, base_art))
                     self.active_deployment = ActiveDeploymentManifest(**data)
             except Exception as e:
                 logger.warning(f"Failed to load active deployment manifest: {e}")
@@ -112,17 +124,24 @@ class ModelPromoter:
         except Exception as e:
             logger.error(f"Failed to save promotion state: {e}")
 
-    def test_adapter_runtime_smoke(self, base_gguf_path: str, lora_gguf_path: str) -> Tuple[bool, Optional[str]]:
+    def test_adapter_runtime_smoke(
+        self,
+        base_gguf_path: str,
+        lora_gguf_path: str,
+        require_models_present: bool = False
+    ) -> Tuple[SmokeTestStatus, Optional[str]]:
         """
         Executes a deterministic runtime smoke test to verify that llama.cpp
         can actually load and execute inference with the specified LoRA adapter.
         """
         if not os.path.exists(base_gguf_path):
-            logger.info(f"Base GGUF model not present at {base_gguf_path}; skipping runtime smoke test.")
-            return True, None
+            msg = f"Base GGUF model not present at {base_gguf_path}"
+            logger.info(f"{msg}; runtime smoke test marked NOT_RUN.")
+            return (SmokeTestStatus.FAILED if require_models_present else SmokeTestStatus.NOT_RUN), msg
         if not os.path.exists(lora_gguf_path):
-            logger.info(f"GGUF LoRA adapter not present at {lora_gguf_path}; skipping runtime smoke test.")
-            return True, None
+            msg = f"GGUF LoRA adapter not present at {lora_gguf_path}"
+            logger.info(f"{msg}; runtime smoke test marked NOT_RUN.")
+            return (SmokeTestStatus.FAILED if require_models_present else SmokeTestStatus.NOT_RUN), msg
 
         try:
             from llama_cpp import Llama, llama_supports_gpu_offload
@@ -144,16 +163,19 @@ class ModelPromoter:
                 temperature=0.0
             )
             del engine
-            return True, None
+            if output and "choices" in output:
+                return SmokeTestStatus.PASSED, None
+            return SmokeTestStatus.INCONCLUSIVE, "Smoke test produced no choices output."
         except Exception as e:
             logger.error(f"Runtime smoke test failed with adapter {lora_gguf_path}: {e}")
-            return False, str(e)
+            return SmokeTestStatus.FAILED, str(e)
 
     def promote_candidate(
         self,
         evaluation: EvaluationReport,
         adapter_path: str,
-        min_improvement_pct: float = 0.0
+        min_improvement_pct: float = 0.0,
+        require_smoke_test: bool = False
     ) -> PromotionRecord:
         improvement = evaluation.candidate_accuracy_pct - evaluation.baseline_accuracy_pct
 
@@ -209,8 +231,10 @@ class ModelPromoter:
         cand_base_name = "nullpk-1.5b.gguf" if "1.5b" in base_hint else "nullpk-3b.gguf"
         base_gguf = os.path.join(models_dir, cand_base_name)
 
-        smoke_ok, smoke_err = self.test_adapter_runtime_smoke(base_gguf, gguf_adapter_path)
-        if not smoke_ok:
+        smoke_status, smoke_err = self.test_adapter_runtime_smoke(
+            base_gguf, gguf_adapter_path, require_models_present=require_smoke_test
+        )
+        if smoke_status == SmokeTestStatus.FAILED:
             rec = PromotionRecord(
                 model_id=evaluation.candidate_model,
                 adapter_path=adapter_path,
@@ -220,6 +244,20 @@ class ModelPromoter:
                 accuracy_improvement_pct=improvement,
                 regression_detected=evaluation.regression_detected,
                 status=f"REJECTED: Runtime smoke test failed: {smoke_err}"
+            )
+            self.history.append(rec)
+            self._save_state()
+            return rec
+        if require_smoke_test and smoke_status == SmokeTestStatus.NOT_RUN:
+            rec = PromotionRecord(
+                model_id=evaluation.candidate_model,
+                adapter_path=adapter_path,
+                adapter_gguf_path=gguf_adapter_path,
+                previous_adapter_path=self.active_adapter,
+                previous_baseline_model=evaluation.baseline_model,
+                accuracy_improvement_pct=improvement,
+                regression_detected=evaluation.regression_detected,
+                status=f"REJECTED: Runtime smoke test NOT_RUN ({smoke_err})"
             )
             self.history.append(rec)
             self._save_state()
