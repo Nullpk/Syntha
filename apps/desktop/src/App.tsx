@@ -732,6 +732,7 @@ export default function App() {
               onCancelTask={handleCancelTask}
               onRespondApproval={handleRespondApproval}
               onTaskUpdate={updateConversationWithTask}
+              onOpenBrowserFullView={() => setActiveView('browser')}
               availableModels={[
                 'nullpk-3b.gguf',
                 'nullpk-1.5b.gguf',

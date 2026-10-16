@@ -25,6 +25,10 @@ import {
   Pencil,
   PanelLeft,
   PanelLeftClose,
+  PanelRight,
+  PanelRightClose,
+  Globe,
+  Maximize2,
   Clock,
   Play,
   Pause,
@@ -37,6 +41,7 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { api } from '../../services/api';
+import { NexusBrowserView } from '../browser/NexusBrowserView';
 import type { ChatMessage, ChatConversation } from '../../types/chat';
 
 export type { ChatMessage, ChatConversation };
@@ -69,6 +74,7 @@ interface ChatViewProps {
   onCancelTask?: (taskId: string) => void;
   onRespondApproval?: (taskId: string, approvalId: string, approved: boolean) => Promise<void> | void;
   onTaskUpdate?: (taskId: string, task: any) => void;
+  onOpenBrowserFullView?: () => void;
 }
 
 function formatRelativeTime(timestamp?: number): string {
@@ -113,7 +119,8 @@ export function ChatView({
   onResumeTask,
   onCancelTask,
   onRespondApproval,
-  onTaskUpdate
+  onTaskUpdate,
+  onOpenBrowserFullView
 }: ChatViewProps) {
   const [input, setInput] = useState('');
   const [selectedMode, setSelectedMode] = useState<'AUTO' | 'CHAT' | 'AGENT'>('AUTO');
@@ -123,6 +130,15 @@ export function ChatView({
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(() => {
     return localStorage.getItem('nexus_chat_drawer_open') !== 'false';
   });
+  const [isBrowserOpen, setIsBrowserOpen] = useState<boolean>(() => {
+    return localStorage.getItem('nexus_chat_browser_open') === 'true';
+  });
+  const [browserPanelWidth, setBrowserPanelWidth] = useState<number>(() => {
+    const saved = localStorage.getItem('nexus_chat_browser_width');
+    return saved ? Math.max(340, Math.min(parseInt(saved, 10), 950)) : 520;
+  });
+  const [isResizingBrowser, setIsResizingBrowser] = useState(false);
+  const [browserRunning, setBrowserRunning] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [taskApprovals, setTaskApprovals] = useState<Record<string, Array<any>>>({});
@@ -131,6 +147,75 @@ export function ChatView({
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    localStorage.setItem('nexus_chat_browser_open', String(isBrowserOpen));
+  }, [isBrowserOpen]);
+
+  useEffect(() => {
+    localStorage.setItem('nexus_chat_browser_width', String(browserPanelWidth));
+  }, [browserPanelWidth]);
+
+  // Periodic poll for browser engine status indicator
+  useEffect(() => {
+    let mounted = true;
+    const checkBrowser = async () => {
+      try {
+        const st = await api.getBrowserStatus();
+        if (mounted) setBrowserRunning(Boolean(st?.running));
+      } catch {
+        // silent
+      }
+    };
+    checkBrowser();
+    const interval = setInterval(checkBrowser, 6000);
+    return () => {
+      mounted = false;
+      clearInterval(interval);
+    };
+  }, []);
+
+  // Keyboard shortcut Ctrl+B or Cmd+B to toggle browser side panel
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && (e.key === 'b' || e.key === 'B')) {
+        if (document.activeElement === textareaRef.current && textareaRef.current?.selectionStart !== textareaRef.current?.selectionEnd) {
+          return;
+        }
+        e.preventDefault();
+        setIsBrowserOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const handleStartResizeBrowser = (e: React.MouseEvent) => {
+    e.preventDefault();
+    setIsResizingBrowser(true);
+  };
+
+  useEffect(() => {
+    if (!isResizingBrowser) return;
+
+    const handleMouseMove = (e: MouseEvent) => {
+      const newWidth = window.innerWidth - e.clientX;
+      if (newWidth >= 340 && newWidth <= Math.min(950, window.innerWidth - 380)) {
+        setBrowserPanelWidth(newWidth);
+      }
+    };
+
+    const handleMouseUp = () => {
+      setIsResizingBrowser(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove);
+    window.addEventListener('mouseup', handleMouseUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('mouseup', handleMouseUp);
+    };
+  }, [isResizingBrowser]);
 
   useEffect(() => {
     messages.forEach((msg) => {
@@ -534,6 +619,26 @@ export function ChatView({
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {/* Toggle Nexus Browser Panel Button */}
+            <Button
+              variant={isBrowserOpen ? "secondary" : "ghost"}
+              size="xs"
+              icon={
+                <Globe 
+                  size={12} 
+                  className={browserRunning ? "text-emerald-400" : isBrowserOpen ? "text-[var(--accent-primary)]" : ""} 
+                />
+              }
+              onClick={() => setIsBrowserOpen(!isBrowserOpen)}
+              title={isBrowserOpen ? "Collapse Nexus Browser Panel (Ctrl+B)" : "Open Nexus Browser Panel (Ctrl+B)"}
+              className="relative"
+            >
+              <span className="hidden xs:inline">Browser</span>
+              {browserRunning && (
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse ml-0.5" />
+              )}
+            </Button>
+
             {onNewConversation && (
               <Button
                 variant="ghost"
@@ -1200,6 +1305,64 @@ export function ChatView({
           </div>
         </div>
       </div>
+
+      {/* Right Side Panel: Nexus Browser (Collapsible & Resizable) */}
+      {isBrowserOpen && (
+        <aside
+          style={{ width: `${browserPanelWidth}px` }}
+          className={`h-full border-l border-[var(--border-subtle)] bg-[var(--bg-app)] flex flex-col relative shrink-0 z-10 ${
+            isResizingBrowser ? 'select-none pointer-events-auto' : ''
+          }`}
+        >
+          {/* Resize Handle on the left border of the panel */}
+          <div
+            onMouseDown={handleStartResizeBrowser}
+            className="absolute left-0 top-0 bottom-0 w-2 -ml-1 cursor-col-resize hover:bg-[var(--accent-primary)]/40 active:bg-[var(--accent-primary)] transition-colors z-30 group flex items-center justify-center"
+            title="Drag to resize browser panel"
+          >
+            <div className="w-[2px] h-8 bg-[var(--border-subtle)] group-hover:bg-[var(--accent-primary)] rounded-full transition-colors" />
+          </div>
+
+          {/* Side Panel Header */}
+          <div className="h-10 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between text-[12px] bg-[var(--bg-card)] shrink-0 select-none">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${browserRunning ? 'bg-emerald-500 animate-pulse' : 'bg-[var(--text-muted)]'}`} />
+              <span className="font-semibold text-[var(--text-primary)] truncate">Nexus Browser</span>
+              <span className="text-[10px] font-medium text-[var(--text-muted)] bg-[var(--bg-subtle)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] shrink-0">
+                {browserRunning ? 'Online' : 'Standby'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              {onOpenBrowserFullView && (
+                <button
+                  onClick={onOpenBrowserFullView}
+                  className="p-1 rounded-[var(--radius-xs)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                  title="Expand to Fullscreen Browser View"
+                >
+                  <Maximize2 size={13} />
+                </button>
+              )}
+              <button
+                onClick={() => setIsBrowserOpen(false)}
+                className="p-1 rounded-[var(--radius-xs)] hover:bg-[var(--bg-hover)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors"
+                title="Collapse Browser Panel (Ctrl+B)"
+              >
+                <PanelRightClose size={14} />
+              </button>
+            </div>
+          </div>
+
+          {/* Embedded Nexus Browser Component */}
+          <div className="flex-1 overflow-hidden flex flex-col min-h-0 bg-[var(--bg-app)]">
+            <NexusBrowserView
+              compact={browserPanelWidth < 680}
+              onOpenFullView={onOpenBrowserFullView}
+              onClosePanel={() => setIsBrowserOpen(false)}
+            />
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

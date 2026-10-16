@@ -21,15 +21,17 @@ interface BrowserActivityTimelineProps {
     downloads: any[];
   };
   onInteractElement: (selector: string) => void;
+  defaultCollapsed?: boolean;
 }
 
 export function BrowserActivityTimeline({
   interactiveElements,
   activityData,
-  onInteractElement
+  onInteractElement,
+  defaultCollapsed = false
 }: BrowserActivityTimelineProps) {
   const [activeTab, setActiveTab] = useState<'activity' | 'dom' | 'console' | 'downloads'>('activity');
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(defaultCollapsed);
 
   const history = activityData.history || [];
   const errors = activityData.console_errors || [];

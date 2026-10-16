@@ -6,7 +6,17 @@ import { BrowserViewport } from './components/BrowserViewport';
 import { BrowserAgentPanel } from './components/BrowserAgentPanel';
 import { BrowserActivityTimeline } from './components/BrowserActivityTimeline';
 
-export function NexusBrowserView() {
+export interface NexusBrowserViewProps {
+  compact?: boolean;
+  onOpenFullView?: () => void;
+  onClosePanel?: () => void;
+}
+
+export function NexusBrowserView({
+  compact = false,
+  onOpenFullView,
+  onClosePanel
+}: NexusBrowserViewProps = {}) {
   const {
     status,
     tabs,
@@ -84,7 +94,7 @@ export function NexusBrowserView() {
           onLaunch={() => launch()}
         />
 
-        {isRunning && (
+        {isRunning && (!compact || Boolean(status?.pending_approval)) && (
           <BrowserAgentPanel
             status={status}
             onSetControlMode={setControlMode}
@@ -99,6 +109,7 @@ export function NexusBrowserView() {
           interactiveElements={interactiveElements}
           activityData={activityData}
           onInteractElement={handleInteractElement}
+          defaultCollapsed={compact}
         />
       )}
     </div>
