@@ -40,6 +40,7 @@ import {
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
+import { MarkdownMessage } from '../../components/ui/MarkdownMessage';
 import { api } from '../../services/api';
 import { NexusBrowserView } from '../browser/NexusBrowserView';
 import type { ChatMessage, ChatConversation } from '../../types/chat';
@@ -216,6 +217,15 @@ export function ChatView({
       window.removeEventListener('mouseup', handleMouseUp);
     };
   }, [isResizingBrowser]);
+
+  const handleNavigateBrowser = async (url: string) => {
+    setIsBrowserOpen(true);
+    try {
+      await api.browserNavigate(url);
+    } catch (err) {
+      console.warn('Browser navigation note:', err);
+    }
+  };
 
   useEffect(() => {
     messages.forEach((msg) => {
@@ -1029,9 +1039,16 @@ export function ChatView({
                     )}
 
                     {/* Message Text Content */}
-                    <div className="whitespace-pre-wrap leading-relaxed text-[13px] sm:text-[14px]">
-                      {msg.content}
-                    </div>
+                    {msg.role === 'user' ? (
+                      <div className="whitespace-pre-wrap leading-relaxed text-[13px] sm:text-[14px]">
+                        {msg.content}
+                      </div>
+                    ) : (
+                      <MarkdownMessage
+                        content={msg.content}
+                        onNavigateBrowser={handleNavigateBrowser}
+                      />
+                    )}
 
                     {/* Meta Bar */}
                     <div
