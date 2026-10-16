@@ -2,7 +2,7 @@ import json
 import re
 import logging
 from enum import Enum
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from nexus_ai.providers.base import LLMProvider, ChatRequest, ChatMessage, ChatResponse
 from nexus_ai.rag.store import VectorStore
 from nexus_ai.mcp.manager import MCPManager
@@ -104,15 +104,17 @@ class IntelligenceRouter:
 
         return None
 
-    def _extract_search_query(self, text: str) -> Optional[str]:
+    def _extract_search_query(self, text: str) -> Optional[Tuple[str, Optional[str]]]:
         """
-        Extracts the search query from autonomous search commands like:
-        - 'search nullpk here'
-        - 'search for cinema 4d on google'
-        - 'search cinema 4d'
-        - 'google nullpk'
-        - 'find tutorials for python on the web'
-        Returns None for informational questions or code instructions.
+        Parses user search instructions to extract:
+        (query, target_site_url)
+        Examples:
+        - 'search cinema 4d on nullpk.com' -> ('cinema 4d', 'https://nullpk.com')
+        - 'search cinema 4d on nullpk' -> ('cinema 4d', 'https://nullpk.com')
+        - 'search blender addons on github.com' -> ('blender addons', 'https://github.com')
+        - 'search cinema 4d on google' -> ('cinema 4d', 'https://google.com')
+        - 'search cinema 4d here' -> ('cinema 4d', 'CURRENT_PAGE')
+        - 'search cinema 4d' -> ('cinema 4d', None)
         """
         cleaned = text.strip()
         msg_l = cleaned.lower()
@@ -123,18 +125,60 @@ class IntelligenceRouter:
         if any(c in msg_l for c in ("fix the bug", "run tests", "create file", "write code", "edit file")):
             return None
 
-        # Pattern 1: search / find / look up / google ...
-        m = re.match(
-            r'^(?:please\s+)?(?:search|find|look\s*up|google)\s+(?:for\s+)?(.+?)(?:\s+(?:here|in this page|on this page|on google|in google|in browser|on web|on the web|on internet))?$',
+        known_sites = {
+            "nullpk": "https://nullpk.com",
+            "nullpk.com": "https://nullpk.com",
+            "google": "https://google.com",
+            "google.com": "https://google.com",
+            "duckduckgo": "https://duckduckgo.com",
+            "duckduckgo.com": "https://duckduckgo.com",
+            "bing": "https://bing.com",
+            "bing.com": "https://bing.com",
+            "youtube": "https://youtube.com",
+            "youtube.com": "https://youtube.com",
+            "github": "https://github.com",
+            "github.com": "https://github.com",
+            "amazon": "https://amazon.com",
+            "amazon.com": "https://amazon.com",
+            "reddit": "https://reddit.com",
+            "reddit.com": "https://reddit.com",
+            "wikipedia": "https://wikipedia.org",
+            "wikipedia.org": "https://wikipedia.org",
+        }
+
+        # 1. Matches: search <query> [on|in|at] here / this page
+        m_here = re.match(
+            r'^(?:please\s+)?(?:search|find|look\s*up|google)\s+(?:for\s+)?(.+?)\s+(?:(?:on|in|at)\s+)?(here|this\s+page)$',
             cleaned,
             re.IGNORECASE
         )
-        if m:
-            query = m.group(1).strip()
-            query = query.rstrip('.,;!?')
-            query = re.sub(r'\s+(?:here|on google|in google|in browser|on web|on the web)$', '', query, flags=re.IGNORECASE).strip()
-            if query and len(query) >= 2:
-                return query
+        if m_here:
+            q = m_here.group(1).strip().rstrip('.,;!?')
+            return (q, "CURRENT_PAGE")
+
+        # 2. Matches: search <query> on/in/at <site_or_location>
+        site_pattern = r'^(?:please\s+)?(?:search|find|look\s*up|google)\s+(?:for\s+)?(.+?)\s+(?:on|in|at)\s+([a-zA-Z0-9-.]+(?:\.[a-zA-Z]{2,})?|the\s+web|the\s+internet)(?:/.*)?$'
+        m_site = re.match(site_pattern, cleaned, re.IGNORECASE)
+        if m_site:
+            q = m_site.group(1).strip().rstrip('.,;!?')
+            raw_site = m_site.group(2).strip().lower()
+
+            if raw_site in ("the web", "the internet"):
+                return (q, "https://google.com")
+            elif raw_site in known_sites:
+                return (q, known_sites[raw_site])
+            elif "." in raw_site:
+                return (q, f"https://{raw_site}")
+            else:
+                return (q, f"https://{raw_site}.com")
+
+        # 3. General search: search [for] <query>
+        general_pattern = r'^(?:please\s+)?(?:search|find|look\s*up|google)\s+(?:for\s+)?(.+?)$'
+        m_gen = re.match(general_pattern, cleaned, re.IGNORECASE)
+        if m_gen:
+            q = m_gen.group(1).strip().rstrip('.,;!?')
+            if q and len(q) >= 2:
+                return (q, None)
 
         return None
 
@@ -372,25 +416,28 @@ class IntelligenceRouter:
                     model=f"{ctx.provider.name} (Error)"
                 )
 
-        # 4B. Direct Autonomous Browser Search (e.g. "search nullpk here", "search for cinema 4d on google")
-        search_query = self._extract_search_query(user_message)
-        if search_query:
+        # 4B. Direct Autonomous Browser Search (e.g. "search cinema 4d on nullpk.com", "search nullpk here")
+        search_target_info = self._extract_search_query(user_message)
+        if search_target_info:
+            search_query, target_site = search_target_info
             try:
                 from nexus_ai.tools.builtin.browser_tools import execute_browser_search
-                logger.info(f"[IntelligenceRouter] Direct autonomous browser search for query: '{search_query}'")
+                logger.info(f"[IntelligenceRouter] Direct autonomous browser search: query='{search_query}', target_site='{target_site}'")
                 s_res = await execute_browser_search(
-                    {"query": search_query, "prefer_current_page": True},
+                    {"query": search_query, "target_site": target_site, "prefer_current_page": True},
                     workspace_root=ctx.workspace_root
                 )
                 is_ok = s_res.get("status") == "success"
                 current_url = s_res.get("url", "")
                 page_title = s_res.get("title", "")
                 results = s_res.get("results", [])
+                v_coords = s_res.get("visual_coordinates")
+                coords_line = f"- **Visual Grounding:** 👁️ Vision detected search field at screen coordinates `({v_coords['x']}, {v_coords['y']})` -> clicked and typed `{search_query}`.\n" if v_coords else ""
 
                 if is_ok:
                     res_lines = []
                     if results:
-                        for idx, item in enumerate(results[:5]):
+                        for idx, item in enumerate(results[:6]):
                             t = item.get("title", "Result")
                             href = item.get("href", "")
                             snip = item.get("snippet", "")
@@ -401,10 +448,12 @@ class IntelligenceRouter:
 
                     results_formatted = "\n".join(res_lines)
 
+                    site_disp = f" on `{target_site}`" if target_site and target_site != "CURRENT_PAGE" else ""
                     content = (
-                        f"### 🔍 Autonomous Browser Search\n\n"
+                        f"### 🔍 Autonomous Browser Search{site_disp}\n\n"
                         f"- **Search Query:** `{search_query}`\n"
-                        f"- **Current Page:** [{page_title or current_url}]({current_url})\n"
+                        f"- **Target URL:** [{page_title or current_url}]({current_url})\n"
+                        f"{coords_line}"
                         f"- **Status:** ✅ Executed autonomously in the **Nexus Autonomous Browser**.\n"
                         f"- **Live Viewport:** View rendered results and take manual control anytime in the right panel (<kbd>Ctrl+B</kbd>).\n\n"
                         f"**Top Search Results:**\n"
@@ -419,7 +468,7 @@ class IntelligenceRouter:
                     forge.capture_trajectory(
                         user_message,
                         "Direct Browser Search",
-                        [{"action": "browser_search", "parameters": {"query": search_query}, "result": s_res, "success": is_ok}]
+                        [{"action": "browser_search", "parameters": {"query": search_query, "target_site": target_site}, "result": s_res, "success": is_ok}]
                     )
                 except Exception:
                     pass
@@ -430,7 +479,7 @@ class IntelligenceRouter:
                     usage={"prompt_tokens": 25, "completion_tokens": 120, "total_tokens": 145},
                     tools_used=[{
                         "name": "browser_search",
-                        "output": f"Searched for '{search_query}' ({len(results)} results)",
+                        "output": f"Searched for '{search_query}' on {target_site or 'current page'} ({len(results)} results)",
                         "success": is_ok,
                         "duration_ms": 250
                     }]

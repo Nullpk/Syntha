@@ -95,11 +95,12 @@ async def execute_browser_search(args: Dict[str, Any], workspace_root: str = Non
     query = args.get("query")
     if not query:
         raise ValueError("Missing 'query' parameter.")
+    target_site = args.get("target_site")
     prefer_current_page = bool(args.get("prefer_current_page", True))
     try:
         from nexus_ai.browser.browser_manager import browser_manager
         session = await browser_manager.get_or_create_session()
-        return await session.search(query=query, prefer_current_page=prefer_current_page)
+        return await session.search(query=query, target_site=target_site, prefer_current_page=prefer_current_page)
     except Exception as e:
         return {
             "status": "error",

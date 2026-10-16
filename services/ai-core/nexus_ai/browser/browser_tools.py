@@ -483,9 +483,10 @@ async def execute_browser_search(args: Dict[str, Any], workspace_root: str = Non
     query = args.get("query")
     if not query:
         raise ValueError("Missing required 'query' parameter.")
+    target_site = args.get("target_site")
     prefer_current_page = bool(args.get("prefer_current_page", True))
     session = await browser_manager.get_or_create_session()
-    return await session.search(query=query, prefer_current_page=prefer_current_page)
+    return await session.search(query=query, target_site=target_site, prefer_current_page=prefer_current_page)
 
 async def execute_browser_back(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
     session = await browser_manager.get_or_create_session()

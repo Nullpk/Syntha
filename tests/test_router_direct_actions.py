@@ -68,11 +68,13 @@ def test_extract_search_query():
         memory_manager=None
     )
 
-    assert router._extract_search_query("search nullpk here") == "nullpk"
-    assert router._extract_search_query("search for cinema 4d on google") == "cinema 4d"
-    assert router._extract_search_query("search cinema 4d") == "cinema 4d"
-    assert router._extract_search_query("google nullpk") == "nullpk"
-    assert router._extract_search_query("find blender tutorials on the web") == "blender tutorials"
+    assert router._extract_search_query("search nullpk here") == ("nullpk", "CURRENT_PAGE")
+    assert router._extract_search_query("search cinema 4d on nullpk.com") == ("cinema 4d", "https://nullpk.com")
+    assert router._extract_search_query("search cinema 4d on nullpk") == ("cinema 4d", "https://nullpk.com")
+    assert router._extract_search_query("search for cinema 4d on google") == ("cinema 4d", "https://google.com")
+    assert router._extract_search_query("search cinema 4d") == ("cinema 4d", None)
+    assert router._extract_search_query("google nullpk") == ("nullpk", None)
+    assert router._extract_search_query("find blender tutorials on the web") == ("blender tutorials", "https://google.com")
     assert router._extract_search_query("what is search algorithm") is None
     assert router._extract_search_query("fix the bug in search") is None
 
@@ -97,6 +99,7 @@ async def test_process_message_search_direct_browser():
             "query": "nullpk",
             "url": "https://nullpk.com",
             "title": "NullPK - Software, Freebies, Premium Digital Products",
+            "visual_coordinates": {"x": 625, "y": 35},
             "results": [
                 {
                     "title": "Cinema 4D Models - NullPK",
@@ -107,10 +110,52 @@ async def test_process_message_search_direct_browser():
         }
 
         resp = await router.process_message("search nullpk here")
-        mock_search.assert_awaited_once_with({"query": "nullpk", "prefer_current_page": True}, workspace_root=None)
+        mock_search.assert_awaited_once_with({"query": "nullpk", "target_site": "CURRENT_PAGE", "prefer_current_page": True}, workspace_root=None)
         assert "Autonomous Browser Search" in resp.content
         assert "nullpk" in resp.content
+        assert "Vision detected search field" in resp.content
         assert "Cinema 4D Models - NullPK" in resp.content
         assert len(resp.tools_used) == 1
         assert resp.tools_used[0]["name"] == "browser_search"
+
+@pytest.mark.asyncio
+async def test_process_message_search_on_nullpk_com():
+    from unittest.mock import AsyncMock, patch
+    from nexus_ai.providers.base import LLMProvider
+
+    mock_provider = AsyncMock(spec=LLMProvider)
+    mock_provider.name = "nullpk"
+
+    router = IntelligenceRouter(
+        default_provider=mock_provider,
+        vector_store=None,
+        mcp_manager=None,
+        memory_manager=None
+    )
+
+    with patch("nexus_ai.tools.builtin.browser_tools.execute_browser_search", new_callable=AsyncMock) as mock_search:
+        mock_search.return_value = {
+            "status": "success",
+            "query": "cinema 4d",
+            "url": "https://nullpk.com/search?q=cinema%204d",
+            "title": "Search | NullPK",
+            "visual_coordinates": {"x": 625, "y": 35},
+            "results": [
+                {
+                    "title": "Cinema 4d modeling tutorial beginner",
+                    "href": "https://nullpk.com/cinema-4d-modeling-tutorial-beginner",
+                    "snippet": "Mastering 3D modeling in cinema 4d."
+                }
+            ]
+        }
+
+        resp = await router.process_message("search cinema 4d on nullpk.com")
+        mock_search.assert_awaited_once_with({"query": "cinema 4d", "target_site": "https://nullpk.com", "prefer_current_page": True}, workspace_root=None)
+        assert "Autonomous Browser Search" in resp.content
+        assert "cinema 4d" in resp.content
+        assert "https://nullpk.com" in resp.content
+        assert "Cinema 4d modeling tutorial beginner" in resp.content
+        assert len(resp.tools_used) == 1
+        assert resp.tools_used[0]["name"] == "browser_search"
+
 

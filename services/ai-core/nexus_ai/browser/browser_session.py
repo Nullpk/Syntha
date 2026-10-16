@@ -335,11 +335,12 @@ class BrowserSession:
             await asyncio.sleep(timeout_ms / 1000.0)
             return {"status": "success", "slept_ms": timeout_ms}
 
-    async def search(self, query: str, prefer_current_page: bool = True) -> Dict[str, Any]:
+    async def search(self, query: str, target_site: Optional[str] = None, prefer_current_page: bool = True) -> Dict[str, Any]:
         """
-        Autonomously executes a search in the browser.
-        If prefer_current_page is True and the active page contains a visible search field,
-        it types the query and submits it. Otherwise, navigates directly to Google Search.
+        Autonomously executes a search in the browser using visual perception and grounding.
+        If target_site is specified (e.g. 'https://nullpk.com'), navigates to that site first.
+        Visually locates the search bar or search toggle icon on the page, clicks at its exact
+        screen coordinates, types the query, and presses Enter.
         Extracts structured search results (titles, links, snippets).
         """
         query = query.strip()
@@ -347,59 +348,159 @@ class BrowserSession:
             raise ValueError("Search query cannot be empty.")
 
         page = await self.ensure_active_page()
-        tab = self.tabs[self.active_tab_id]
 
-        search_executed = False
-
-        # 1. Attempt to find and use a search field on the current active page
-        if prefer_current_page and tab.url and not tab.url.startswith("about:"):
-            search_input_selectors = [
-                'input[name="q"]',
-                'textarea[name="q"]',
-                'input[type="search"]',
-                'input[name="search"]',
-                'input[name="query"]',
-                'input[placeholder*="search" i]',
-                'textarea[placeholder*="search" i]',
-                'input[aria-label*="search" i]',
-                'input[id*="search" i]',
-                'input[type="text"]'
-            ]
-            for sel in search_input_selectors:
+        # 1. If target site specified and not current page, navigate to target website
+        if target_site and target_site != "CURRENT_PAGE":
+            curr_url = page.url or ""
+            target_domain = urllib.parse.urlparse(target_site).netloc.lower()
+            if not target_domain or target_domain not in curr_url.lower():
+                await self.navigate(target_site)
                 try:
-                    locator = page.locator(sel).first
-                    if await locator.count() > 0 and await locator.is_visible():
-                        await locator.click(timeout=2000)
-                        await locator.fill(query)
-                        await locator.press("Enter")
-                        search_executed = True
-                        try:
-                            await page.wait_for_load_state("domcontentloaded", timeout=12000)
-                        except Exception:
-                            pass
-                        await asyncio.sleep(1.2)
-                        break
+                    await page.wait_for_load_state("domcontentloaded", timeout=15000)
                 except Exception:
-                    continue
+                    pass
+                await asyncio.sleep(1.5)
 
-        # 2. If not executed on current page, navigate directly to Google Search
+        tab = self.tabs[self.active_tab_id]
+        search_executed = False
+        visual_coords = None
+
+        # 2. Visual Layout Grounding: Look at rendered viewport and find search elements
+        try:
+            candidates = await page.evaluate("""
+            () => {
+                const results = [];
+                // Check all input and textarea elements
+                const inputs = document.querySelectorAll('input, textarea');
+                for (const inp of inputs) {
+                    const rect = inp.getBoundingClientRect();
+                    const style = window.getComputedStyle(inp);
+                    if (rect.width > 20 && rect.height > 15 && style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0') {
+                        const type = (inp.getAttribute('type') || '').toLowerCase();
+                        const name = (inp.getAttribute('name') || '').toLowerCase();
+                        const placeholder = (inp.getAttribute('placeholder') || '').toLowerCase();
+                        const aria = (inp.getAttribute('aria-label') || '').toLowerCase();
+                        const id = (inp.id || '').toLowerCase();
+                        const cls = (inp.className || '').toLowerCase();
+
+                        let score = 0;
+                        if (type === 'search') score += 15;
+                        if (placeholder.includes('search')) score += 12;
+                        if (name === 's' || name === 'q' || name === 'search' || name === 'query') score += 10;
+                        if (aria.includes('search')) score += 8;
+                        if (id.includes('search')) score += 7;
+                        if (cls.includes('search')) score += 6;
+                        if (type === 'text') score += 3;
+
+                        if (score > 0) {
+                            results.push({
+                                kind: 'input',
+                                score: score,
+                                box: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+                            });
+                        }
+                    }
+                }
+
+                // Check search icon/toggle buttons (e.g. magnifying glass)
+                const buttons = document.querySelectorAll('button, a, [role="button"]');
+                for (const btn of buttons) {
+                    const rect = btn.getBoundingClientRect();
+                    const style = window.getComputedStyle(btn);
+                    if (rect.width > 15 && rect.height > 15 && style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0') {
+                        const aria = (btn.getAttribute('aria-label') || '').toLowerCase();
+                        const cls = (btn.className || '').toLowerCase();
+                        const id = (btn.id || '').toLowerCase();
+                        const title = (btn.getAttribute('title') || '').toLowerCase();
+
+                        let score = 0;
+                        if (aria.includes('search')) score += 9;
+                        if (title.includes('search')) score += 8;
+                        if (cls.includes('search') || id.includes('search')) score += 6;
+
+                        if (score > 0) {
+                            results.push({
+                                kind: 'button',
+                                score: score,
+                                box: { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+                            });
+                        }
+                    }
+                }
+
+                results.sort((a, b) => b.score - a.score);
+                return results;
+            }
+            """)
+
+            if candidates:
+                best = candidates[0]
+                box = best["box"]
+                cx = box["x"] + box["width"] / 2
+                cy = box["y"] + box["height"] / 2
+                visual_coords = {"x": round(cx), "y": round(cy)}
+
+                # If best is a toggle button, click it first to reveal the search input
+                if best.get("kind") == "button":
+                    await page.mouse.click(cx, cy)
+                    await asyncio.sleep(0.4)
+                    # Re-scan for visible input
+                    input_el = page.locator('input[type="search"], input[name="s"], input[name="q"], input[placeholder*="search" i]').first
+                    if await input_el.count() > 0:
+                        ibox = await input_el.bounding_box()
+                        if ibox:
+                            cx = ibox["x"] + ibox["width"] / 2
+                            cy = ibox["y"] + ibox["height"] / 2
+                            visual_coords = {"x": round(cx), "y": round(cy)}
+
+                # Visually click into the search input box
+                await page.mouse.click(cx, cy)
+                await asyncio.sleep(0.1)
+
+                # Clear and type query with natural keyboard events
+                await page.keyboard.press("Control+A")
+                await page.keyboard.type(query, delay=30)
+                await page.keyboard.press("Enter")
+                search_executed = True
+
+                try:
+                    await page.wait_for_load_state("domcontentloaded", timeout=12000)
+                except Exception:
+                    pass
+                await asyncio.sleep(1.5)
+        except Exception as e:
+            logger.warning(f"Visual search detection notice: {e}")
+
+        # 3. Fallback: If visual detection did not find or execute on the page
         if not search_executed:
             encoded_q = urllib.parse.quote_plus(query)
-            target_url = f"https://www.google.com/search?q={encoded_q}"
-            try:
-                await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
-            except Exception:
-                target_url = f"https://duckduckgo.com/?q={encoded_q}"
-                await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+            if target_site and target_site != "CURRENT_PAGE":
+                # Try site search query parameter e.g. /search?q= or /?s=
+                target_url = f"{target_site.rstrip('/')}/search?q={encoded_q}"
+                try:
+                    await page.goto(target_url, wait_until="domcontentloaded", timeout=20000)
+                    search_executed = True
+                except Exception:
+                    target_url = f"{target_site.rstrip('/')}/?s={encoded_q}"
+                    await page.goto(target_url, wait_until="domcontentloaded", timeout=20000)
+                    search_executed = True
+            else:
+                target_url = f"https://www.google.com/search?q={encoded_q}"
+                try:
+                    await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
+                except Exception:
+                    target_url = f"https://duckduckgo.com/?q={encoded_q}"
+                    await page.goto(target_url, wait_until="domcontentloaded", timeout=25000)
             await asyncio.sleep(1.2)
 
         await tab.update_info()
 
-        # 3. Extract top structured search results
+        # 4. Extract structured search results
         results = await page.evaluate("""
         () => {
             const items = [];
-            const cards = document.querySelectorAll('div.g, li[data-layout], article, .result, .b_algo');
+            // Generic cards or result containers
+            const cards = document.querySelectorAll('div.g, li[data-layout], article, .result, .b_algo, [data-item]');
             for (const card of cards) {
                 const link = card.querySelector('a[href]');
                 const titleEl = card.querySelector('h3, h2, .title, a');
@@ -415,25 +516,33 @@ class BrowserSession:
                 if (items.length >= 6) break;
             }
             if (items.length === 0) {
-                const headings = document.querySelectorAll('h3, h2');
-                for (const h of headings) {
-                    const a = h.closest('a') || h.querySelector('a');
-                    if (a && a.href && a.href.startsWith('http') && !a.href.includes('google.com/search')) {
-                        items.push({ title: (h.innerText || '').trim(), href: a.href, snippet: '' });
+                const links = Array.from(document.querySelectorAll('a[href]'));
+                for (const a of links) {
+                    const title = (a.innerText || '').trim();
+                    if (title.length > 5 && a.href && a.href.startsWith('http') && !a.href.includes('/search')) {
+                        items.push({ title: title.substring(0, 100), href: a.href, snippet: '' });
                     }
-                    if (items.length >= 5) break;
+                    if (items.length >= 6) break;
                 }
             }
             return items;
         }
         """)
 
-        self._record_action("search", {"query": query, "url": tab.url, "results_count": len(results)})
+        self._record_action("visual_search", {
+            "query": query,
+            "target_site": target_site,
+            "url": tab.url,
+            "visual_coords": visual_coords,
+            "results_count": len(results)
+        })
+
         return {
             "status": "success",
             "query": query,
             "url": tab.url,
             "title": tab.title,
+            "visual_coordinates": visual_coords,
             "results": results
         }
 
