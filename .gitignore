@@ -73,7 +73,9 @@ apps/desktop/src-tauri/target/
 apps/desktop/src-tauri/bin/
 **/gen/schemas/
 
-# --- Local Databases & Vector Stores ---
+# --- Local Databases, Browser Profiles & Vector Stores ---
+.nexus/
+**/.nexus/
 *.db
 *.sqlite
 *.sqlite3

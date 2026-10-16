@@ -558,7 +558,7 @@ from nexus_ai.browser.browser_manager import browser_manager, BrowserControlMode
 from nexus_ai.browser.browser_security import browser_security
 
 class BrowserNavigateRequest(BaseModel):
-    url: str
+    url: Optional[str] = "https://duckduckgo.com"
 
 class BrowserTabActionRequest(BaseModel):
     tab_id: Optional[str] = None

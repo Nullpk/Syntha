@@ -148,7 +148,7 @@ class NullpkProvider(LLMProvider):
 
         from llama_cpp import Llama, llama_supports_gpu_offload
 
-        gpu_supported = llama_supports_gpu_offload()
+        gpu_supported = llama_supports_gpu_offload() and os.environ.get("NEXUS_FORCE_CPU") != "true"
         cpu_threads = max(1, min(8, (os.cpu_count() or 4) - 1))
         logger.info(
             f"[Nullpk] Initializing engine for {target_path} "

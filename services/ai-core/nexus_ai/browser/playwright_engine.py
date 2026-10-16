@@ -80,6 +80,15 @@ class PlaywrightEngine:
                     "--hide-scrollbars",
                 ]
 
+                # Clean stale browser locks if any to prevent hanging on launch
+                for root_dir, _, files in os.walk(self.user_data_dir):
+                    for fname in files:
+                        if fname in ("LOCK", "SingletonLock", "SingletonCookie", "SingletonSocket"):
+                            try:
+                                os.remove(os.path.join(root_dir, fname))
+                            except Exception:
+                                pass
+
                 # Use persistent context to preserve authenticated user sessions if desired
                 self.context = await self.playwright.chromium.launch_persistent_context(
                     user_data_dir=self.user_data_dir,
