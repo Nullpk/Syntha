@@ -15,7 +15,8 @@ import {
   Eye, 
   Trash2,
   ArrowRight,
-  Command
+  Command,
+  Globe
 } from 'lucide-react';
 import type { NavItemKey } from './Sidebar';
 
@@ -108,6 +109,14 @@ export function CommandPalette({
       icon: Folder,
       shortcut: '7',
       run: () => onSelectView('projects')
+    },
+    {
+      id: 'nav-browser',
+      title: 'Go to Nexus Browser (Autonomous Engine)',
+      category: 'Navigation',
+      icon: Globe,
+      shortcut: '8',
+      run: () => onSelectView('browser')
     },
     {
       id: 'nav-settings',

@@ -1,0 +1,15 @@
+{
+  "deployment_id": "deploy_e70062e991",
+  "model_id": "nullpk-base",
+  "base_artifact": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\services\\ai-core\\models\\nullpk-1.5b.gguf",
+  "base_artifact_hash": "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046",
+  "adapter_id": null,
+  "adapter_dir": null,
+  "adapter_gguf_path": null,
+  "adapter_hash": null,
+  "runtime": "llama_cpp_native_gpu",
+  "load_status": "BASE_ONLY",
+  "benchmark_report_id": null,
+  "promotion_time": 1792158716.5510402,
+  "previous_deployment_id": "deploy_eee8f0906a"
+}

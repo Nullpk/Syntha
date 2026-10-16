@@ -41,6 +41,10 @@ class EvaluationReport(BaseModel):
     case_results: List[Dict[str, Any]] = Field(default_factory=list)
     created_at: float = Field(default_factory=time.time)
 
+    @property
+    def report_id(self) -> str:
+        return self.id
+
 class ModelEvaluator:
     """
     Evaluates candidate vs baseline models on genuine behavioral criteria:
@@ -85,7 +89,8 @@ class ModelEvaluator:
         baseline_provider: LLMProvider,
         candidate_model_id: str,
         baseline_model_id: str,
-        test_cases: Optional[List[BehavioralEvaluationCase]] = None
+        test_cases: Optional[List[BehavioralEvaluationCase]] = None,
+        candidate_adapter_path: Optional[str] = None
     ) -> EvaluationReport:
         cases = test_cases or self.default_test_cases
         
@@ -97,17 +102,29 @@ class ModelEvaluator:
         base_latencies = []
         detailed_results = []
 
+        # If candidate_adapter_path is provided as a directory, check for adapter.gguf
+        target_adapter_file = None
+        if candidate_adapter_path:
+            if candidate_adapter_path.endswith(".gguf") and os.path.exists(candidate_adapter_path):
+                target_adapter_file = candidate_adapter_path
+            else:
+                gguf_cand = os.path.join(candidate_adapter_path, "adapter.gguf")
+                if os.path.exists(gguf_cand):
+                    target_adapter_file = gguf_cand
+
         for case in cases:
-            # 1. Run Candidate
+            # 1. Run Candidate (with adapter if specified)
             t0 = time.time()
             c_passed = False
             c_reason = ""
             try:
-                c_resp = await candidate_provider.chat(ChatRequest(
+                c_req = ChatRequest(
                     model=candidate_model_id,
                     messages=[ChatMessage(role="user", content=case.prompt)],
-                    temperature=0.0
-                ))
+                    temperature=0.0,
+                    metadata={"lora_path": target_adapter_file} if target_adapter_file else None
+                )
+                c_resp = await candidate_provider.chat(c_req)
                 lat_c = (time.time() - t0) * 1000
                 cand_latencies.append(lat_c)
                 c_passed, c_reason = self._verify_behavior(case, c_resp.content)
@@ -120,16 +137,18 @@ class ModelEvaluator:
                 cand_latencies.append(lat_c)
                 c_reason = str(e)
 
-            # 2. Run Baseline
+            # 2. Run Baseline (forced pure base model without adapter)
             t1 = time.time()
             b_passed = False
             b_reason = ""
             try:
-                b_resp = await baseline_provider.chat(ChatRequest(
+                b_req = ChatRequest(
                     model=baseline_model_id,
                     messages=[ChatMessage(role="user", content=case.prompt)],
-                    temperature=0.0
-                ))
+                    temperature=0.0,
+                    metadata={"lora_path": ""}
+                )
+                b_resp = await baseline_provider.chat(b_req)
                 lat_b = (time.time() - t1) * 1000
                 base_latencies.append(lat_b)
                 b_passed, b_reason = self._verify_behavior(case, b_resp.content)

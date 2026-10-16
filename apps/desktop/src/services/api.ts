@@ -413,6 +413,18 @@ class ApiClient {
     return this.post('/forge/train/submit', config);
   }
 
+  public async promoteModel(adapter_path: string, candidate_model_id: string, baseline_model_id: string = 'nullpk'): Promise<any> {
+    return this.post('/forge/promote', { adapter_path, candidate_model_id, baseline_model_id });
+  }
+
+  public async rollbackModel(): Promise<any> {
+    return this.post('/forge/rollback', {});
+  }
+
+  public async evaluateModels(candidate_model_id: string, baseline_model_id: string = 'nullpk', candidate_adapter_path?: string): Promise<any> {
+    return this.post('/forge/evaluate', { candidate_model_id, baseline_model_id, candidate_adapter_path });
+  }
+
   // Conversations & Chat
   public async getConversations(): Promise<any> {
     return this.get('/conversations');
@@ -473,6 +485,78 @@ class ApiClient {
 
   public async getResearchHardwareProfile(modelId: string = 'nullpk-3b'): Promise<any> {
     return this.get(`/research/hardware/profile?model_id=${encodeURIComponent(modelId)}`);
+  }
+
+  // Nexus Browser (V6.1)
+  public async getBrowserStatus(): Promise<any> {
+    return this.get('/browser/status');
+  }
+
+  public async launchBrowser(url?: string): Promise<any> {
+    return this.post('/browser/session/launch', url ? { url } : {});
+  }
+
+  public async closeBrowser(): Promise<any> {
+    return this.post('/browser/session/close', {});
+  }
+
+  public async browserNavigate(url: string): Promise<any> {
+    return this.post('/browser/navigate', { url });
+  }
+
+  public async getBrowserScreenshot(quality: number = 75, fullPage: boolean = false): Promise<any> {
+    return this.get(`/browser/screenshot?quality=${quality}&full_page=${fullPage}`);
+  }
+
+  public async getBrowserTabs(): Promise<any> {
+    return this.get('/browser/tabs');
+  }
+
+  public async newBrowserTab(url?: string): Promise<any> {
+    return this.post('/browser/tabs/new', url ? { url } : {});
+  }
+
+  public async switchBrowserTab(tabId: string): Promise<any> {
+    return this.post('/browser/tabs/switch', { tab_id: tabId });
+  }
+
+  public async closeBrowserTab(tabId: string): Promise<any> {
+    return this.post('/browser/tabs/close', { tab_id: tabId });
+  }
+
+  public async setBrowserControlMode(mode: 'AGENT_CONTROL' | 'USER_CONTROL'): Promise<any> {
+    return this.post('/browser/control/mode', { mode });
+  }
+
+  public async resolveBrowserApproval(approvalId: string, approved: boolean): Promise<any> {
+    return this.post('/browser/approval/resolve', { approval_id: approvalId, approved });
+  }
+
+  public async executeBrowserAction(payload: {
+    action: string;
+    selector?: string;
+    value?: string;
+    text?: string;
+    key?: string;
+    x?: number;
+    y?: number;
+    direction?: string;
+    amount?: number;
+    press_enter?: boolean;
+  }): Promise<any> {
+    return this.post('/browser/action', payload);
+  }
+
+  public async getBrowserObservation(): Promise<any> {
+    return this.get('/browser/observation');
+  }
+
+  public async getBrowserDom(selector: string = 'body'): Promise<any> {
+    return this.get(`/browser/dom?selector=${encodeURIComponent(selector)}`);
+  }
+
+  public async getBrowserActivity(): Promise<any> {
+    return this.get('/browser/activity');
   }
 }
 

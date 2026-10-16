@@ -2,7 +2,12 @@ from typing import Dict, Any, List
 from nexus_ai.tools.schemas import ToolDefinition, ToolParameter, ToolParameterType
 
 def get_browser_tools_definitions() -> List[ToolDefinition]:
-    return [
+    # Modern full Nexus Browser toolset imported on demand
+    from nexus_ai.browser.browser_tools import get_browser_tools_definitions as _get_modern_tools
+    tools = list(_get_modern_tools())
+
+    # Legacy compatibility definitions
+    tools.extend([
         ToolDefinition(
             name="browse_page",
             description="Navigate a browser to a URL and extract text content from the target web page.",
@@ -27,7 +32,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ),
         ToolDefinition(
             name="open_browser",
-            description="Open a web browser window to view a URL or webpage (e.g. https://google.com). Do NOT use this tool for local desktop applications like Blender, Rhino, or code editors; use open_app instead.",
+            description="Open a web browser window to view a URL or webpage (e.g. https://google.com).",
             permission_tier="LOW_RISK_WRITE",
             required_permissions=["browser.open"],
             idempotent=False,
@@ -41,19 +46,20 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
                 )
             ]
         )
-    ]
+    ])
+    return tools
 
+# Legacy compatibility handlers
 async def execute_browse_page(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
     url = args.get("url")
     if not url:
         raise ValueError("Missing 'url' argument")
     selector = args.get("selector", "body")
-
     try:
-        from nexus_ai.automation.browser import BrowserAutomation
-        browser = BrowserAutomation()
-        nav_res = await browser.navigate(url)
-        content = await browser.extract_content(selector)
+        from nexus_ai.browser.browser_manager import browser_manager
+        session = await browser_manager.get_or_create_session()
+        nav_res = await session.navigate(url)
+        content = await session.extract_text(selector)
         return {
             "url": url,
             "navigation": nav_res,
@@ -69,15 +75,15 @@ async def execute_browse_page(args: Dict[str, Any], workspace_root: str = None) 
 
 async def execute_open_browser(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
     url = args.get("url") or "https://google.com"
-    import webbrowser
-    import asyncio
     try:
-        loop = asyncio.get_event_loop()
-        opened = await loop.run_in_executor(None, webbrowser.open, url)
+        from nexus_ai.browser.browser_manager import browser_manager
+        session = await browser_manager.get_or_create_session()
+        nav_res = await session.navigate(url)
         return {
             "status": "success",
             "url": url,
-            "message": f"Successfully launched browser window for {url}"
+            "message": f"Successfully opened browser session for {url}",
+            "details": nav_res
         }
     except Exception as e:
         return {

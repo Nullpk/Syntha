@@ -65,6 +65,16 @@ class ToolRegistry:
                 self.register(tool_def, execute_browse_page)
             elif tool_def.name == "open_browser":
                 self.register(tool_def, execute_open_browser)
+            else:
+                def _make_handler(name: str):
+                    async def _b_handler(args: Dict[str, Any], ws: Optional[str] = None):
+                        import nexus_ai.browser.browser_tools as bt
+                        fn = getattr(bt, f"execute_{name}", None)
+                        if fn:
+                            return await fn(args, ws)
+                        raise NotImplementedError(f"No execution handler for browser tool '{name}'")
+                    return _b_handler
+                self.register(tool_def, _make_handler(tool_def.name))
 
         # CAD tools
         for tool_def in get_cad_tools_definitions():

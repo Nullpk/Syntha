@@ -39,25 +39,43 @@ class RealTrainingWorker:
         """
         import torch
 
-        instruction = row.get("instruction", "")
-        output = row.get("output", "")
-
-        # Format using model chat template if present
-        if hasattr(tokenizer, "apply_chat_template") and getattr(tokenizer, "chat_template", None):
-            try:
-                messages_prompt = [{"role": "user", "content": instruction}]
-                prompt_text = tokenizer.apply_chat_template(messages_prompt, tokenize=False, add_generation_prompt=True)
-                messages_full = [
-                    {"role": "user", "content": instruction},
-                    {"role": "assistant", "content": output}
-                ]
-                full_text = tokenizer.apply_chat_template(messages_full, tokenize=False, add_generation_prompt=False)
-            except Exception:
+        messages = row.get("messages")
+        if messages and isinstance(messages, list):
+            # Extract prompt messages and assistant output
+            prompt_msgs = [m for m in messages if m.get("role") != "assistant"]
+            assistant_msgs = [m for m in messages if m.get("role") == "assistant"]
+            instruction = "\n".join(m.get("content", "") for m in prompt_msgs)
+            output = assistant_msgs[-1].get("content", "") if assistant_msgs else ""
+            if hasattr(tokenizer, "apply_chat_template") and getattr(tokenizer, "chat_template", None):
+                try:
+                    prompt_text = tokenizer.apply_chat_template(prompt_msgs, tokenize=False, add_generation_prompt=True)
+                    full_text = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=False)
+                except Exception:
+                    prompt_text = f"### Instruction:\n{instruction}\n\n### Response:\n"
+                    full_text = prompt_text + f"{output}{tokenizer.eos_token or ''}"
+            else:
                 prompt_text = f"### Instruction:\n{instruction}\n\n### Response:\n"
                 full_text = prompt_text + f"{output}{tokenizer.eos_token or ''}"
         else:
-            prompt_text = f"### Instruction:\n{instruction}\n\n### Response:\n"
-            full_text = prompt_text + f"{output}{tokenizer.eos_token or ''}"
+            instruction = row.get("instruction", "")
+            output = row.get("output", "")
+
+            # Format using model chat template if present
+            if hasattr(tokenizer, "apply_chat_template") and getattr(tokenizer, "chat_template", None):
+                try:
+                    messages_prompt = [{"role": "user", "content": instruction}]
+                    prompt_text = tokenizer.apply_chat_template(messages_prompt, tokenize=False, add_generation_prompt=True)
+                    messages_full = [
+                        {"role": "user", "content": instruction},
+                        {"role": "assistant", "content": output}
+                    ]
+                    full_text = tokenizer.apply_chat_template(messages_full, tokenize=False, add_generation_prompt=False)
+                except Exception:
+                    prompt_text = f"### Instruction:\n{instruction}\n\n### Response:\n"
+                    full_text = prompt_text + f"{output}{tokenizer.eos_token or ''}"
+            else:
+                prompt_text = f"### Instruction:\n{instruction}\n\n### Response:\n"
+                full_text = prompt_text + f"{output}{tokenizer.eos_token or ''}"
 
         prompt_enc = tokenizer(prompt_text, truncation=True, max_length=self.config.max_seq_length)
         prompt_len = len(prompt_enc["input_ids"])
@@ -266,6 +284,32 @@ class RealTrainingWorker:
         if not val_ok:
             raise RuntimeError(f"Trained adapter failed verification check: {val_msg}")
 
+        # 8. Convert to llama.cpp GGUF LoRA artifact for deployment
+        from nexus_ai.forge.lora_converter import lora_converter
+        gguf_adapter_path = os.path.join(adapter_dir, "adapter.gguf")
+        conv_ok, conv_path, conv_meta = lora_converter.convert_peft_to_gguf(
+            adapter_dir=adapter_dir,
+            output_gguf_path=gguf_adapter_path,
+            architecture="qwen2"
+        )
+        if not conv_ok:
+            logger.warning(f"GGUF LoRA conversion notice: {conv_path}")
+
+        # Calculate artifact hashes
+        import hashlib
+        def _hash_file(p):
+            if not os.path.exists(p):
+                return None
+            h = hashlib.sha256()
+            with open(p, "rb") as fh:
+                while c := fh.read(65536):
+                    h.update(c)
+            return h.hexdigest()
+
+        val_meta["peft_weights_hash"] = _hash_file(os.path.join(adapter_dir, "adapter_model.safetensors"))
+        val_meta["gguf_adapter_path"] = gguf_adapter_path if conv_ok else None
+        val_meta["gguf_adapter_hash"] = _hash_file(gguf_adapter_path) if conv_ok else None
+
         # Clean GPU memory cache
         if hw["cuda_available"]:
             try:
@@ -276,6 +320,7 @@ class RealTrainingWorker:
         return {
             "status": "COMPLETED",
             "adapter_dir": adapter_dir,
+            "adapter_gguf_path": gguf_adapter_path if conv_ok else None,
             "final_train_loss": round(latest_loss, 4),
             "final_val_loss": round(val_loss, 4) if val_loss is not None else None,
             "total_steps": step_idx,

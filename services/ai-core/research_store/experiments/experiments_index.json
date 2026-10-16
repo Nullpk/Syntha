@@ -26,6 +26,8 @@
         "device": "NVIDIA RTX 4060 Class"
       },
       "status": "completed",
+      "evidence_status": "INCOMPLETE_EVIDENCE",
+      "audit_notes": "Audited legacy record: 0.0s duration, empty loss history, unverified optimizer steps.",
       "start_time": 1792079096.6192052,
       "end_time": 1792079096.6213868,
       "duration_seconds": 0.0,
@@ -84,6 +86,8 @@
         "device": "NVIDIA RTX 4060 Class"
       },
       "status": "completed",
+      "evidence_status": "INCOMPLETE_EVIDENCE",
+      "audit_notes": "Audited legacy record: 0.0s duration, empty loss history, unverified optimizer steps.",
       "start_time": 1792079132.9095244,
       "end_time": 1792079132.9113843,
       "duration_seconds": 0.0,

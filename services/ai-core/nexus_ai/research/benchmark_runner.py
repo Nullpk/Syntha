@@ -188,13 +188,12 @@ class BenchmarkRunner:
                 code = code_match.group(1).strip()
 
             if task.verification_code:
-                try:
-                    scope = {}
-                    exec(code, scope)
-                    exec(task.verification_code, scope)
+                from nexus_ai.security.sandbox import sandbox_runner
+                success, error_msg = sandbox_runner.execute_and_verify(code, task.verification_code)
+                if success:
                     return (True, None, True, None)
-                except Exception as e:
-                    return (False, None, False, f"Verification code assertion failed: {e}")
+                else:
+                    return (False, None, False, f"Verification code assertion failed: {error_msg}")
 
             return (True, None, True, None)
 

@@ -40,23 +40,21 @@ class DeterministicRewardEvaluator:
                 details={"error": f"SyntaxError: {str(e)}"}
             )
 
-        # Execute test sandbox
-        try:
-            scope = {}
-            exec(candidate_code, scope)
-            exec(unit_test_code, scope)
+        from nexus_ai.security.sandbox import sandbox_runner
+        success, error_msg = sandbox_runner.execute_and_verify(candidate_code, unit_test_code)
+        if success:
             return RewardSignal(
                 task_id="code_reward",
                 reward_value=1.0,
-                verifier_name="python_exec_sandbox",
+                verifier_name="isolated_sandbox",
                 details={"status": "all_tests_passed"}
             )
-        except Exception as e:
+        else:
             return RewardSignal(
                 task_id="code_reward",
                 reward_value=0.0,
-                verifier_name="python_exec_sandbox",
-                details={"status": "test_failed", "error": str(e)}
+                verifier_name="isolated_sandbox",
+                details={"status": "test_failed", "error": error_msg}
             )
 
     def evaluate_tool_reward(

@@ -39,14 +39,19 @@ class TrainingJob(BaseModel):
     total_epochs: int = 3
     current_step: int = 0
     total_steps: int = 0
+    optimizer_steps: int = 0
     train_loss: Optional[float] = None
     eval_loss: Optional[float] = None
+    train_loss_history: List[float] = Field(default_factory=list)
+    val_loss_history: List[float] = Field(default_factory=list)
     learning_rate: Optional[float] = None
     vram_allocated_gb: Optional[float] = None
     vram_peak_gb: Optional[float] = None
     trainable_params: Optional[int] = None
     all_params: Optional[int] = None
     adapter_path: Optional[str] = None
+    adapter_gguf_path: Optional[str] = None
+    hardware_snapshot: Dict[str, Any] = Field(default_factory=dict)
     error: Optional[str] = None
     created_at: float = Field(default_factory=time.time)
     completed_at: Optional[float] = None
@@ -204,8 +209,16 @@ class FineTuningTrainer:
                 job.current_step = update["step"]
             if "total_steps" in update:
                 job.total_steps = update["total_steps"]
-            if "train_loss" in update:
+            if "optimizer_steps" in update:
+                job.optimizer_steps = update["optimizer_steps"]
+            if "train_loss" in update and update["train_loss"] is not None:
                 job.train_loss = update["train_loss"]
+                job.train_loss_history.append(update["train_loss"])
+            if "val_loss" in update and update["val_loss"] is not None:
+                job.eval_loss = update["val_loss"]
+                job.val_loss_history.append(update["val_loss"])
+            if "learning_rate" in update:
+                job.learning_rate = update["learning_rate"]
             if "vram_allocated_gb" in update:
                 job.vram_allocated_gb = update["vram_allocated_gb"]
             if "vram_peak_gb" in update:
@@ -226,8 +239,11 @@ class FineTuningTrainer:
             elif result.get("status") == "COMPLETED":
                 job.status = TrainingJobStatus.COMPLETED
                 job.adapter_path = result.get("adapter_dir")
+                job.adapter_gguf_path = result.get("adapter_gguf_path")
                 job.train_loss = result.get("final_train_loss")
-                job.eval_loss = None # Real validation loss is only populated if evaluation dataset was evaluated
+                job.eval_loss = result.get("final_val_loss")
+                job.optimizer_steps = result.get("optimizer_steps", job.optimizer_steps)
+                job.trainable_params = result.get("trainable_params", job.trainable_params)
             job.completed_at = time.time()
             self.save_job(job)
         except asyncio.CancelledError:

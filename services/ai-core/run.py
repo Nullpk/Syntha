@@ -1,9 +1,14 @@
+import sys
+import os
+import asyncio
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+
 import uvicorn
 from nexus_ai.main import app
 import multiprocessing
 import threading
-import sys
-import os
 import atexit
 import subprocess
 import time
@@ -91,7 +96,7 @@ if __name__ == "__main__":
     is_dev = os.environ.get("TAURI_SIDECAR") != "true"
     if is_dev:
         ai_src_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "nexus_ai"))
-        uvicorn.run("nexus_ai.main:app", host="127.0.0.1", port=8000, reload=True, reload_dirs=[ai_src_dir])
+        uvicorn.run("nexus_ai.main:app", host="127.0.0.1", port=8000, reload=True, reload_dirs=[ai_src_dir], loop="none")
     else:
-        uvicorn.run(app, host="127.0.0.1", port=8000)
+        uvicorn.run(app, host="127.0.0.1", port=8000, loop="none")
 

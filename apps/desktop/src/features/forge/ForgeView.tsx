@@ -55,12 +55,49 @@ export function ForgeView() {
   const [hypoExpectedVal, setHypoExpectedVal] = useState(65.0);
   const [hypoDesign, setHypoDesign] = useState('');
 
+  const [activeDeployment, setActiveDeployment] = useState<any | null>(null);
+  const [isPromoting, setIsPromoting] = useState<string | null>(null);
+
   const fetchStats = async () => {
     try {
       const data = await api.getForgeStats();
-      if (data) setStats(data);
+      if (data) {
+        setStats(data);
+        if (data.active_deployment) {
+          setActiveDeployment(data.active_deployment);
+        } else {
+          setActiveDeployment(null);
+        }
+      }
     } catch (e) {
       console.warn('Forge stats offline', e);
+    }
+  };
+
+  const handlePromoteAdapter = async (adapterPath: string, modelId: string = 'nullpk-fine-tuned') => {
+    setIsPromoting(adapterPath);
+    try {
+      const res = await api.promoteModel(adapterPath, modelId, 'nullpk');
+      if (res?.promotion?.status === 'PROMOTED') {
+        alert('Model adapter promoted and loaded into active inference runtime!');
+      } else {
+        alert(`Promotion decision: ${res?.promotion?.status}`);
+      }
+      refreshAll();
+    } catch (e: any) {
+      alert(`Promotion failed: ${e.message}`);
+    } finally {
+      setIsPromoting(null);
+    }
+  };
+
+  const handleRollback = async () => {
+    try {
+      const res = await api.rollbackModel();
+      alert(`Rollback status: ${res?.status}`);
+      refreshAll();
+    } catch (e: any) {
+      alert(`Rollback error: ${e.message}`);
     }
   };
 
@@ -676,9 +713,38 @@ export function ForgeView() {
             </div>
           )}
 
-          {/* Tab 7: Training */}
+          {/* Tab 7: Training & Deployment */}
           {activeTab === 'training' && (
-            <div className="space-y-3">
+            <div className="space-y-4">
+              {/* Active Deployment Card */}
+              <Card className="p-4 bg-[var(--bg-surface-elevated)] border-[var(--accent-border)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[12px]">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-[11px] uppercase tracking-wider text-[var(--accent-primary)]">
+                      Active Model Deployment
+                    </span>
+                    <Badge variant={activeDeployment?.load_status === 'ACTIVE' ? 'success' : 'neutral'}>
+                      {activeDeployment?.load_status || 'BASE_ONLY'}
+                    </Badge>
+                  </div>
+                  <div className="font-mono text-[13px] font-bold text-[var(--text-primary)] mt-0.5">
+                    {activeDeployment?.adapter_id ? `Fine-Tuned Adapter: ${activeDeployment.adapter_id}` : 'Nullpk Baseline (Pretrained GGUF)'}
+                  </div>
+                  <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
+                    Base: {activeDeployment?.base_artifact ? activeDeployment.base_artifact.split(/[/\\]/).pop() : 'nullpk-3b.gguf'} • Runtime: Native GPU (Offloaded)
+                  </div>
+                </div>
+                {activeDeployment?.load_status === 'ACTIVE' && (
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    onClick={handleRollback}
+                  >
+                    Rollback to Base
+                  </Button>
+                )}
+              </Card>
+
               <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
                 QLoRA Training Jobs History
               </h4>
@@ -688,19 +754,47 @@ export function ForgeView() {
                 </Card>
               ) : (
                 <div className="space-y-2">
-                  {trainingJobs.map((job, idx) => (
-                    <Card key={idx} className="p-4 flex items-center justify-between text-[12px]">
-                      <div>
-                        <div className="font-mono font-medium text-[var(--text-primary)]">{job.job_id}</div>
-                        <div className="text-[11px] text-[var(--text-muted)]">
-                          Epochs: {job.epochs} • Final Loss: {job.final_loss?.toFixed(4) || 'Pending'}
+                  {trainingJobs.map((job, idx) => {
+                    const jId = job.id || job.job_id;
+                    const jEpochs = job.total_epochs || job.epochs || 3;
+                    const jLoss = job.train_loss !== undefined && job.train_loss !== null 
+                      ? job.train_loss.toFixed(4) 
+                      : (job.final_loss?.toFixed(4) || 'Pending');
+                    const jSteps = job.optimizer_steps || job.current_step || 0;
+                    const adapterPath = job.adapter_path || job.metadata?.adapter_dir;
+
+                    return (
+                      <Card key={idx} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[12px]">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-medium text-[var(--text-primary)]">{jId}</span>
+                            <Badge variant={job.status === 'COMPLETED' ? 'success' : job.status === 'TRAINING' ? 'accent' : 'neutral'}>
+                              {job.status}
+                            </Badge>
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)] mt-1 font-mono">
+                            Epochs: {jEpochs} • Optimizer Steps: {jSteps} • Train Loss: {jLoss} {job.eval_loss ? `• Eval Loss: ${job.eval_loss.toFixed(4)}` : ''}
+                          </div>
+                          {adapterPath && (
+                            <div className="text-[10px] text-[var(--text-muted)] font-mono mt-0.5 truncate max-w-lg">
+                              Adapter: {adapterPath}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                      <Badge variant={job.status === 'COMPLETED' ? 'success' : 'accent'}>
-                        {job.status}
-                      </Badge>
-                    </Card>
-                  ))}
+
+                        {job.status === 'COMPLETED' && adapterPath && (
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={isPromoting === adapterPath}
+                            onClick={() => handlePromoteAdapter(adapterPath, `nullpk-lora-${jId}`)}
+                          >
+                            {isPromoting === adapterPath ? 'Validating...' : 'Promote & Deploy'}
+                          </Button>
+                        )}
+                      </Card>
+                    );
+                  })}
                 </div>
               )}
             </div>

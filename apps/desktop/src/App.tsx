@@ -11,6 +11,7 @@ import { ModelsView } from './features/models/ModelsView';
 import { MemoryView } from './features/memory/MemoryView';
 import { McpView } from './features/mcp/McpView';
 import { WorkspaceView } from './features/workspace/WorkspaceView';
+import { NexusBrowserView } from './features/browser/NexusBrowserView';
 import { SettingsView } from './features/settings/SettingsView';
 import { invoke } from '@tauri-apps/api/core';
 import { api, ApiError } from './services/api';
@@ -760,6 +761,8 @@ export default function App() {
           {activeView === 'mcp' && <McpView />}
 
           {activeView === 'projects' && <WorkspaceView />}
+
+          {activeView === 'browser' && <NexusBrowserView />}
 
           {activeView === 'settings' && (
             <SettingsView

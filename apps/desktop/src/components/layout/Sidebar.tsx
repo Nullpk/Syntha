@@ -13,12 +13,13 @@ import {
   ChevronLeft, 
   ChevronRight,
   Database,
-  Terminal
+  Terminal,
+  Globe
 } from 'lucide-react';
 import { cn } from '../ui/Button';
 import { Badge } from '../ui/Badge';
 
-export type NavItemKey = 'chat' | 'agents' | 'forge' | 'models' | 'memory' | 'mcp' | 'projects' | 'settings';
+export type NavItemKey = 'chat' | 'agents' | 'forge' | 'models' | 'memory' | 'mcp' | 'projects' | 'settings' | 'browser';
 
 export interface NavItem {
   key: NavItemKey;
@@ -53,6 +54,7 @@ export function Sidebar({
       title: 'WORKSPACE',
       items: [
         { key: 'projects', label: 'Projects & Files', icon: Folder },
+        { key: 'browser', label: 'Nexus Browser', icon: Globe, badge: 'Auto' },
       ]
     },
     {

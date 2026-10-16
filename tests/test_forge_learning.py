@@ -209,8 +209,8 @@ async def test_model_promoter_and_rollback(temp_dir):
     report_good = await evaluator.evaluate_models(
         candidate_provider=high_provider,
         baseline_provider=low_provider,
-        candidate_model_id="candidate-adapter",
-        baseline_model_id="baseline-base"
+        candidate_model_id="nullpk-1.5b-adapter",
+        baseline_model_id="nullpk-1.5b"
     )
 
     # Create dummy valid adapter directory that passes validation
@@ -218,13 +218,14 @@ async def test_model_promoter_and_rollback(temp_dir):
     os.makedirs(adapter_dir, exist_ok=True)
     with open(os.path.join(adapter_dir, "adapter_config.json"), "w") as f:
         json.dump({"base_model_name_or_path": "Qwen/Qwen2.5-Coder-1.5B-Instruct", "r": 16, "lora_alpha": 32}, f)
-    # Write 150KB to pass size threshold
-    header_data = json.dumps({"weight_tensor": {"dtype": "F16", "shape": [16, 16], "data_offsets": [0, 512]}}).encode("utf-8")
-    header_len = len(header_data)
-    with open(os.path.join(adapter_dir, "adapter_model.safetensors"), "wb") as f:
-        f.write(header_len.to_bytes(8, "little"))
-        f.write(header_data)
-        f.write(b"\x00" * (150 * 1024))
+
+    import torch
+    from safetensors.torch import save_file
+    dummy_tensors = {
+        "base_model.model.model.layers.0.self_attn.q_proj.lora_A.weight": torch.zeros((16, 1536), dtype=torch.float32),
+        "base_model.model.model.layers.0.self_attn.q_proj.lora_B.weight": torch.zeros((1536, 16), dtype=torch.float32),
+    }
+    save_file(dummy_tensors, os.path.join(adapter_dir, "adapter_model.safetensors"))
 
     # Promote candidate
     prom_rec = promoter.promote_candidate(report_good, adapter_path=adapter_dir)

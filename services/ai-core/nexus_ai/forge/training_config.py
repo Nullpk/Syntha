@@ -6,8 +6,8 @@ from pydantic import BaseModel, Field
 GGUF_TO_HF_BASE_MODELS: Dict[str, str] = {
     "nullpk-1.5b.gguf": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
     "nullpk-1.5b": "Qwen/Qwen2.5-Coder-1.5B-Instruct",
-    "nullpk-3b.gguf": "Qwen/Qwen2.5-Coder-3B-Instruct",
-    "nullpk-3b": "Qwen/Qwen2.5-Coder-3B-Instruct",
+    "nullpk-3b.gguf": "Qwen/Qwen2.5-3B-Instruct",
+    "nullpk-3b": "Qwen/Qwen2.5-3B-Instruct",
     "nullpk": "Qwen/Qwen2.5-Coder-1.5B-Instruct"
 }
 

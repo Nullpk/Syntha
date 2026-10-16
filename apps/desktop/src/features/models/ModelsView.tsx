@@ -40,10 +40,17 @@ export function ModelsView({
   const [searchQuery, setSearchQuery] = useState('');
   const [loadingModel, setLoadingModel] = useState<string | null>(null);
   const [hardware, setHardware] = useState<any>(null);
+  const [activeDeployment, setActiveDeployment] = useState<any | null>(null);
 
   useEffect(() => {
     api.getSystemHardware().then((hw) => {
       if (hw) setHardware(hw);
+    }).catch(() => {});
+
+    api.getForgeStats().then((st) => {
+      if (st?.active_deployment) {
+        setActiveDeployment(st.active_deployment);
+      }
     }).catch(() => {});
   }, []);
 
@@ -178,9 +185,13 @@ export function ModelsView({
                   <span className="text-[11px] font-semibold text-[var(--accent-primary)] uppercase tracking-wider">
                     Currently Active Model
                   </span>
-                  <Badge variant="success" size="sm">Loaded In-Process</Badge>
+                  <Badge variant={activeDeployment?.load_status === 'ACTIVE' ? 'accent' : 'success'} size="sm">
+                    {activeDeployment?.load_status === 'ACTIVE' ? 'Fine-Tuned Offloaded' : 'Loaded In-Process'}
+                  </Badge>
                 </div>
-                <h3 className="nexus-h2 text-[15px] font-mono mt-0.5">{activeModel}</h3>
+                <h3 className="nexus-h2 text-[15px] font-mono mt-0.5">
+                  {activeDeployment?.adapter_id ? `${activeModel} + Adapter: ${activeDeployment.adapter_id}` : activeModel}
+                </h3>
               </div>
             </div>
             <div className="sm:text-right text-[12px] text-[var(--text-muted)]">

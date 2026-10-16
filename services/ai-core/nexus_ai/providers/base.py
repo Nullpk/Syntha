@@ -12,6 +12,7 @@ class ChatRequest(BaseModel):
     temperature: float = 0.7
     max_tokens: Optional[int] = None
     stream: bool = False
+    metadata: Optional[Dict[str, Any]] = None
 
 class ChatResponse(BaseModel):
     model_config = ConfigDict(extra="allow")

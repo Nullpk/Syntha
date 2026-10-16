@@ -1,7 +1,15 @@
 import os
+import sys
+import asyncio
+import logging
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+
+logger = logging.getLogger("nexus_ai")
+
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
-import asyncio
 
 # Native zero-dependency .env loader
 _env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".env"))
@@ -543,14 +551,216 @@ async def generate_plan(request: PlanRequest):
     plan = await planner.create_plan(request.objective)
     return {"plan": plan}
 
+# ==========================================
+# NEXUS BROWSER ENGINE API ENDPOINTS (V6.1)
+# ==========================================
+from nexus_ai.browser.browser_manager import browser_manager, BrowserControlMode
+from nexus_ai.browser.browser_security import browser_security
+
+class BrowserNavigateRequest(BaseModel):
+    url: str
+
+class BrowserTabActionRequest(BaseModel):
+    tab_id: Optional[str] = None
+    url: Optional[str] = None
+
+class BrowserModeRequest(BaseModel):
+    mode: str  # "AGENT_CONTROL", "USER_CONTROL"
+
+class BrowserApprovalRequest(BaseModel):
+    approval_id: str
+    approved: bool
+
+class BrowserInteractRequest(BaseModel):
+    action: str
+    selector: Optional[str] = None
+    value: Optional[str] = None
+    text: Optional[str] = None
+    key: Optional[str] = None
+    x: Optional[int] = None
+    y: Optional[int] = None
+    direction: Optional[str] = "down"
+    amount: Optional[int] = 400
+    press_enter: Optional[bool] = False
+
+@app.get("/browser/status")
+async def get_browser_status():
+    return browser_manager.get_status()
+
+@app.post("/browser/session/launch")
+async def launch_browser_session(request: Optional[BrowserNavigateRequest] = None):
+    try:
+        session = await browser_manager.get_or_create_session()
+        target_url = request.url if (request and request.url) else "https://duckduckgo.com"
+        await session.navigate(target_url)
+        return {"status": "success", "browser": browser_manager.get_status()}
+    except Exception as e:
+        import traceback
+        tb = traceback.format_exc()
+        logger.error(f"Error launching browser session:\n{tb}")
+        return JSONResponse(status_code=500, content={"error": str(e), "traceback": tb})
+
+@app.post("/browser/session/close")
+async def close_browser_session():
+    try:
+        await browser_manager.close_session()
+        return {"status": "success", "message": "Browser session closed."}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/browser/navigate")
+async def browser_navigate(request: BrowserNavigateRequest):
+    try:
+        session = await browser_manager.get_or_create_session()
+        result = await session.navigate(request.url)
+        return result
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.get("/browser/screenshot")
+async def get_browser_screenshot(quality: int = 75, full_page: bool = False):
+    if not browser_manager.session or not browser_manager.engine or not browser_manager.engine.context:
+        return {"image_base64": None, "metadata": None}
+    try:
+        session = await browser_manager.get_or_create_session()
+        b64_img, meta = await session.capture_screenshot(quality=quality, full_page=full_page)
+        return {"image_base64": b64_img, "metadata": meta}
+    except Exception as e:
+        logger.warning(f"Error getting screenshot: {e}")
+        return {"image_base64": None, "metadata": None}
+
+@app.get("/browser/tabs")
+async def get_browser_tabs():
+    if not browser_manager.session or not browser_manager.engine or not browser_manager.engine.context:
+        return {"tabs": [], "active_tab_id": None}
+    try:
+        session = await browser_manager.get_or_create_session()
+        tabs = await session.get_all_tabs()
+        return {"tabs": tabs, "active_tab_id": session.active_tab_id}
+    except Exception as e:
+        return {"tabs": [], "active_tab_id": None}
+
+@app.post("/browser/tabs/new")
+async def new_browser_tab(request: Optional[BrowserTabActionRequest] = None):
+    try:
+        session = await browser_manager.get_or_create_session()
+        url = request.url if request else None
+        tab = await session.new_tab(url)
+        return tab
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.post("/browser/tabs/switch")
+async def switch_browser_tab(request: BrowserTabActionRequest):
+    if not request.tab_id:
+        raise HTTPException(status_code=400, detail="Missing tab_id")
+    try:
+        session = await browser_manager.get_or_create_session()
+        return await session.switch_tab(request.tab_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/browser/tabs/close")
+async def close_browser_tab(request: BrowserTabActionRequest):
+    if not request.tab_id:
+        raise HTTPException(status_code=400, detail="Missing tab_id")
+    try:
+        session = await browser_manager.get_or_create_session()
+        return await session.close_tab(request.tab_id)
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/browser/control/mode")
+async def set_browser_control_mode(request: BrowserModeRequest):
+    try:
+        mode_enum = BrowserControlMode(request.mode)
+        browser_manager.set_mode(mode_enum)
+        return {"status": "success", "mode": mode_enum.value}
+    except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+@app.post("/browser/approval/resolve")
+async def resolve_browser_approval(request: BrowserApprovalRequest):
+    resolved = browser_manager.resolve_approval(request.approval_id, request.approved)
+    return {"status": "resolved", "approved": resolved}
+
+@app.post("/browser/action")
+async def execute_browser_interaction(request: BrowserInteractRequest):
+    try:
+        session = await browser_manager.get_or_create_session()
+        act = request.action.lower()
+        if act == "click":
+            return await session.click(selector=request.selector, x=request.x, y=request.y)
+        elif act == "double_click":
+            return await session.double_click(selector=request.selector or "")
+        elif act == "hover":
+            return await session.hover(selector=request.selector or "")
+        elif act == "fill":
+            return await session.fill(selector=request.selector or "", value=request.value or "")
+        elif act == "type":
+            return await session.type_text(selector=request.selector, text=request.text or "", press_enter=bool(request.press_enter))
+        elif act == "press_key":
+            return await session.press_key(key=request.key or "Enter")
+        elif act == "scroll":
+            return await session.scroll(direction=request.direction or "down", amount=request.amount or 400)
+        elif act == "back":
+            return await session.go_back()
+        elif act == "forward":
+            return await session.go_forward()
+        elif act == "reload":
+            return await session.reload()
+        else:
+            raise HTTPException(status_code=400, detail=f"Unsupported browser action: {request.action}")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/browser/dom")
+async def get_browser_dom(selector: str = "body"):
+    if not browser_manager.session or not browser_manager.engine or not browser_manager.engine.context:
+        return {"selector": selector, "content": ""}
+    try:
+        session = await browser_manager.get_or_create_session()
+        text = await session.extract_text(selector)
+        return {"selector": selector, "content": text}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+@app.get("/browser/observation")
+async def get_browser_observation():
+    if not browser_manager.session or not browser_manager.engine or not browser_manager.engine.context:
+        return {"title": "", "text_content": "", "interactive_elements": [], "text_summary": ""}
+    try:
+        session = await browser_manager.get_or_create_session()
+        obs = await session.get_observation()
+        return obs
+    except Exception as e:
+        return {"title": "", "text_content": "", "interactive_elements": [], "text_summary": ""}
+
+@app.get("/browser/activity")
+async def get_browser_activity():
+    if not browser_manager.session or not browser_manager.engine:
+        return {"history": [], "console_errors": [], "network_failures": [], "downloads": []}
+    try:
+        session = await browser_manager.get_or_create_session()
+        return {
+            "history": session.get_action_history(),
+            "console_errors": session.engine.get_console_errors(),
+            "network_failures": session.engine.get_network_failures(),
+            "downloads": session.downloads
+        }
+    except Exception as e:
+        return {"history": [], "console_errors": [], "network_failures": [], "downloads": []}
+
+# Backward compatibility route for legacy callers
 @app.post("/automation/browser")
-async def browser_action(request: BrowserRequest):
+async def legacy_browser_action(request: BrowserRequest):
+    session = await browser_manager.get_or_create_session()
     if request.action == "navigate":
-        return await browser.navigate(request.url)
+        return await session.navigate(request.url or "https://google.com")
     elif request.action == "click":
-        return await browser.click(request.selector)
+        return await session.click(selector=request.selector)
     elif request.action == "extract":
-        content = await browser.extract_content(request.selector or "body")
+        content = await session.extract_text(request.selector or "body")
         return {"content": content}
     raise HTTPException(status_code=400, detail="Unknown browser action")
 
@@ -927,6 +1137,9 @@ async def get_forge_stats():
             "created_at": t.created_at
         })
 
+    dep = model_promoter.get_active_deployment()
+    active_dep_dict = dep.model_dump() if dep else None
+
     return {
         "total_examples": len(trajs),
         "verified_examples": verified_count,
@@ -937,6 +1150,8 @@ async def get_forge_stats():
         "current_loss": current_loss,
         "intelligence_score": None,
         "active_adapter": model_promoter.active_adapter,
+        "active_deployment": active_dep_dict,
+        "fine_tuned_active": bool(model_promoter.active_adapter),
         "recent_activity": recent_activity
     }
 
@@ -1053,6 +1268,7 @@ async def get_forge_hardware():
 class EvaluateModelsRequest(BaseModel):
     candidate_model_id: str
     baseline_model_id: str = "nullpk"
+    candidate_adapter_path: Optional[str] = None
 
 @app.post("/forge/evaluate")
 async def evaluate_models_endpoint(req: EvaluateModelsRequest):
@@ -1062,7 +1278,8 @@ async def evaluate_models_endpoint(req: EvaluateModelsRequest):
         candidate_provider=candidate_p,
         baseline_provider=baseline_p,
         candidate_model_id=req.candidate_model_id,
-        baseline_model_id=req.baseline_model_id
+        baseline_model_id=req.baseline_model_id,
+        candidate_adapter_path=req.candidate_adapter_path
     )
     return {"report": report.dict()}
 
@@ -1079,7 +1296,8 @@ async def promote_model_endpoint(req: PromoteModelRequest):
         candidate_provider=candidate_p,
         baseline_provider=baseline_p,
         candidate_model_id=req.candidate_model_id,
-        baseline_model_id=req.baseline_model_id
+        baseline_model_id=req.baseline_model_id,
+        candidate_adapter_path=req.adapter_path
     )
     record = model_promoter.promote_candidate(report, req.adapter_path)
     return {"promotion": record.dict()}
