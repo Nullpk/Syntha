@@ -51,6 +51,18 @@ export function NexusBrowserView({
     executeAction('click', { x, y });
   };
 
+  const handleKeyPress = (key: string) => {
+    executeAction('press_key', { key });
+  };
+
+  const handleType = (text: string, press_enter?: boolean) => {
+    executeAction('type', { text, press_enter: Boolean(press_enter) });
+  };
+
+  const handleScroll = (direction: 'up' | 'down' | 'left' | 'right', amount?: number) => {
+    executeAction('scroll', { direction, amount: amount ?? 400 });
+  };
+
   const handleInteractElement = (selectorOrRef: string) => {
     executeAction('click', { selector: selectorOrRef });
   };
@@ -91,6 +103,9 @@ export function NexusBrowserView({
           isLoading={isLoading || isNavigating}
           interactiveElements={interactiveElements}
           onUserClick={handleUserClick}
+          onKeyPress={handleKeyPress}
+          onType={handleType}
+          onScroll={handleScroll}
           onLaunch={() => launch()}
         />
 
