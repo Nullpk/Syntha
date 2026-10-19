@@ -284,8 +284,15 @@ class ApiClient {
     return this.get('/agent/tasks');
   }
 
-  public async createTask(title: string, prompt: string, policy: string = 'LOCAL_PREFERRED'): Promise<any> {
-    return this.post('/agent/tasks/create', { title, prompt, policy });
+  public async createTask(title: string, prompt?: string, policy: string = 'SUPERVISED'): Promise<any> {
+    const obj = prompt || title;
+    return this.post('/agent/tasks/create', {
+      objective: obj,
+      title,
+      prompt: obj,
+      mode: policy,
+      policy
+    });
   }
 
   public async getTask(taskId: string): Promise<any> {
@@ -411,6 +418,10 @@ class ApiClient {
 
   public async submitTraining(config: any): Promise<any> {
     return this.post('/forge/train/submit', config);
+  }
+
+  public async cancelTrainingJob(jobId: string): Promise<any> {
+    return this.post(`/forge/train/jobs/${jobId}/cancel`, {});
   }
 
   public async promoteModel(adapter_path: string, candidate_model_id: string, baseline_model_id: string = 'nullpk'): Promise<any> {

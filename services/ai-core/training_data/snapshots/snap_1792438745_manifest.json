@@ -1,0 +1,32 @@
+{
+  "snapshot_id": "snap_1792438745",
+  "created_at": 1792438745.7414606,
+  "schema_version": "2.0.0",
+  "source_trajectory_ids": [
+    "traj_0cedb711732e",
+    "traj_dd1b617e1855",
+    "traj_392d888c25b8",
+    "traj_7c0e27fd37d3",
+    "traj_345902a9c593",
+    "traj_ee2f2090fe45",
+    "traj_7df93bc352b7",
+    "traj_aeb9ceedd55d",
+    "traj_c2bc836cbd13",
+    "traj_f895c5ccfcb2",
+    "traj_b6ce521c9f1b",
+    "traj_02f0e22ac067"
+  ],
+  "train_count": 9,
+  "validation_count": 1,
+  "test_count": 2,
+  "train_path": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core\\training_data\\snapshots\\snap_1792438745_train.jsonl",
+  "validation_path": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core\\training_data\\snapshots\\snap_1792438745_eval.jsonl",
+  "test_path": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core\\training_data\\snapshots\\snap_1792438745_test.jsonl",
+  "train_hash": "4dd62409ad160f7f0bbd53aafdd19e69b7d9b66bd5b68ec2138ab347987257c8",
+  "validation_hash": "f6903e0762ce65347c4d4b30a3881db5aeb333c0c362286046013183e67c3dcb",
+  "test_hash": "874a59ed9ee2163ac4b59a8921ff72628a88a1ed2653f23ab8bbae66aaf92e0f",
+  "base_model_compatibility": "qwen2.5-coder / llama3",
+  "privacy_check_status": "PASSED",
+  "verification_status": "VERIFIED_ONLY",
+  "statistical_eval_enabled": true
+}

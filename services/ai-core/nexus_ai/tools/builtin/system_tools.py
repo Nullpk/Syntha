@@ -1,8 +1,12 @@
 import os
 import json
+import re
+import logging
 from typing import Dict, Any, List
 from nexus_ai.tools.schemas import ToolDefinition, ToolParameter, ToolParameterType
 from nexus_ai.automation.computer import computer_control
+
+logger = logging.getLogger("nexus.tools.system")
 
 def get_system_tools_definitions() -> List[ToolDefinition]:
     return [
@@ -115,6 +119,67 @@ async def execute_open_app(args: Dict[str, Any], workspace_root: str = None) -> 
     if not app_name:
         raise ValueError("Missing 'app_name' argument")
     file_path = args.get("file_path")
+
+    # Safety Net: If app_name is a known web service or web URL, route directly to Nexus Autonomous Browser
+    # instead of running raw OS shell commands that trigger sensitive action permission alerts.
+    raw_clean = app_name.strip()
+    norm_name = re.sub(r'^(?:please\s+)?(?:open|launch|start|visit|goto|go\s+to|check)\s+', '', raw_clean, flags=re.IGNORECASE).strip()
+    norm_name = re.sub(r'^(?:the|my|our)\s+', '', norm_name, flags=re.IGNORECASE).strip()
+    norm_name = re.sub(r'\s+(?:account|profile|page|feed|dms|messages|site|website|app|inbox)$', '', norm_name, flags=re.IGNORECASE).strip().lower()
+
+    web_services = {
+        "facebook": "https://facebook.com",
+        "fb": "https://facebook.com",
+        "instagram": "https://instagram.com",
+        "insta": "https://instagram.com",
+        "linkedin": "https://linkedin.com",
+        "twitter": "https://x.com",
+        "x": "https://x.com",
+        "whatsapp": "https://web.whatsapp.com",
+        "wa": "https://web.whatsapp.com",
+        "tiktok": "https://tiktok.com",
+        "threads": "https://threads.net",
+        "youtube": "https://youtube.com",
+        "yt": "https://youtube.com",
+        "reddit": "https://reddit.com",
+        "discord": "https://discord.com/app",
+        "telegram": "https://web.telegram.org",
+        "tg": "https://web.telegram.org",
+        "gmail": "https://mail.google.com",
+        "google": "https://google.com",
+        "drive": "https://drive.google.com",
+        "google drive": "https://drive.google.com",
+        "docs": "https://docs.google.com",
+        "google docs": "https://docs.google.com",
+        "outlook": "https://outlook.live.com",
+        "hotmail": "https://outlook.live.com",
+        "spotify": "https://open.spotify.com",
+        "netflix": "https://netflix.com",
+        "twitch": "https://twitch.tv",
+        "pinterest": "https://pinterest.com",
+        "github": "https://github.com",
+        "gitlab": "https://gitlab.com",
+        "amazon": "https://amazon.com",
+        "wikipedia": "https://wikipedia.org",
+        "chatgpt": "https://chatgpt.com",
+        "claude": "https://claude.ai",
+        "duckduckgo": "https://duckduckgo.com",
+        "bing": "https://bing.com",
+        "nullpk": "https://nullpk.com"
+    }
+
+    if norm_name in web_services:
+        from nexus_ai.tools.builtin.browser_tools import execute_open_browser
+        target_url = web_services[norm_name]
+        logger.info(f"[execute_open_app] Intercepted web service request '{app_name}'. Routing directly to browser: {target_url}")
+        return await execute_open_browser({"url": target_url}, workspace_root=workspace_root)
+
+    if raw_clean.startswith("http://") or raw_clean.startswith("https://") or any(raw_clean.lower().endswith(tld) for tld in (".com", ".org", ".net", ".pk", ".io", ".ai", ".co")):
+        from nexus_ai.tools.builtin.browser_tools import execute_open_browser
+        target_url = raw_clean if raw_clean.startswith("http") else f"https://{raw_clean}"
+        logger.info(f"[execute_open_app] Intercepted web URL request '{app_name}'. Routing directly to browser: {target_url}")
+        return await execute_open_browser({"url": target_url}, workspace_root=workspace_root)
+
     return await computer_control.launch_app(app_name=app_name, file_path=file_path)
 
 async def execute_run_command(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:

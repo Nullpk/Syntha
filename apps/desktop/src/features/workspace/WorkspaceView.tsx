@@ -55,27 +55,27 @@ export function WorkspaceView() {
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">
       {/* Top Header */}
-      <div className="h-12 px-6 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-main)] shrink-0">
-        <div className="flex items-center gap-3">
-          <h2 className="nexus-h2 text-[15px]">Projects & RAG Vector Indexer</h2>
+      <div className="h-auto min-h-12 py-2 px-3 sm:px-6 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-main)] shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <h2 className="nexus-h2 text-[14px] sm:text-[15px]">Projects & RAG Vector Indexer</h2>
           <Badge variant="neutral" size="sm">ChromaDB Store</Badge>
         </div>
       </div>
 
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-4xl mx-auto space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="max-w-4xl mx-auto space-y-4 sm:space-y-6">
           {/* Indexing Section */}
-          <Card className="p-5 space-y-4">
+          <Card className="p-4 sm:p-5 space-y-4">
             <div>
-              <h3 className="nexus-h2 text-[15px]">Index Workspace for Semantic Search</h3>
+              <h3 className="nexus-h2 text-[14px] sm:text-[15px]">Index Workspace for Semantic Search</h3>
               <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
                 Embed your codebase or project documentation locally to give Nexus agents deep semantic context.
               </p>
             </div>
 
             <form onSubmit={handleIndexDirectory} className="space-y-3">
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="text"
                   value={directoryPath}
@@ -89,6 +89,7 @@ export function WorkspaceView() {
                   type="submit"
                   disabled={isIndexing || !directoryPath.trim()}
                   icon={<HardDrive size={13} className={isIndexing ? 'animate-spin' : ''} />}
+                  className="shrink-0"
                 >
                   {isIndexing ? 'Indexing...' : 'Index Path'}
                 </Button>
@@ -104,15 +105,15 @@ export function WorkspaceView() {
           </Card>
 
           {/* Semantic Query Testing */}
-          <Card className="p-5 space-y-4">
+          <Card className="p-4 sm:p-5 space-y-4">
             <div>
-              <h3 className="nexus-h2 text-[15px]">Semantic Vector Query</h3>
+              <h3 className="nexus-h2 text-[14px] sm:text-[15px]">Semantic Vector Query</h3>
               <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
                 Search embeddings across all indexed local documents.
               </p>
             </div>
 
-            <form onSubmit={handleSearchRag} className="flex gap-2">
+            <form onSubmit={handleSearchRag} className="flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 value={searchQuery}
@@ -126,6 +127,7 @@ export function WorkspaceView() {
                 type="submit"
                 disabled={isSearching || !searchQuery.trim()}
                 icon={<Search size={13} className={isSearching ? 'animate-spin' : ''} />}
+                className="shrink-0"
               >
                 Search
               </Button>

@@ -452,10 +452,18 @@ export function ChatView({
   });
 
   return (
-    <div className="h-full flex overflow-hidden bg-[var(--bg-main)]">
+    <div className="h-full flex overflow-hidden bg-[var(--bg-main)] relative">
+      {/* Mobile Backdrop for Conversation History */}
+      {isDrawerOpen && (
+        <div
+          className="fixed inset-0 bg-black/50 backdrop-blur-sm z-30 md:hidden animate-in fade-in duration-150"
+          onClick={() => setIsDrawerOpen(false)}
+        />
+      )}
+
       {/* Collapsible Conversation History Drawer */}
       {isDrawerOpen && (
-        <aside className="w-64 border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col shrink-0 select-none animate-fadeIn">
+        <aside className="w-64 fixed md:relative inset-y-0 left-0 z-40 md:z-auto border-r border-[var(--border-subtle)] bg-[var(--bg-surface)] flex flex-col shrink-0 select-none shadow-xl md:shadow-none animate-in slide-in-from-left duration-200">
           {/* Top Header: New Chat Button */}
           <div className="p-3 border-b border-[var(--border-subtle)] space-y-2">
             <div className="flex items-center justify-between">
@@ -464,7 +472,7 @@ export function ChatView({
               </span>
               <button
                 onClick={() => setIsDrawerOpen(false)}
-                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 rounded-[var(--radius-xs)] hover:bg-[var(--bg-hover)] transition-colors"
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)] p-1 rounded-[var(--radius-xs)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                 title="Collapse history"
               >
                 <PanelLeftClose size={14} />
@@ -476,7 +484,12 @@ export function ChatView({
               size="sm"
               className="w-full justify-center gap-1.5 font-medium text-[12px] shadow-xs"
               icon={<Plus size={14} />}
-              onClick={onNewConversation}
+              onClick={() => {
+                onNewConversation?.();
+                if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                  setIsDrawerOpen(false);
+                }
+              }}
             >
               New Chat
             </Button>
@@ -518,7 +531,12 @@ export function ChatView({
                 return (
                   <div
                     key={conv.id}
-                    onClick={() => onSelectConversation?.(conv.id)}
+                    onClick={() => {
+                      onSelectConversation?.(conv.id);
+                      if (typeof window !== 'undefined' && window.innerWidth < 768) {
+                        setIsDrawerOpen(false);
+                      }
+                    }}
                     className={`group relative rounded-[var(--radius-sm)] px-2.5 py-2 text-[12px] cursor-pointer transition-all border ${
                       isActive
                         ? 'bg-[var(--bg-surface-elevated)] border-[var(--accent-border)] text-[var(--text-primary)] shadow-xs'
@@ -1326,15 +1344,17 @@ export function ChatView({
       {/* Right Side Panel: Nexus Browser (Collapsible & Resizable) */}
       {isBrowserOpen && (
         <aside
-          style={{ width: `${browserPanelWidth}px` }}
-          className={`h-full border-l border-[var(--border-subtle)] bg-[var(--bg-app)] flex flex-col relative shrink-0 z-10 ${
+          style={{
+            width: typeof window !== 'undefined' && window.innerWidth < 1024 ? '100%' : `${browserPanelWidth}px`
+          }}
+          className={`h-full border-l border-[var(--border-subtle)] bg-[var(--bg-app)] flex flex-col fixed inset-0 z-40 lg:relative lg:inset-auto lg:z-10 shadow-2xl lg:shadow-none shrink-0 ${
             isResizingBrowser ? 'select-none pointer-events-auto' : ''
           }`}
         >
-          {/* Resize Handle on the left border of the panel */}
+          {/* Resize Handle on the left border of the panel (Desktop only) */}
           <div
             onMouseDown={handleStartResizeBrowser}
-            className="absolute left-0 top-0 bottom-0 w-2 -ml-1 cursor-col-resize hover:bg-[var(--accent-primary)]/40 active:bg-[var(--accent-primary)] transition-colors z-30 group flex items-center justify-center"
+            className="hidden lg:flex absolute left-0 top-0 bottom-0 w-2 -ml-1 cursor-col-resize hover:bg-[var(--accent-primary)]/40 active:bg-[var(--accent-primary)] transition-colors z-30 group items-center justify-center"
             title="Drag to resize browser panel"
           >
             <div className="w-[2px] h-8 bg-[var(--border-subtle)] group-hover:bg-[var(--accent-primary)] rounded-full transition-colors" />

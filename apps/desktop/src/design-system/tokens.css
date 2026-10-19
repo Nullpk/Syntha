@@ -33,6 +33,12 @@
   --status-info: #7C3AED;
   --status-info-bg: rgba(124, 58, 237, 0.08);
 
+  /* Surface & Background Aliases */
+  --bg-app: #FAFAFA;
+  --bg-card: #FFFFFF;
+  --bg-subtle: rgba(0, 0, 0, 0.04);
+  --bg-elevated: #FFFFFF;
+
   /* Radius Tokens - Crisp & Refined */
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -80,6 +86,12 @@
   --status-error-bg: rgba(239, 68, 68, 0.12);
   --status-info: #8B5CF6;
   --status-info-bg: rgba(139, 92, 246, 0.14);
+
+  /* Surface & Background Aliases */
+  --bg-app: #0B0C0E;
+  --bg-card: #131418;
+  --bg-subtle: rgba(255, 255, 255, 0.045);
+  --bg-elevated: #18191E;
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
@@ -175,4 +187,15 @@ html, body, #app, #root {
 .nexus-mono {
   font-family: var(--font-mono);
   font-size: 12px;
+}
+
+/* Hide scrollbar for Chrome, Safari and Opera */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hide scrollbar for IE, Edge and Firefox */
+.no-scrollbar {
+  -ms-overflow-style: none;  /* IE and Edge */
+  scrollbar-width: none;  /* Firefox */
 }

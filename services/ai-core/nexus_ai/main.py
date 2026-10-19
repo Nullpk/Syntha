@@ -36,6 +36,7 @@ from nexus_ai.mcp.manager import MCPManager
 from nexus_ai.agent.memory import MemoryManager
 from nexus_ai.agent.router import IntelligenceRouter
 from nexus_ai.agent.planner import TaskPlanner
+from nexus_ai.agent.models import TaskStatus
 from nexus_ai.automation.browser import BrowserAutomation
 from nexus_ai.automation.computer import ComputerControl
 from nexus_ai.forge.distillation import forge
@@ -808,28 +809,9 @@ class CompileSkillRequest(BaseModel):
     skill_id: Optional[str] = None
     domain: str = "general"
 
-class SubmitTrainingRequest(BaseModel):
-    base_model: str = "nullpk-1.5b"
-    dataset_path: Optional[str] = None
-    num_epochs: int = 3
-    learning_rate: float = 2e-4
-
 @app.get("/forge/trajectories")
 async def list_forge_trajectories(limit: int = 50):
     return {"trajectories": [t.dict() for t in trajectory_recorder.list_trajectories(limit=limit)]}
-
-@app.post("/forge/dataset/curate")
-async def curate_forge_dataset():
-    snapshot = dataset_curator.curate_dataset()
-    if not snapshot:
-        return {"status": "empty", "message": "No eligible verified trajectories available to curate."}
-    return {
-        "status": "curated",
-        "snapshot_id": snapshot.snapshot_id,
-        "train_count": snapshot.train_count,
-        "eval_count": snapshot.eval_count,
-        "sha256": snapshot.sha256_hash
-    }
 
 @app.get("/forge/skills")
 async def list_forge_skills():
@@ -846,22 +828,6 @@ async def compile_forge_skill(req: CompileSkillRequest):
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
-@app.get("/forge/train/jobs")
-async def list_training_jobs():
-    return {"jobs": [j.dict() for j in finetuning_trainer.list_jobs()]}
-
-@app.post("/forge/train/submit")
-async def submit_training_job(req: SubmitTrainingRequest):
-    ds_path = req.dataset_path or os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "training_data", "distillation_pairs.jsonl"))
-    config = TrainingConfig(
-        base_model=req.base_model,
-        dataset_path=ds_path,
-        num_epochs=req.num_epochs,
-        learning_rate=req.learning_rate
-    )
-    job = await finetuning_trainer.submit_job(config)
-    return job.dict()
-
 # ==========================================
 # True Autonomous Agent Runtime Endpoints
 # ==========================================
@@ -869,10 +835,13 @@ from nexus_ai.agent.runtime import agent_runtime
 from nexus_ai.tools.registry import tool_registry
 
 class CreateTaskRequest(BaseModel):
-    objective: str
+    objective: Optional[str] = None
+    title: Optional[str] = None
+    prompt: Optional[str] = None
     workspace_root: Optional[str] = None
     model: str = "nullpk"
     mode: str = "SUPERVISED"
+    policy: Optional[str] = None
 
 class TaskApprovalResponse(BaseModel):
     approved: bool
@@ -882,12 +851,21 @@ async def create_agent_task(req: CreateTaskRequest):
     provider = providers.get(req.model, providers.get("nullpk", providers.get("openai")))
     if provider:
         agent_runtime.set_provider(provider)
+    target_obj = (req.objective or req.prompt or req.title or "").strip()
+    if not target_obj:
+        raise HTTPException(status_code=400, detail="Task objective, prompt, or title is required.")
+    target_mode = req.mode or req.policy or "SUPERVISED"
     task = await agent_runtime.create_task(
-        objective=req.objective,
+        objective=target_obj,
         workspace_root=req.workspace_root,
         model=req.model,
-        mode=req.mode
+        mode=target_mode
     )
+    # Automatically generate initial plan so steps are populated immediately
+    try:
+        task = await agent_runtime.plan_task(task.id)
+    except Exception as plan_err:
+        logger.warning(f"Auto-planning notice: {plan_err}")
     return task
 
 @app.post("/agent/tasks/{task_id}/plan")
@@ -900,8 +878,16 @@ async def plan_agent_task(task_id: str):
 
 @app.post("/agent/tasks/{task_id}/run")
 async def run_agent_task(task_id: str):
+    task = agent_runtime.get_task(task_id)
+    if not task:
+        raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    provider = providers.get(task.selected_model, providers.get("nullpk", providers.get("openai")))
+    if provider:
+        agent_runtime.set_provider(provider)
     try:
-        task = await agent_runtime.run_task(task_id)
+        # Run asynchronously in background so HTTP request does not timeout
+        asyncio.create_task(agent_runtime.run_task(task_id))
+        task.status = TaskStatus.RUNNING
         return task
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -1199,10 +1185,16 @@ async def execute_forge_skill(skill_id: str, req: SkillExecuteRequest):
 class CurateDatasetRequest(BaseModel):
     train_split_ratio: float = 0.8
     min_success_rate: float = 1.0
+    min_score: Optional[float] = None
+    max_examples: Optional[int] = None
+
+    class Config:
+        extra = "allow"
 
 @app.post("/forge/dataset/curate")
-async def curate_dataset_endpoint(req: CurateDatasetRequest):
-    snapshot = dataset_curator.curate_dataset(train_split_ratio=req.train_split_ratio)
+async def curate_dataset_endpoint(req: Optional[CurateDatasetRequest] = None):
+    ratio = req.train_split_ratio if req else 0.8
+    snapshot = dataset_curator.curate_dataset(train_split_ratio=ratio)
     if not snapshot:
         raise HTTPException(status_code=400, detail="No eligible verified demonstrations available to curate.")
     return {"snapshot": snapshot.dict()}
@@ -1226,11 +1218,14 @@ async def submit_training_job_endpoint(req: TrainSubmitRequest):
     data_path = req.dataset_path
     if not data_path:
         snapshots = dataset_curator.list_snapshots()
-        if snapshots:
-            data_path = snapshots[0].train_path
-        else:
+        for snap in snapshots:
+            if snap.train_path and os.path.exists(snap.train_path) and os.path.getsize(snap.train_path) > 0:
+                data_path = snap.train_path
+                break
+        if not data_path:
             base_dir = os.path.dirname(os.path.abspath(__file__))
-            default_p = os.path.abspath(os.path.join(base_dir, "..", "..", "training_data", "distillation_pairs.jsonl"))
+            ai_core_dir = os.path.dirname(base_dir)
+            default_p = os.path.abspath(os.path.join(ai_core_dir, "training_data", "distillation_pairs.jsonl"))
             if os.path.exists(default_p) and os.path.getsize(default_p) > 0:
                 data_path = default_p
 

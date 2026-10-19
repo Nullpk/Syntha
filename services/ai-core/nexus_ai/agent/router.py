@@ -118,28 +118,62 @@ class IntelligenceRouter:
         if local_match:
             return f"http://{local_match.group(1).rstrip(strip_chars)}"
 
-        # 3. Known web services (e.g. "open google", "open google in nexus", "open nullpk")
+        # 3. Known web services (e.g. "open google", "open my facebook", "check my linkedin", "visit youtube")
         known_web_services = {
-            "google": "https://google.com",
-            "nullpk": "https://nullpk.com",
+            "facebook": "https://facebook.com",
+            "fb": "https://facebook.com",
+            "instagram": "https://instagram.com",
+            "insta": "https://instagram.com",
+            "linkedin": "https://linkedin.com",
+            "twitter": "https://x.com",
+            "x": "https://x.com",
+            "whatsapp": "https://web.whatsapp.com",
+            "wa": "https://web.whatsapp.com",
+            "tiktok": "https://tiktok.com",
+            "threads": "https://threads.net",
             "youtube": "https://youtube.com",
-            "duckduckgo": "https://duckduckgo.com",
-            "bing": "https://bing.com",
-            "github": "https://github.com",
+            "yt": "https://youtube.com",
             "reddit": "https://reddit.com",
+            "discord": "https://discord.com/app",
+            "telegram": "https://web.telegram.org",
+            "tg": "https://web.telegram.org",
+            "gmail": "https://mail.google.com",
+            "google": "https://google.com",
+            "drive": "https://drive.google.com",
+            "google drive": "https://drive.google.com",
+            "docs": "https://docs.google.com",
+            "google docs": "https://docs.google.com",
+            "outlook": "https://outlook.live.com",
+            "hotmail": "https://outlook.live.com",
+            "spotify": "https://open.spotify.com",
+            "netflix": "https://netflix.com",
+            "twitch": "https://twitch.tv",
+            "pinterest": "https://pinterest.com",
+            "github": "https://github.com",
+            "gitlab": "https://gitlab.com",
+            "amazon": "https://amazon.com",
             "wikipedia": "https://wikipedia.org",
             "chatgpt": "https://chatgpt.com",
             "claude": "https://claude.ai",
-            "twitter": "https://x.com",
-            "amazon": "https://amazon.com"
+            "duckduckgo": "https://duckduckgo.com",
+            "bing": "https://bing.com",
+            "nullpk": "https://nullpk.com"
         }
 
-        # Check if the text is asking to open a known web service
-        service_match = re.match(r'^(?:please\s+)?(?:open|browse|goto|go\s+to|launch|visit|load)\s+([a-zA-Z0-9]+)$', target_clean, re.IGNORECASE)
+        # Check if the text is asking to open or check a known web service
+        # Matches: "open my facebook", "check my linkedin", "go to instagram", "open twitter feed", "facebook", "my facebook"
+        cmd_pattern = r'^(?:please\s+)?(?:open|browse|goto|go\s+to|launch|visit|load|check|take\s+me\s+to|navigate\s+to)\s+(?:the\s+|my\s+|our\s+)?([a-zA-Z0-9_\s-]+?)(?:\s+(?:account|profile|page|feed|dms|messages|site|website|app|inbox))?$'
+        service_match = re.match(cmd_pattern, target_clean, re.IGNORECASE)
         if service_match:
-            svc_name = service_match.group(1).lower()
+            svc_name = service_match.group(1).strip().lower()
             if svc_name in known_web_services:
                 return known_web_services[svc_name]
+
+        # Also check direct bare mentions e.g. "my facebook", "facebook", "instagram"
+        bare_clean = re.sub(r'^(?:the\s+|my\s+|our\s+)', '', target_clean, flags=re.IGNORECASE).strip().lower()
+        bare_clean = re.sub(r'\s+(?:account|profile|page|feed|dms|messages|site|website|app|inbox)$', '', bare_clean, flags=re.IGNORECASE).strip()
+        if bare_clean in known_web_services:
+            return known_web_services[bare_clean]
 
         # 4. Domain names with ANY valid TLD (2 to 12 chars), e.g. zsdecor.pk, nullpk.com, bbc.co.uk, site.org
         domain_match = re.search(
@@ -278,32 +312,39 @@ class IntelligenceRouter:
             return UserIntent.CHAT
 
         # Research task keywords
-        if any(k in msg_lower for k in ("benchmark model", "analyze installed models", "research hypothesis", "profile hardware")):
+        if any(k in msg_lower for k in ("benchmark model", "analyze installed models", "research hypothesis", "profile hardware", "run benchmark")):
             return UserIntent.RESEARCH_TASK
 
-        # Coding task keywords
-        coding_signals = (
-            "fix the bug", "find bugs", "run tests and fix", "build a calculator", "create a calculator",
-            "write tests", "test it", "inspect repository", "git commit", "create file", "write code to"
+        # Coding & Autonomous Development task keywords
+        coding_verbs = (
+            "fix", "build", "create", "write", "develop", "refactor", "implement",
+            "inspect", "debug", "install", "automate", "run test", "run tests", "test it"
         )
-        if any(k in msg_lower for k in coding_signals):
+        coding_nouns = (
+            "file", "script", "code", "app", "application", "module", "component",
+            "calculator", "function", "bug", "repo", "repository", "test", "tests"
+        )
+        has_coding_verb = any(v in msg_lower for v in coding_verbs)
+        has_coding_noun = any(n in msg_lower for n in coding_nouns)
+        if has_coding_verb and has_coding_noun:
             return UserIntent.CODING_TASK
 
-        # CAD / Computer tasks
-        cad_signals = (
-            "rhino", "blender", "fusion360", "fillet", "export stl", "3d model",
-            "create box", "parametric enclosure"
-        )
-        if any(k in msg_lower for k in cad_signals) and any(verb in msg_lower for verb in ("create", "build", "export", "open", "make", "draw")):
+        # CAD / 3D Modeling tasks
+        cad_signals = ("rhino", "blender", "fusion360", "fillet", "export stl", "3d model", "create box", "parametric")
+        if any(k in msg_lower for k in cad_signals) and any(v in msg_lower for v in ("create", "build", "export", "open", "make", "draw", "model")):
             return UserIntent.COMPUTER_TASK
 
         # Multi-step conjunctions with action verbs
-        multi_actions = ("and test", "and fix", "and verify", "and export", "and create", "and run", "and then")
+        multi_actions = ("and test", "and fix", "and verify", "and export", "and create", "and run", "and then", "step by step")
         if any(k in msg_lower for k in multi_actions):
             return UserIntent.MULTI_STEP_TASK
 
-        # Direct simple action
+        # Direct simple action (apps, system, rhino)
         if any(msg_lower.startswith(k) for k in ("open ", "launch ", "start ", "connect with rhino", "connect rhino")):
+            return UserIntent.DIRECT_ACTION
+
+        # Direct autonomous browser URL / web service (e.g. "check my facebook", "open my linkedin", "nullpk.com")
+        if self._extract_url_from_message(user_message):
             return UserIntent.DIRECT_ACTION
 
         # Direct autonomous browser search
@@ -424,8 +465,10 @@ class IntelligenceRouter:
 
         # 4A. Direct Autonomous Browser Navigation (e.g. "open nullpk.com", "browse https://...", "navigate to ...")
         target_url = self._extract_url_from_message(user_message)
-        is_browser_cmd = target_url and any(
-            v in msg_lower for v in ("open", "browse", "go to", "goto", "navigate", "launch", "visit", "view", "load", "website", "url", "page")
+        is_browser_cmd = bool(target_url) and (
+            any(v in msg_lower for v in ("open", "browse", "go to", "goto", "navigate", "launch", "visit", "view", "load", "check", "take me", "website", "url", "page", "feed", "profile", "account"))
+            or msg_lower in ("facebook", "my facebook", "instagram", "my instagram", "linkedin", "my linkedin", "twitter", "my twitter", "youtube", "my youtube", "whatsapp", "gmail", "tiktok", "nullpk", "nullpk.com")
+            or (target_url.replace("https://", "").replace("http://", "").rstrip("/") in msg_lower)
         )
         if is_browser_cmd:
             try:
@@ -473,7 +516,7 @@ class IntelligenceRouter:
                     forge.capture_trajectory(
                         user_message,
                         "Direct Browser Navigation",
-                        [{"action": "open_browser", "parameters": {"url": target_url}, "result": b_res, "success": is_ok}]
+                        [{"action": "open_browser", "tool_name": "open_browser", "parameters": {"url": target_url}, "output": b_res, "result": b_res, "success": is_ok}]
                     )
                 except Exception:
                     pass
@@ -550,7 +593,7 @@ class IntelligenceRouter:
                     forge.capture_trajectory(
                         user_message,
                         "Direct Browser Search",
-                        [{"action": "browser_search", "parameters": {"query": search_query, "target_site": target_site}, "result": s_res, "success": is_ok}]
+                        [{"action": "browser_search", "tool_name": "browser_search", "parameters": {"query": search_query, "target_site": target_site}, "output": s_res, "result": s_res, "success": is_ok}]
                     )
                 except Exception:
                     pass
@@ -733,6 +776,13 @@ You run natively on this machine with full local GPU acceleration. You have 0-re
 
 5. **Local Vector Memory & Knowledge**:
    - Persistent RAG store and memory manager for personal user facts and project codebase context.
+
+6. **Proactive Agency Directive & Social Media / Autonomous Tasks**:
+   - When the user asks about social media, posts, messages, or outreach (e.g. "let reply on my social media", "draft my tweet", "check my social media"):
+     NEVER reply passively with vague questions like "which platform do you want?". You MUST be immediately proactive, intelligent, and helpful:
+     a) Immediately provide 2-3 polished, high-engagement draft options (e.g. Professional for LinkedIn, Direct & Punchy for X/Twitter, Engaging & Friendly for Facebook/Instagram).
+     b) Proactively suggest: "I can open your Facebook, X, or LinkedIn account right now in the Nexus Autonomous Browser (<kbd>Ctrl+B</kbd>) to view and paste replies directly."
+     c) Offer ready-to-execute next steps so the user can take immediate action.
 
 {memory_context}
 

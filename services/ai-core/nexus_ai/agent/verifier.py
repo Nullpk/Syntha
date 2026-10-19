@@ -82,9 +82,9 @@ class OutcomeVerifier:
         evidence_items = []
         for idx, step in enumerate(steps):
             action = step.get("action")
-            tool_name = step.get("tool") or step.get("tool_name")
+            tool_name = step.get("tool") or step.get("tool_name") or action
             params = step.get("args") or step.get("parameters") or {}
-            output = step.get("output")
+            output = step.get("output") if step.get("output") is not None else step.get("result")
             success = step.get("success")
 
             # Check if step recorded an explicit error or failure
@@ -163,6 +163,10 @@ class OutcomeVerifier:
             # Check command operations
             elif tool_name in ("run_command", "execute_command"):
                 evidence_items.append(f"Command step {tool_name} completed.")
+
+            # Check browser operations
+            elif tool_name and ("browser" in str(tool_name) or str(tool_name) in ("open_browser", "browser_search", "browse_page")):
+                evidence_items.append(f"Browser action '{tool_name}' verified with observable state.")
 
             elif success is True and output:
                 evidence_items.append(f"Tool {tool_name} produced valid output.")

@@ -453,14 +453,41 @@ Output ONLY the valid JSON object. No extra text or Markdown formatting outside 
                     proposed_result=parsed.get("summary")
                 )
 
-        # 3. Direct tool_name snippet fallback
-        if "tool_name" in parsed:
+        # 3. Direct tool_name or action or tool snippet fallback
+        t_name = parsed.get("tool_name") or parsed.get("tool") or parsed.get("action")
+        if t_name and isinstance(t_name, str):
+            t_args = parsed.get("arguments") or parsed.get("parameters") or parsed.get("args") or {}
+            if not t_args:
+                t_args = {k: v for k, v in parsed.items() if k not in ("tool_name", "tool", "action", "type", "reasoning")}
             return AgentDecision(
                 type=AgentDecisionType.TOOL_CALL,
-                tool_calls=[{"tool_name": parsed["tool_name"], "arguments": parsed.get("arguments", {})}]
+                tool_calls=[{"tool_name": t_name, "arguments": t_args}]
             )
 
-        # 4. Default: assume final answer if text seems descriptive
+        # 4. Regex extraction for tool invocation code like tool_name("arg")
+        fn_match = re.search(r'\b(write_file|read_file|run_command|open_app|open_browser|browser_search|browser_navigate|browse_page|list_directory)\s*\(([\s\S]*?)\)', content)
+        if fn_match:
+            fn_name = fn_match.group(1)
+            raw_args = fn_match.group(2).strip()
+            args_dict = {}
+            single_str_match = re.match(r'^["\'](.*?)["\']$', raw_args)
+            if single_str_match:
+                val = single_str_match.group(1)
+                if fn_name == "open_app":
+                    args_dict = {"app_name": val}
+                elif fn_name in ("open_browser", "browser_navigate"):
+                    args_dict = {"url": val}
+                elif fn_name == "run_command":
+                    args_dict = {"command": val}
+                elif fn_name in ("read_file", "list_directory"):
+                    args_dict = {"path": val}
+            return AgentDecision(
+                type=AgentDecisionType.TOOL_CALL,
+                reasoning=f"Extracted tool call `{fn_name}` from model output.",
+                tool_calls=[{"tool_name": fn_name, "arguments": args_dict}]
+            )
+
+        # 5. Default: assume final answer if text seems descriptive
         return AgentDecision(
             type=AgentDecisionType.FINAL_ANSWER,
             reasoning=content[:300],

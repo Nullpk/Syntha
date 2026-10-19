@@ -83,21 +83,76 @@ Output STRICTLY a JSON array of step objects with: step_name, description, requi
                 cleaned = cleaned[:-3]
             cleaned = cleaned.strip()
 
-            parsed = json.loads(cleaned)
-            if isinstance(parsed, list) and len(parsed) > 0:
-                normalized = []
-                for idx, p in enumerate(parsed):
-                    if isinstance(p, dict):
-                        normalized.append({
-                            "step_name": p.get("step_name") or f"Step {idx+1}",
-                            "description": p.get("description") or "",
-                            "required_tools": p.get("required_tools", []),
-                            "expected_artifacts": p.get("expected_artifacts", []),
-                            "success_criteria": p.get("success_criteria", "Successful tool execution"),
-                            "risk_level": p.get("risk_level", "LOW")
-                        })
-                if normalized:
-                    return normalized
+            # Try direct JSON parsing
+            try:
+                parsed = json.loads(cleaned)
+                if isinstance(parsed, list) and len(parsed) > 0:
+                    normalized = []
+                    for idx, p in enumerate(parsed):
+                        if isinstance(p, dict):
+                            normalized.append({
+                                "step_name": p.get("step_name") or f"Step {idx+1}",
+                                "description": p.get("description") or "",
+                                "required_tools": p.get("required_tools", []),
+                                "expected_artifacts": p.get("expected_artifacts", []),
+                                "success_criteria": p.get("success_criteria", "Successful tool execution"),
+                                "risk_level": p.get("risk_level", "LOW")
+                            })
+                    if normalized:
+                        return normalized
+            except Exception:
+                pass
+
+            # Fallback 1: Extract JSON array with regex
+            import re
+            match = re.search(r"\[[\s\S]*\]", cleaned)
+            if match:
+                try:
+                    parsed = json.loads(match.group(0))
+                    if isinstance(parsed, list) and len(parsed) > 0:
+                        normalized = []
+                        for idx, p in enumerate(parsed):
+                            if isinstance(p, dict):
+                                normalized.append({
+                                    "step_name": p.get("step_name") or f"Step {idx+1}",
+                                    "description": p.get("description") or "",
+                                    "required_tools": p.get("required_tools", []),
+                                    "expected_artifacts": p.get("expected_artifacts", []),
+                                    "success_criteria": p.get("success_criteria", "Successful tool execution"),
+                                    "risk_level": p.get("risk_level", "LOW")
+                                })
+                        if normalized:
+                            return normalized
+                except Exception:
+                    pass
+
+            # Fallback 2: Extract numbered step items from markdown (e.g. 1. Step name: description)
+            step_matches = re.findall(r"(?:^|\n)\s*(?:\d+[\.\)]|Step\s+\d+[:\.\)])\s*([^\n]+)", cleaned, re.IGNORECASE)
+            if step_matches and len(step_matches) >= 2:
+                extracted_steps = []
+                for idx, s in enumerate(step_matches):
+                    line = s.strip()
+                    name = f"Step {idx+1}"
+                    desc = line
+                    if ":" in line:
+                        parts = line.split(":", 1)
+                        name = parts[0].strip() or f"Step {idx+1}"
+                        desc = parts[1].strip() or line
+                    elif " - " in line:
+                        parts = line.split(" - ", 1)
+                        name = parts[0].strip() or f"Step {idx+1}"
+                        desc = parts[1].strip() or line
+                    extracted_steps.append({
+                        "step_name": name[:50],
+                        "description": desc,
+                        "required_tools": [],
+                        "expected_artifacts": [],
+                        "success_criteria": f"Step '{name}' completed successfully",
+                        "risk_level": "LOW"
+                    })
+                if extracted_steps:
+                    return extracted_steps
+
         except Exception as e:
             logger.warning(f"Plan JSON parsing fallback: {e}")
 

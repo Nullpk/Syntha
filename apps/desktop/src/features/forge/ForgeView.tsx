@@ -17,7 +17,10 @@ import {
   Award,
   GitBranch,
   Activity,
-  Plus
+  Plus,
+  AlertCircle,
+  XOctagon,
+  Square
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -26,6 +29,8 @@ import { api } from '../../services/api';
 
 export function ForgeView() {
   const [activeTab, setActiveTab] = useState<'overview' | 'research' | 'benchmarks' | 'models' | 'trajectories' | 'skills' | 'training'>('overview');
+  const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+  const [selectedModel, setSelectedModel] = useState<string>('nullpk-1.5b');
   const [stats, setStats] = useState({
     total_examples: 0,
     current_loss: null as number | null,
@@ -156,32 +161,87 @@ export function ForgeView() {
     refreshAll();
   }, []);
 
+  // Live polling when a training job is actively progressing
+  useEffect(() => {
+    const hasActiveJob = trainingJobs.some(j => 
+      ['QUEUED', 'PREFLIGHT', 'PREPARING_DATASET', 'LOADING_MODEL', 'TRAINING', 'SAVING'].includes(j.status)
+    );
+    if (!hasActiveJob) return;
+
+    const interval = setInterval(() => {
+      fetchJobs();
+      fetchStats();
+    }, 2500);
+
+    return () => clearInterval(interval);
+  }, [trainingJobs]);
+
   const handleCurateDataset = async () => {
     setIsSubmitting(true);
+    setActionFeedback(null);
     try {
-      await api.curateDataset(0.85, 500);
+      const res = await api.curateDataset(0.85, 500);
+      const msg = res?.snapshot_id 
+        ? `Dataset curated successfully! Snapshot ${res.snapshot_id} created with ${res.train_count || 0} training examples.`
+        : (res?.message || 'Dataset curated successfully.');
+      setActionFeedback({
+        type: res?.status === 'empty' ? 'info' : 'success',
+        message: msg
+      });
       refreshAll();
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setActionFeedback({
+        type: 'error',
+        message: `Dataset curation failed: ${e.message || e}`
+      });
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const handleStartTraining = async () => {
+  const handleStartTraining = async (modelOverride?: string) => {
     setIsSubmitting(true);
+    setActionFeedback(null);
     try {
-      await api.submitTraining({
-        base_model: 'nullpk-3b.gguf',
+      const targetModel = modelOverride || selectedModel || 'nullpk-1.5b';
+      const res = await api.submitTraining({
+        base_model: targetModel,
         epochs: 3,
         learning_rate: 0.0002,
         lora_r: 16
       });
+      const jobId = res?.job?.id || res?.id || 'new_job';
+      setActionFeedback({
+        type: 'success',
+        message: `QLoRA training job (${jobId}) started for ${targetModel}! Switched to Training tab to view live telemetry.`
+      });
+      setActiveTab('training');
       refreshAll();
-    } catch (e) {
+    } catch (e: any) {
       console.error(e);
+      setActionFeedback({
+        type: 'error',
+        message: `Failed to trigger QLoRA: ${e.message || e}`
+      });
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleCancelJob = async (jobId: string) => {
+    try {
+      await api.cancelTrainingJob(jobId);
+      setActionFeedback({
+        type: 'info',
+        message: `Job ${jobId} cancellation requested.`
+      });
+      refreshAll();
+    } catch (e: any) {
+      setActionFeedback({
+        type: 'error',
+        message: `Failed to cancel job: ${e.message || e}`
+      });
     }
   };
 
@@ -230,20 +290,20 @@ export function ForgeView() {
   return (
     <div className="h-full flex flex-col bg-[var(--bg-main)]">
       {/* Top Header */}
-      <div className="h-12 px-6 border-b border-[var(--border-subtle)] flex items-center justify-between bg-[var(--bg-main)] shrink-0">
-        <div className="flex items-center gap-3">
-          <h2 className="nexus-h2 text-[15px]">The Forge — Intelligence & Research Laboratory</h2>
+      <div className="h-auto min-h-12 py-2 px-3 sm:px-6 border-b border-[var(--border-subtle)] flex flex-wrap items-center justify-between gap-2 bg-[var(--bg-main)] shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3">
+          <h2 className="nexus-h2 text-[14px] sm:text-[15px]">The Forge — Intelligence & Research Laboratory</h2>
           <Badge variant="accent" size="sm">Self-Improving</Badge>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-w-full">
           {/* Tabs */}
-          <div className="flex items-center gap-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[11px]">
+          <div className="flex items-center gap-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[10px] sm:text-[11px] overflow-x-auto no-scrollbar max-w-[calc(100vw-120px)] sm:max-w-none">
             {(['overview', 'research', 'benchmarks', 'models', 'trajectories', 'skills', 'training'] as const).map((tab) => (
               <button
                 key={tab}
                 onClick={() => setActiveTab(tab)}
-                className={`px-2.5 py-0.5 rounded-[var(--radius-xs)] font-medium capitalize transition-colors ${
+                className={`px-2 sm:px-2.5 py-0.5 rounded-[var(--radius-xs)] font-medium capitalize transition-colors whitespace-nowrap cursor-pointer ${
                   activeTab === tab
                     ? 'bg-[var(--accent-primary)] text-white'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -264,11 +324,39 @@ export function ForgeView() {
         </div>
       </div>
 
+      {/* Action Feedback Banner */}
+      {actionFeedback && (
+        <div className={`mx-4 sm:mx-6 mt-3 p-3 rounded-lg flex items-center justify-between text-[12px] shadow-sm animate-in fade-in duration-200 ${
+          actionFeedback.type === 'success' 
+            ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+            : actionFeedback.type === 'error'
+            ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+            : 'bg-blue-500/10 text-blue-400 border border-blue-500/20'
+        }`}>
+          <div className="flex items-center gap-2">
+            {actionFeedback.type === 'success' ? (
+              <CheckCircle2 size={16} className="shrink-0 text-emerald-400" />
+            ) : actionFeedback.type === 'error' ? (
+              <AlertCircle size={16} className="shrink-0 text-rose-400" />
+            ) : (
+              <Activity size={16} className="shrink-0 text-blue-400" />
+            )}
+            <span className="font-medium">{actionFeedback.message}</span>
+          </div>
+          <button 
+            onClick={() => setActionFeedback(null)} 
+            className="text-xs opacity-70 hover:opacity-100 cursor-pointer ml-3 font-semibold px-1"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-5xl mx-auto space-y-6">
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+        <div className="max-w-5xl mx-auto space-y-4 sm:space-y-6">
           {/* Top Metrics Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
             <Card className="p-4 space-y-1">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
                 Active Hypotheses
@@ -338,10 +426,10 @@ export function ForgeView() {
                       variant="primary"
                       size="sm"
                       icon={<Play size={12} />}
-                      onClick={handleStartTraining}
+                      onClick={() => handleStartTraining()}
                       disabled={isSubmitting}
                     >
-                      Trigger QLoRA
+                      {isSubmitting ? 'Starting...' : 'Trigger QLoRA'}
                     </Button>
                   </div>
                 </div>
@@ -731,7 +819,7 @@ export function ForgeView() {
                     {activeDeployment?.adapter_id ? `Fine-Tuned Adapter: ${activeDeployment.adapter_id}` : 'Nullpk Baseline (Pretrained GGUF)'}
                   </div>
                   <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
-                    Base: {activeDeployment?.base_artifact ? activeDeployment.base_artifact.split(/[/\\]/).pop() : 'nullpk-3b.gguf'} • Runtime: Native GPU (Offloaded)
+                    Base: {activeDeployment?.base_artifact ? activeDeployment.base_artifact.split(/[/\\]/).pop() : 'nullpk-1.5b.gguf'} • Runtime: Native GPU/CPU
                   </div>
                 </div>
                 {activeDeployment?.load_status === 'ACTIVE' && (
@@ -745,15 +833,64 @@ export function ForgeView() {
                 )}
               </Card>
 
-              <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-                QLoRA Training Jobs History
-              </h4>
+              {/* Training Action Card */}
+              <Card className="p-4 space-y-3">
+                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                  <div>
+                    <h4 className="text-[13px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                      <Cpu size={14} className="text-[var(--accent-primary)]" />
+                      Initiate Neural QLoRA Fine-Tuning
+                    </h4>
+                    <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                      Runs legitimate supervised fine-tuning with PEFT LoRA adapter creation, gradient accumulation, and loss verification.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={selectedModel}
+                      onChange={(e) => setSelectedModel(e.target.value)}
+                      disabled={isSubmitting}
+                      className="text-[11px] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-subtle)] rounded-[var(--radius-xs)] px-2 py-1 outline-none"
+                    >
+                      <option value="nullpk-1.5b">Nullpk 1.5B (Fast, CPU/GPU)</option>
+                      <option value="nullpk-3b.gguf">Nullpk 3B (Frontier)</option>
+                    </select>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={handleCurateDataset}
+                      disabled={isSubmitting}
+                    >
+                      Curate Dataset
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<Play size={12} />}
+                      onClick={() => handleStartTraining(selectedModel)}
+                      disabled={isSubmitting}
+                    >
+                      {isSubmitting ? 'Starting Training...' : 'Trigger QLoRA'}
+                    </Button>
+                  </div>
+                </div>
+              </Card>
+
+              <div className="flex items-center justify-between">
+                <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
+                  QLoRA Training Jobs History
+                </h4>
+                <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                  {trainingJobs.length} {trainingJobs.length === 1 ? 'job' : 'jobs'} recorded
+                </span>
+              </div>
+
               {trainingJobs.length === 0 ? (
                 <Card className="p-8 text-center text-[12px] text-[var(--text-muted)]">
-                  No training jobs submitted yet. Start training when dataset has reached sufficient verified examples.
+                  No training jobs submitted yet. Click "Trigger QLoRA" above to begin fine-tuning.
                 </Card>
               ) : (
-                <div className="space-y-2">
+                <div className="space-y-3">
                   {trainingJobs.map((job, idx) => {
                     const jId = job.id || job.job_id;
                     const jEpochs = job.total_epochs || job.epochs || 3;
@@ -762,35 +899,76 @@ export function ForgeView() {
                       : (job.final_loss?.toFixed(4) || 'Pending');
                     const jSteps = job.optimizer_steps || job.current_step || 0;
                     const adapterPath = job.adapter_path || job.metadata?.adapter_dir;
+                    const isActive = ['QUEUED', 'PREFLIGHT', 'PREPARING_DATASET', 'LOADING_MODEL', 'TRAINING', 'SAVING'].includes(job.status);
+                    const isFailed = job.status === 'FAILED';
+                    const isCompleted = job.status === 'COMPLETED';
+
+                    let badgeVariant: 'success' | 'accent' | 'error' | 'neutral' = 'neutral';
+                    if (isCompleted) badgeVariant = 'success';
+                    else if (isActive) badgeVariant = 'accent';
+                    else if (isFailed) badgeVariant = 'error';
 
                     return (
-                      <Card key={idx} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-[12px]">
-                        <div>
+                      <Card key={idx} className="p-4 space-y-2 text-[12px]">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="font-mono font-medium text-[var(--text-primary)]">{jId}</span>
-                            <Badge variant={job.status === 'COMPLETED' ? 'success' : job.status === 'TRAINING' ? 'accent' : 'neutral'}>
-                              {job.status}
+                            <span className="font-mono font-bold text-[var(--text-primary)]">{jId}</span>
+                            <Badge variant={badgeVariant}>
+                              <span className="flex items-center gap-1">
+                                {isActive && <RefreshCw size={10} className="animate-spin" />}
+                                {job.status}
+                              </span>
                             </Badge>
+                            {job.config?.base_model && (
+                              <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                                ({job.config.base_model})
+                              </span>
+                            )}
                           </div>
-                          <div className="text-[11px] text-[var(--text-muted)] mt-1 font-mono">
-                            Epochs: {jEpochs} • Optimizer Steps: {jSteps} • Train Loss: {jLoss} {job.eval_loss ? `• Eval Loss: ${job.eval_loss.toFixed(4)}` : ''}
+
+                          <div className="flex items-center gap-2">
+                            {isActive && (
+                              <Button
+                                variant="danger"
+                                size="sm"
+                                onClick={() => handleCancelJob(jId)}
+                                icon={<Square size={10} />}
+                              >
+                                Cancel Job
+                              </Button>
+                            )}
+
+                            {isCompleted && adapterPath && (
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                disabled={isPromoting === adapterPath}
+                                onClick={() => handlePromoteAdapter(adapterPath, `nullpk-lora-${jId}`)}
+                              >
+                                {isPromoting === adapterPath ? 'Validating...' : 'Promote & Deploy'}
+                              </Button>
+                            )}
                           </div>
-                          {adapterPath && (
-                            <div className="text-[10px] text-[var(--text-muted)] font-mono mt-0.5 truncate max-w-lg">
-                              Adapter: {adapterPath}
-                            </div>
-                          )}
                         </div>
 
-                        {job.status === 'COMPLETED' && adapterPath && (
-                          <Button
-                            variant="secondary"
-                            size="sm"
-                            disabled={isPromoting === adapterPath}
-                            onClick={() => handlePromoteAdapter(adapterPath, `nullpk-lora-${jId}`)}
-                          >
-                            {isPromoting === adapterPath ? 'Validating...' : 'Promote & Deploy'}
-                          </Button>
+                        <div className="text-[11px] text-[var(--text-muted)] font-mono">
+                          Epochs: {jEpochs} • Optimizer Steps: {jSteps} • Train Loss: {jLoss} {job.eval_loss ? `• Eval Loss: ${job.eval_loss.toFixed(4)}` : ''}
+                          {job.vram_allocated_gb ? ` • VRAM: ${job.vram_allocated_gb}GB` : ''}
+                        </div>
+
+                        {adapterPath && (
+                          <div className="text-[10px] text-[var(--text-muted)] font-mono truncate max-w-xl">
+                            Adapter Path: {adapterPath}
+                          </div>
+                        )}
+
+                        {isFailed && job.error && (
+                          <div className="mt-2 p-2.5 rounded bg-rose-500/10 border border-rose-500/20 text-[11px] text-rose-400 font-mono flex items-start gap-2">
+                            <AlertCircle size={14} className="shrink-0 mt-0.5 text-rose-400" />
+                            <div className="flex-1 break-all">
+                              <span className="font-semibold">Error:</span> {job.error}
+                            </div>
+                          </div>
                         )}
                       </Card>
                     );
