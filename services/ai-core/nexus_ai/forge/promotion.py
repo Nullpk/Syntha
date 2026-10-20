@@ -179,6 +179,18 @@ class ModelPromoter:
     ) -> PromotionRecord:
         improvement = evaluation.candidate_accuracy_pct - evaluation.baseline_accuracy_pct
 
+        from nexus_ai.forge.evaluation_gate import promotion_evaluation_errors
+        errors = promotion_evaluation_errors(evaluation,
+            self._hash_file(os.path.join(adapter_path, 'adapter.gguf')), min_improvement_pct)
+        if errors:
+            record = PromotionRecord(model_id=evaluation.candidate_model, adapter_path=adapter_path,
+                previous_adapter_path=self.active_adapter, previous_baseline_model=evaluation.baseline_model,
+                accuracy_improvement_pct=improvement, regression_detected=evaluation.regression_detected,
+                status='REJECTED: ' + ' '.join(errors))
+            self.history.append(record)
+            self._save_state()
+            return record
+
         # 1. Gate Check: Adapter directory and physical files integrity
         val_ok, val_msg, val_meta = adapter_validator.validate_adapter_dir(adapter_path)
         if not val_ok:
@@ -230,6 +242,14 @@ class ModelPromoter:
 
         cand_base_name = "nullpk-1.5b.gguf" if "1.5b" in base_hint else "nullpk-3b.gguf"
         base_gguf = os.path.join(models_dir, cand_base_name)
+        if self._hash_file(base_gguf) != evaluation.base_artifact_sha256:
+            record = PromotionRecord(model_id=evaluation.candidate_model,adapter_path=adapter_path,
+                previous_adapter_path=self.active_adapter,previous_baseline_model=evaluation.baseline_model,
+                accuracy_improvement_pct=improvement,regression_detected=evaluation.regression_detected,
+                status='REJECTED: Base model bytes do not match the outcome evaluation.')
+            self.history.append(record)
+            self._save_state()
+            return record
 
         smoke_status, smoke_err = self.test_adapter_runtime_smoke(
             base_gguf, gguf_adapter_path, require_models_present=require_smoke_test
@@ -248,7 +268,7 @@ class ModelPromoter:
             self.history.append(rec)
             self._save_state()
             return rec
-        if require_smoke_test and smoke_status == SmokeTestStatus.NOT_RUN:
+        if smoke_status != SmokeTestStatus.PASSED:
             rec = PromotionRecord(
                 model_id=evaluation.candidate_model,
                 adapter_path=adapter_path,
@@ -257,7 +277,7 @@ class ModelPromoter:
                 previous_baseline_model=evaluation.baseline_model,
                 accuracy_improvement_pct=improvement,
                 regression_detected=evaluation.regression_detected,
-                status=f"REJECTED: Runtime smoke test NOT_RUN ({smoke_err})"
+                status=f"REJECTED: Runtime smoke test {smoke_status.value} ({smoke_err})"
             )
             self.history.append(rec)
             self._save_state()

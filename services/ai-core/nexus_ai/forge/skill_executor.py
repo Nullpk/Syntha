@@ -1,12 +1,28 @@
 import logging
+import re
 from typing import Dict, Any, Optional
 from nexus_ai.forge.skill_compiler import CompiledSkill, SkillRegistry, skill_registry
 from nexus_ai.tools.dispatcher import ToolDispatcher
+from nexus_ai.tools.dispatcher import ApprovalRequiredException
 from nexus_ai.tools.schemas import ToolInvocation
 from nexus_ai.agent.verifier import outcome_verifier
 from nexus_ai.security.policy import ExecutionPolicy
 
 logger = logging.getLogger("nexus.forge.skill_executor")
+
+
+def resolve_template(value, arguments):
+    if isinstance(value, dict):
+        return {key:resolve_template(item, arguments) for key,item in value.items()}
+    if isinstance(value, list):
+        return [resolve_template(item, arguments) for item in value]
+    if isinstance(value, str):
+        pattern = r'\{\{\s*([A-Za-z0-9_]+)\s*\}\}'
+        match = re.fullmatch(pattern, value)
+        if match:
+            return arguments[match.group(1)]
+        return re.sub(pattern, lambda match:str(arguments[match.group(1)]), value)
+    return value
 
 class SkillExecutionResult:
     def __init__(self, skill_id: str, success: bool, steps_executed: int, output: Any, error: Optional[str] = None):
@@ -36,6 +52,12 @@ class SkillExecutor:
         if not skill:
             return SkillExecutionResult(skill_id, False, 0, None, f"Skill '{skill_id}' not found.")
 
+        from nexus_ai.forge.skill_compiler import SkillStatus
+        if skill.status != SkillStatus.ACTIVE:
+            return SkillExecutionResult(skill_id, False, 0, None, 'Enable this skill before executing it.')
+        if skill.skill_type != 'workflow':
+            return SkillExecutionResult(skill_id, False, 0, None, 'Instruction skills guide the agent; they are not executable workflows.')
+
         # 1. Validate provided arguments against skill parameter definitions
         merged_args = {}
         for pname, pdef in skill.inputs.items():
@@ -58,20 +80,21 @@ class SkillExecutor:
         policy = ExecutionPolicy()
 
         for step in skill.execution_steps:
+            if self.registry.get_skill(skill_id).status != SkillStatus.ACTIVE:
+                return SkillExecutionResult(skill_id, False, len(executed_steps), None, 'Skill was disabled during execution.')
             tool_name = step.get("tool")
             template_params = step.get("template_parameters", {})
-            resolved_params = {}
-
-            for k, v in template_params.items():
-                if isinstance(v, str) and v.startswith("{{") and v.endswith("}}"):
-                    var_name = v[2:-2].strip()
-                    resolved_params[k] = merged_args.get(var_name, v)
-                else:
-                    resolved_params[k] = v
+            try:
+                resolved_params = resolve_template(template_params, merged_args)
+            except KeyError as exc:
+                return SkillExecutionResult(skill_id, False, len(executed_steps), None, f'Missing template input: {exc}')
 
             if tool_name:
                 inv = ToolInvocation(tool_name=tool_name, arguments=resolved_params, caller=f"skill_{skill_id}")
-                t_res = await self.dispatcher.dispatch(inv, policy=policy, workspace_root=workspace_root)
+                try:
+                    t_res = await self.dispatcher.dispatch(inv, policy=policy, workspace_root=workspace_root)
+                except (ApprovalRequiredException, ValueError) as exc:
+                    return SkillExecutionResult(skill_id, False, len(executed_steps), None, str(exc))
                 step_record = {
                     "action": step.get("action"),
                     "tool": tool_name,
@@ -81,8 +104,9 @@ class SkillExecutor:
                 }
                 executed_steps.append(step_record)
                 if not t_res.success:
-                    skill.usage_count += 1
-                    self.registry.save_skill(skill)
+                    current = self.registry.get_skill(skill_id)
+                    current.usage_count += 1
+                    self.registry.save_skill(current)
                     return SkillExecutionResult(
                         skill_id, False, len(executed_steps), step_record["output"],
                         f"Step '{step.get('action')}' failed during tool invocation: {t_res.error}"
@@ -92,10 +116,11 @@ class SkillExecutor:
         v_check = outcome_verifier.verify_trajectory_steps(executed_steps, workspace_root=workspace_root)
         success = v_check.get("verified", False)
 
-        skill.usage_count += 1
+        current = self.registry.get_skill(skill_id)
+        current.usage_count += 1
         if success:
-            skill.success_count += 1
-        self.registry.save_skill(skill)
+            current.success_count += 1
+        self.registry.save_skill(current)
 
         return SkillExecutionResult(
             skill_id=skill_id,

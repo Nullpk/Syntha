@@ -1,0 +1,28 @@
+{
+  "model": "nullpk-3b",
+  "results": [
+    {
+      "message": "November 12 2026, one way",
+      "expected": "CONTINUE",
+      "actual": "CONTINUE",
+      "passed": true
+    },
+    {
+      "message": "Cancel that flight search",
+      "expected": "CANCEL",
+      "actual": "CANCEL",
+      "passed": true
+    },
+    {
+      "message": "Explain how a compiler works",
+      "expected": "NEW",
+      "actual": "CANCEL",
+      "passed": false
+    }
+  ],
+  "passed": 2,
+  "total": 3,
+  "generated_name_reply": null,
+  "inner_routing_stubbed": true,
+  "training_capture": false
+}

@@ -40,7 +40,7 @@ async def test_process_message_open_url_direct_browser():
 
     mock_provider = AsyncMock(spec=LLMProvider)
     mock_provider.name = "nullpk"
-    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}')]
+    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}'), ChatResponse(model='nullpk-3b', content='{"missing_details":[]}')]
 
     router = IntelligenceRouter(
         default_provider=mock_provider,
@@ -89,7 +89,7 @@ async def test_process_message_search_direct_browser():
 
     mock_provider = AsyncMock(spec=LLMProvider)
     mock_provider.name = "nullpk"
-    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}')]
+    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}'), ChatResponse(model='nullpk-3b', content='{"missing_details":[]}')]
 
     router = IntelligenceRouter(
         default_provider=mock_provider,
@@ -130,7 +130,7 @@ async def test_process_message_search_on_nullpk_com():
 
     mock_provider = AsyncMock(spec=LLMProvider)
     mock_provider.name = "nullpk"
-    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}')]
+    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}'), ChatResponse(model='nullpk-3b', content='{"missing_details":[]}')]
 
     router = IntelligenceRouter(
         default_provider=mock_provider,
@@ -139,7 +139,7 @@ async def test_process_message_search_on_nullpk_com():
         memory_manager=None
     )
 
-    with patch("nexus_ai.tools.builtin.browser_tools.execute_browser_search", new_callable=AsyncMock) as mock_search:
+    with patch("nexus_ai.tools.builtin.web_search.execute_web_search", new_callable=AsyncMock) as mock_search:
         mock_search.return_value = {
             "status": "success",
             "query": "cinema 4d",
@@ -156,12 +156,12 @@ async def test_process_message_search_on_nullpk_com():
         }
 
         resp = await router.process_message("search cinema 4d on nullpk.com")
-        mock_search.assert_awaited_once_with({"query": "cinema 4d", "target_site": "https://nullpk.com", "prefer_current_page": True}, workspace_root=None)
-        assert "Autonomous Browser Search" in resp.content
-        assert "cinema 4d" in resp.content
+        mock_search.assert_awaited_once_with({"query": "cinema 4d site:nullpk.com"}, workspace_root=None)
+        assert "Web search" in resp.content
+        assert "Mastering 3D modeling" in resp.content
         assert "https://nullpk.com" in resp.content
         assert "Cinema 4d modeling tutorial beginner" in resp.content
         assert len(resp.tools_used) == 1
-        assert resp.tools_used[0]["name"] == "browser_search"
+        assert resp.tools_used[0]["name"] == "web_search"
 
 

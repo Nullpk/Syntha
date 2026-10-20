@@ -3,6 +3,7 @@ import re
 import json
 import uuid
 import logging
+import time
 from enum import Enum
 from typing import Dict, Any, List, Optional
 from pydantic import BaseModel, Field
@@ -41,6 +42,9 @@ class CompiledSkill(BaseModel):
     usage_count: int = 0
     success_count: int = 0
     created_at: float = Field(default_factory=lambda: 0.0)
+    skill_type: str = 'workflow'
+    instructions: str = ''
+    package_sha256: Optional[str] = None
 
 class SkillRegistry:
     def __init__(self, skills_dir: Optional[str] = None):
@@ -66,10 +70,14 @@ class SkillRegistry:
                     logger.warning(f"Failed to load skill {fname}: {e}")
 
     def save_skill(self, skill: CompiledSkill):
-        self._skills[skill.id] = skill
+        if not re.fullmatch(r'[A-Za-z0-9_-]+', skill.id):
+            raise ValueError('Invalid skill ID.')
         fpath = os.path.join(self.skills_dir, f"{skill.id}.json")
-        with open(fpath, "w", encoding="utf-8") as f:
+        temp_path = fpath + '.tmp'
+        with open(temp_path, "w", encoding="utf-8") as f:
             json.dump(skill.dict(), f, indent=2)
+        os.replace(temp_path, fpath)
+        self._skills[skill.id] = skill
 
     def list_skills(self) -> List[CompiledSkill]:
         return list(self._skills.values())

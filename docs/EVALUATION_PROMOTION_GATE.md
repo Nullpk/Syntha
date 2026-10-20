@@ -1,0 +1,11 @@
+# Evaluation evidence gate
+
+2026-10-20. This completes the admission contract for promotion, not an independent task-outcome runner.
+
+The existing evaluator checks response text, syntax, and proposed tool calls. Those reports are now explicitly behavioral_proxy diagnostics and cannot authorize promotion. Reports include a test-suite fingerprint and candidate adapter hash when supplied. Missing candidate adapters fail rather than silently evaluating the base model; empty suites fail; provider errors count as failures. Candidate-with-adapter requests use the same base model as the baseline, and the baseline explicitly disables adapters. Regression detection includes any previously passing case that fails, even if aggregate accuracy rises. Evaluation IDs are unique.
+
+Promotion now first requires task_outcomes evidence, the exact current adapter hash, a suite fingerprint, at least five complete uniquely identified paired cases, boolean case results, outcome evidence on every case, consistent counts/percentages, strictly positive improvement, and no per-case regression. A physical runtime smoke test must pass; NOT_RUN and INCONCLUSIVE cannot promote. Existing artifact integrity/compatibility checks remain. Failed gates leave the deployment unchanged and record a rejection. API defaults now select Nullpk 3B; missing-adapter evaluation returns a validation error.
+
+Validation: 116 selected tests passed, plus a focused rerun of evaluation-gate tests after small error-handling hardening. Unit fixtures explicitly model outcome-report contracts and are not claims of actual model improvement. No real candidate adapter was evaluated, no training was run, and no deployment was promoted.
+
+The current public evaluate/promote flow produces proxy reports, so it is deliberately unable to promote until the independent outcome runner is connected. Next work: run frozen artifact tasks in isolated workspaces for baseline and candidate, verify literal outputs and input preservation independently, record comparable case evidence and artifact hashes, exclude evaluation tasks from training, then measure a real trained candidate. The five-case minimum is an admission floor, not statistical confidence. Signed report provenance and broader statistical thresholds remain future work.

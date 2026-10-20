@@ -1,0 +1,12 @@
+{
+  "format": "nexus-skill-v1",
+  "name": "Write a workspace file",
+  "description": "Write caller-provided content to a file in the selected workspace.",
+  "inputs": {
+    "path": {"name": "path", "type": "string", "description": "Relative output filename", "required": true},
+    "content": {"name": "content", "type": "string", "description": "Exact requested file contents", "required": true}
+  },
+  "execution_steps": [
+    {"action": "Write output", "tool": "write_file", "template_parameters": {"path": "{{path}}", "content": "{{content}}"}}
+  ]
+}

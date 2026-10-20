@@ -23,7 +23,7 @@ if os.path.exists(_env_path):
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse, JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from nexus_ai.providers.base import ChatRequest, ChatResponse
 from nexus_ai.providers.openai_provider import OpenAIProvider
 from nexus_ai.providers.claude_provider import ClaudeProvider
@@ -112,7 +112,9 @@ providers = {
 vector_store = VectorStore()
 mcp_manager = MCPManager()
 memory_manager = MemoryManager()
-router = IntelligenceRouter(providers["openai"], vector_store, mcp_manager, memory_manager, teacher_provider=providers["claude"])
+from nexus_ai.agent.pending_search import PendingSearchStore
+pending_search_store = PendingSearchStore(os.path.join(os.path.dirname(conversation_store.db_path), 'nexus_ai_pending_search.db'))
+router = IntelligenceRouter(providers["openai"], vector_store, mcp_manager, memory_manager, teacher_provider=providers["claude"], pending_search_store=pending_search_store)
 planner = TaskPlanner(providers["openai"])
 browser = BrowserAutomation()
 
@@ -205,6 +207,7 @@ async def list_models():
     return {"models": all_models}
 
 class ConfigRequest(BaseModel):
+    brave_search_api_key: Optional[str] = None
     openai_api_key: str = None
     claude_api_key: str = None
     artbloom_api_key: str = None
@@ -226,6 +229,9 @@ async def get_config():
 
 @app.post("/config")
 async def update_config(request: ConfigRequest):
+    if request.brave_search_api_key and not request.brave_search_api_key.startswith("••"):
+        credential_manager.set_credential("brave_search", request.brave_search_api_key)
+
     # Only update if caller provided a real key, ignoring empty or masked display hints
     if request.openai_api_key and not request.openai_api_key.startswith("••"):
         credential_manager.set_credential("openai", request.openai_api_key)
@@ -427,11 +433,13 @@ async def update_conversation(conv_id: str, req: UpdateConversationRequest):
 
 @app.delete("/conversations/{conv_id}")
 async def delete_conversation(conv_id: str):
+    pending_search_store.clear(conv_id)
     success = conversation_store.delete_conversation(conv_id)
     return {"status": "success", "deleted": success}
 
 @app.delete("/conversations/{conv_id}/messages")
 async def clear_conversation_messages(conv_id: str):
+    pending_search_store.clear(conv_id)
     conversation_store.clear_messages(conv_id)
     return {"status": "success"}
 
@@ -1139,7 +1147,8 @@ async def get_forge_stats():
     active_dep_dict = dep.model_dump() if dep else None
 
     return {
-        "total_examples": len(trajs),
+        "total_examples": sum(dataset_curator.training_eligible(t) for t in trajs),
+        "recorded_trajectories": len(trajs),
         "verified_examples": verified_count,
         "unverified_examples": unverified_count,
         "total_skills": len(skills),
@@ -1159,25 +1168,69 @@ async def get_forge_trajectories(status: Optional[str] = None, limit: int = 50):
     if status and hasattr(TrajectoryStatus, status.upper()):
         st = getattr(TrajectoryStatus, status.upper())
     trajs = trajectory_recorder.list_trajectories(status=st, limit=limit)
-    return {"trajectories": [t.dict() for t in trajs]}
+    return {"trajectories": [{**t.model_dump(), "training_eligible": dataset_curator.training_eligible(t), "exclusion_reasons": dataset_curator.exclusion_reasons(t)} for t in trajs]}
 
 class TrajectoryReviewRequest(BaseModel):
     status: str
+    training_approved: bool = False
+    consent_eligible: bool = False
+    outcome_evidence: Optional[str] = None
 
 @app.post("/forge/trajectories/{trajectory_id}/review")
 async def review_forge_trajectory(trajectory_id: str, req: TrajectoryReviewRequest):
     traj = trajectory_recorder.get_trajectory(trajectory_id)
     if not traj:
         raise HTTPException(status_code=404, detail="Trajectory not found")
-    new_status = TrajectoryStatus.VERIFIED_SUCCESS if req.status == "VERIFIED_SUCCESS" else TrajectoryStatus.REJECTED
-    traj.status = new_status
-    traj.verification_passed = (new_status == TrajectoryStatus.VERIFIED_SUCCESS)
-    trajectory_recorder.save_trajectory(traj)
-    return {"status": "updated", "trajectory": traj.dict()}
+    from nexus_ai.forge.review import review_trajectory
+    try:
+        reviewed = review_trajectory(traj, req.status, req.training_approved,
+                                     req.consent_eligible, req.outcome_evidence)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    trajectory_recorder.save_trajectory(reviewed)
+    return {"status": "updated", "trajectory": {**reviewed.model_dump(),
+        "training_eligible": dataset_curator.training_eligible(reviewed),
+        "exclusion_reasons": dataset_curator.exclusion_reasons(reviewed)}}
 
 @app.get("/forge/skills")
 async def get_forge_skills():
     return {"skills": [s.dict() for s in skill_registry.list_skills()]}
+
+class SkillPackageRequest(BaseModel):
+    content: str = Field(max_length=131072)
+    filename: str = Field(max_length=256)
+    sha256: Optional[str] = None
+
+class SkillEnabledRequest(BaseModel):
+    enabled: bool
+
+@app.post("/forge/skills/import/preview")
+async def preview_skill_package(req: SkillPackageRequest):
+    from nexus_ai.forge.skill_packages import parse_package
+    import yaml
+    try:
+        _, preview = parse_package(req.content, req.filename, skill_registry)
+        return preview
+    except (ValueError, TypeError, yaml.YAMLError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/forge/skills/import/install")
+async def install_skill_package(req: SkillPackageRequest):
+    from nexus_ai.forge.skill_packages import install_package
+    import yaml
+    try:
+        skill = install_package(req.content, req.filename, req.sha256, skill_registry)
+        return {"skill":skill.model_dump()}
+    except (ValueError, TypeError, yaml.YAMLError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+@app.post("/forge/skills/{skill_id}/enabled")
+async def enable_skill_package(skill_id: str, req: SkillEnabledRequest):
+    from nexus_ai.forge.skill_packages import set_skill_enabled
+    try:
+        return {"skill":set_skill_enabled(skill_id, req.enabled, skill_registry).model_dump()}
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 class SkillExecuteRequest(BaseModel):
     arguments: Dict[str, Any] = {}
@@ -1216,6 +1269,7 @@ async def list_dataset_snapshots():
     return {"snapshots": [s.dict() for s in dataset_curator.list_snapshots()]}
 
 class TrainSubmitRequest(BaseModel):
+    allow_unreviewed_dataset: bool = False
     base_model: str = "nullpk-3b.gguf"
     epochs: Optional[int] = None
     num_epochs: Optional[int] = None
@@ -1228,18 +1282,14 @@ class TrainSubmitRequest(BaseModel):
 @app.post("/forge/train/submit")
 async def submit_training_job_endpoint(req: TrainSubmitRequest):
     data_path = req.dataset_path
+    selected_snapshot = req.snapshot_id
     if not data_path:
         snapshots = dataset_curator.list_snapshots()
         for snap in snapshots:
-            if snap.train_path and os.path.exists(snap.train_path) and os.path.getsize(snap.train_path) > 0:
+            if snap.schema_version == "3.0.0" and (not req.snapshot_id or snap.snapshot_id == req.snapshot_id) and snap.train_path and os.path.exists(snap.train_path) and os.path.getsize(snap.train_path) > 0:
                 data_path = snap.train_path
+                selected_snapshot = snap.snapshot_id
                 break
-        if not data_path:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-            ai_core_dir = os.path.dirname(base_dir)
-            default_p = os.path.abspath(os.path.join(ai_core_dir, "training_data", "distillation_pairs.jsonl"))
-            if os.path.exists(default_p) and os.path.getsize(default_p) > 0:
-                data_path = default_p
 
     if not data_path or not os.path.exists(data_path):
         raise HTTPException(status_code=400, detail="No dataset available. Please curate a dataset snapshot first.")
@@ -1251,10 +1301,14 @@ async def submit_training_job_endpoint(req: TrainSubmitRequest):
         lora_r=req.lora_r,
         lora_alpha=req.lora_alpha,
         dataset_path=data_path,
-        snapshot_id=req.snapshot_id
+        snapshot_id=selected_snapshot,
+        allow_unreviewed_dataset=req.allow_unreviewed_dataset
     )
 
-    job = await finetuning_trainer.submit_job(config)
+    try:
+        job = await finetuning_trainer.submit_job(config)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     return {"status": "submitted", "job": job.dict()}
 
 @app.get("/forge/train/jobs")
@@ -1273,39 +1327,56 @@ async def get_forge_hardware():
     return hardware_planner.inspect_hardware()
 
 class EvaluateModelsRequest(BaseModel):
+    evaluation_kind: str = "task_outcomes"
     candidate_model_id: str
-    baseline_model_id: str = "nullpk"
+    baseline_model_id: str = "nullpk-3b"
     candidate_adapter_path: Optional[str] = None
 
 @app.post("/forge/evaluate")
 async def evaluate_models_endpoint(req: EvaluateModelsRequest):
-    candidate_p = providers.get("nullpk") or providers.get("openai")
-    baseline_p = providers.get("nullpk") or providers.get("openai")
-    report = await model_evaluator.evaluate_models(
-        candidate_provider=candidate_p,
-        baseline_provider=baseline_p,
-        candidate_model_id=req.candidate_model_id,
-        baseline_model_id=req.baseline_model_id,
-        candidate_adapter_path=req.candidate_adapter_path
-    )
+    try:
+        if req.evaluation_kind == 'task_outcomes':
+            from nexus_ai.forge.outcome_service import evaluate_outcomes
+            report = await evaluate_outcomes(req.candidate_model_id,req.baseline_model_id,req.candidate_adapter_path)
+        elif req.evaluation_kind == 'behavioral_proxy':
+            report = await model_evaluator.evaluate_models(
+                providers['nullpk'],providers['nullpk'],req.candidate_model_id,req.baseline_model_id,
+                candidate_adapter_path=req.candidate_adapter_path)
+        else:
+            raise ValueError('Choose task_outcomes or behavioral_proxy evaluation.')
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=408, detail='Outcome evaluation timed out; no report was accepted.')
     return {"report": report.dict()}
+
+@app.get("/forge/evaluations")
+async def list_outcome_evaluations():
+    from pathlib import Path
+    from nexus_ai.forge.evaluator import EvaluationReport
+    folder = Path(__file__).resolve().parents[1]/'evaluation_reports'
+    reports = []
+    for path in sorted(folder.glob('outcomes_*.json'),key=lambda p:p.stat().st_mtime,reverse=True)[:50]:
+        try:
+            reports.append(EvaluationReport.model_validate_json(path.read_text(encoding='utf-8')).model_dump())
+        except (ValueError,OSError):
+            continue
+    return {"reports":reports}
 
 class PromoteModelRequest(BaseModel):
     adapter_path: str
     candidate_model_id: str
-    baseline_model_id: str = "nullpk"
+    baseline_model_id: str = "nullpk-3b"
 
 @app.post("/forge/promote")
 async def promote_model_endpoint(req: PromoteModelRequest):
-    candidate_p = providers.get("nullpk") or providers.get("openai")
-    baseline_p = providers.get("nullpk") or providers.get("openai")
-    report = await model_evaluator.evaluate_models(
-        candidate_provider=candidate_p,
-        baseline_provider=baseline_p,
-        candidate_model_id=req.candidate_model_id,
-        baseline_model_id=req.baseline_model_id,
-        candidate_adapter_path=req.adapter_path
-    )
+    from nexus_ai.forge.outcome_service import evaluate_outcomes
+    try:
+        report = await evaluate_outcomes(req.candidate_model_id,req.baseline_model_id,req.adapter_path)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except asyncio.TimeoutError:
+        raise HTTPException(status_code=408, detail='Outcome evaluation timed out; candidate was not promoted.')
     record = model_promoter.promote_candidate(report, req.adapter_path)
     return {"promotion": record.dict()}
 

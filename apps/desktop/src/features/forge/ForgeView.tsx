@@ -26,11 +26,13 @@ import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Card } from '../../components/ui/Card';
 import { api } from '../../services/api';
+import { TrajectoryReview } from './TrajectoryReview';
+import { SkillInstaller } from './SkillInstaller';
 
 export function ForgeView() {
   const [activeTab, setActiveTab] = useState<'overview' | 'research' | 'benchmarks' | 'models' | 'trajectories' | 'skills' | 'training'>('overview');
   const [actionFeedback, setActionFeedback] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
-  const [selectedModel, setSelectedModel] = useState<string>('nullpk-1.5b');
+  const [selectedModel, setSelectedModel] = useState<string>('nullpk-3b');
   const [stats, setStats] = useState({
     total_examples: 0,
     current_loss: null as number | null,
@@ -371,10 +373,10 @@ export function ForgeView() {
 
             <Card className="p-4 space-y-1">
               <span className="text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                Verified Trajectories
+                Training Eligible Examples
               </span>
               <div className="text-2xl font-bold font-mono text-[var(--text-primary)]">
-                {stats.total_examples || trajectories.length}
+                {stats.total_examples}
               </div>
               <span className="text-[11px] text-[var(--status-success)] flex items-center gap-1">
                 <ShieldCheck size={12} /> Redacted success traces
@@ -475,11 +477,11 @@ export function ForgeView() {
               {/* Recent Trajectories */}
               <div className="space-y-2">
                 <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-                  Recent Verified Learning Traces
+                  Recent Recorded Runs
                 </h4>
                 {trajectories.length === 0 ? (
                   <Card className="p-8 text-center text-[12px] text-[var(--text-muted)]">
-                    No verified training trajectories recorded yet. Run agent tasks in Mission Control to build the dataset.
+                    No recorded runs yet.
                   </Card>
                 ) : (
                   <div className="space-y-2">
@@ -488,13 +490,13 @@ export function ForgeView() {
                         <div className="flex items-center gap-3">
                           <CheckCircle2 size={15} className="text-[var(--status-success)]" />
                           <div>
-                            <div className="font-medium text-[var(--text-primary)]">{t.task_objective || t.id}</div>
+                            <div className="font-medium text-[var(--text-primary)]">{t.objective || t.id}</div>
                             <div className="text-[10px] text-[var(--text-muted)] font-mono">
-                              Steps: {t.steps_count || 1} • Model: {t.model_used || 'nullpk'}
+                              Steps: {t.steps?.length || 0} • Model: {t.model_identity || 'unknown'}
                             </div>
                           </div>
                         </div>
-                        <Badge variant="success">Verified</Badge>
+                        <Badge variant={t.training_eligible ? "success" : "neutral"}>{t.training_eligible ? "Training eligible" : t.status || "UNVERIFIED"}</Badge>
                       </Card>
                     ))}
                   </div>
@@ -746,60 +748,19 @@ export function ForgeView() {
           {/* Tab 5: Trajectories */}
           {activeTab === 'trajectories' && (
             <div className="space-y-3">
-              <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-                Full Verified Trajectory Provenance
-              </h4>
-              {trajectories.length === 0 ? (
-                <Card className="p-8 text-center text-[12px] text-[var(--text-muted)]">
-                  No verified trajectories recorded yet.
-                </Card>
-              ) : (
-                <div className="space-y-2">
-                  {trajectories.map((t, idx) => (
-                    <Card key={idx} className="p-4 space-y-2 text-[12px]">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono font-medium text-[var(--text-primary)]">{t.id}</span>
-                        <Badge variant="success">Verified Success</Badge>
-                      </div>
-                      <p className="text-[var(--text-secondary)]">{t.task_objective}</p>
-                      <div className="text-[11px] text-[var(--text-muted)] font-mono">
-                        Redacted: {t.scrubbed ? 'Yes (Zero secrets)' : 'Clean'} • SHA256: {t.hash?.slice(0, 16)}...
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              )}
+              <h4 className="text-[13px] font-semibold">Review recorded runs</h4>
+              <p className="text-[12px] text-[var(--text-secondary)]">Inspect the objective, execution results, and outcome evidence before approving an example. Approval makes it eligible for curation; it does not start training.</p>
+              {trajectories.length === 0 ? <Card className="p-8 text-center">No runs recorded yet.</Card> : trajectories.map(t => (
+                <TrajectoryReview key={t.id} trajectory={t} onReviewed={reviewed => {
+                  setTrajectories(current => current.map(item => item.id === reviewed.id ? reviewed : item));
+                  fetchStats();
+                }} />
+              ))}
             </div>
           )}
 
           {/* Tab 6: Skills */}
-          {activeTab === 'skills' && (
-            <div className="space-y-3">
-              <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
-                Synthesized Reusable Skills
-              </h4>
-              {skills.length === 0 ? (
-                <Card className="p-8 text-center text-[12px] text-[var(--text-muted)]">
-                  No skills compiled yet. Click "Curate Dataset" to synthesize repeated successful action sequences into skills.
-                </Card>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {skills.map((skill, idx) => (
-                    <Card key={idx} className="p-4 space-y-1.5 text-[12px]">
-                      <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
-                        <FileCode size={14} className="text-[var(--accent-primary)]" />
-                        <span>{skill.name}</span>
-                      </div>
-                      <p className="text-[11px] text-[var(--text-secondary)]">{skill.description}</p>
-                      <div className="text-[10px] text-[var(--text-muted)] font-mono">
-                        Triggers: {skill.trigger_patterns?.join(', ') || 'Auto'}
-                      </div>
-                    </Card>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          {activeTab === 'skills' && <SkillInstaller skills={skills} refresh={fetchSkills} />}
 
           {/* Tab 7: Training & Deployment */}
           {activeTab === 'training' && (

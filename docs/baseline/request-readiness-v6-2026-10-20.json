@@ -1,0 +1,134 @@
+{
+  "model": "nullpk-3b",
+  "model_sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+  "harness_sha256": "37f1ba4e96c3df7208953d00bcaf490864ba2a4ef676f09a0beec7bef8209dac",
+  "context_tokens": 2048,
+  "model_decisions": [
+    {
+      "message": "find me cheapest filight",
+      "response": "{\"requested_result\": \"find me cheapest filight\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "find me cheapest filight",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"find me cheapest filight\", \"history\": []}",
+      "response": "{\"choices\": []}"
+    },
+    {
+      "message": "Find me the cheapest hotel",
+      "response": "{\"requested_result\": \"Find me the cheapest hotel\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Find me the cheapest hotel",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Find me the cheapest hotel\", \"history\": []}",
+      "response": "{\"choices\": []}"
+    },
+    {
+      "message": "Book a table for me",
+      "response": "{\"requested_result\": \"Book a table for me\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Book a table for me",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Book a table for me\", \"history\": []}",
+      "response": "{\"choices\": []}"
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "response": "{\"requested_result\": \"Search the web for Python documentation\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Search the web for Python documentation\", \"history\": []}",
+      "response": "{\"choices\": []}"
+    },
+    {
+      "message": "Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.",
+      "response": "{\"requested_result\": \"Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.\", \"history\": []}",
+      "response": "{\"choices\": [{\"name\": \"departure city\", \"value\": \"Lahore\", \"evidence\": \"Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.\"}, {\"name\": \"destination city\", \"value\": \"Dubai\", \"evidence\": \"Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.\"}, {\"name\": \"departure date\", \"value\": \"November 12 2026\", \"evidence\": \"Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.\"}, {\"name\": \"return date\", \"value\": \"\", \"evidence\": \"\"}]}"
+    },
+    {
+      "message": "whats your name",
+      "response": "{\"requested_result\": \"Hello, my name is COCO.\", \"intent\": \"CHAT\"}"
+    },
+    {
+      "message": "whats your name",
+      "response": "{\"requested_result\": \"Hello, what is your name?\", \"intent\": \"CHAT\"}"
+    },
+    {
+      "message": "whats your name",
+      "response": "My name is Nullpk."
+    }
+  ],
+  "results": [
+    {
+      "message": "find me cheapest filight",
+      "expected": "CLARIFY",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": false
+    },
+    {
+      "message": "Find me the cheapest hotel",
+      "expected": "CLARIFY",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": false
+    },
+    {
+      "message": "Book a table for me",
+      "expected": "CLARIFY",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": false
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "expected": "ACTION",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": true
+    },
+    {
+      "message": "Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.",
+      "expected": "ACTION",
+      "intent": "CLARIFY",
+      "question": "Could you provide return date?",
+      "passed": false
+    },
+    {
+      "message": "whats your name",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "question": null,
+      "passed": true
+    }
+  ],
+  "passed": 2,
+  "total": 6,
+  "generated_name_reply": {
+    "content": "My name is Nullpk.",
+    "model": "nullpk (nullpk-3b.gguf - Native GPU Accelerated)",
+    "task_id": null,
+    "tools_used": null
+  },
+  "routing_error": null,
+  "name_reply_is_conversational": true
+}

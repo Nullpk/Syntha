@@ -1,0 +1,60 @@
+{
+  "model": "nullpk-3b",
+  "model_sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+  "harness_sha256": "76401de6177486af9954e3e1b7f9a9ef9acba95a167ed742be1c30aefcf17bce",
+  "context_tokens": 2048,
+  "results": [
+    {
+      "message": "find me cheapest filight",
+      "expected": "CLARIFY",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": false
+    },
+    {
+      "message": "Find me the cheapest hotel",
+      "expected": "CLARIFY",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": false
+    },
+    {
+      "message": "Book a table for me",
+      "expected": "CLARIFY",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": false
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "expected": "ACTION",
+      "intent": "CHAT",
+      "question": null,
+      "passed": false
+    },
+    {
+      "message": "Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.",
+      "expected": "ACTION",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": true
+    },
+    {
+      "message": "whats your name",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "question": null,
+      "passed": true
+    }
+  ],
+  "passed": 2,
+  "total": 6,
+  "generated_name_reply": {
+    "content": "My name is Nullpk.",
+    "model": "nullpk (nullpk-3b.gguf - Native GPU Accelerated)",
+    "task_id": null,
+    "tools_used": null
+  },
+  "routing_error": null,
+  "name_reply_is_conversational": true
+}

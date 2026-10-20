@@ -37,6 +37,9 @@ class ToolRegistry:
         self._register_builtins()
 
     def _register_builtins(self):
+        from nexus_ai.tools.builtin.web_search import get_web_search_definition, execute_web_search
+        self.register(get_web_search_definition(), execute_web_search)
+
         # File tools
         for tool_def in get_file_tools_definitions():
             if tool_def.name == "read_file":

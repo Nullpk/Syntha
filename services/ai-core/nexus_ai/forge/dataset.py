@@ -4,6 +4,7 @@ import json
 import time
 import random
 import hashlib
+import uuid
 import logging
 from typing import List, Dict, Any, Tuple, Optional
 from pydantic import BaseModel, Field
@@ -58,10 +59,10 @@ class DatasetCurator:
         train_split_ratio: float = 0.8,
         seed: int = 42
     ) -> Optional[DatasetSnapshot]:
-        source = trajectories or trajectory_recorder.list_trajectories(status=TrajectoryStatus.VERIFIED_SUCCESS)
+        source = trajectories if trajectories is not None else trajectory_recorder.list_trajectories(status=TrajectoryStatus.VERIFIED_SUCCESS)
 
         # 1. Verification and Consent Filter
-        eligible = [t for t in source if t.verification_passed and t.consent_eligible]
+        eligible = [t for t in source if self.training_eligible(t)]
         if not eligible:
             logger.warning("No verified and consent-eligible trajectories available for curation.")
             return None
@@ -134,7 +135,7 @@ class DatasetCurator:
 
         # 4. Generate Snapshot Manifest and Disk Files
         timestamp = int(time.time())
-        snapshot_id = f"snap_{timestamp}"
+        snapshot_id = f"snap_{timestamp}_{uuid.uuid4().hex[:8]}"
         train_file = os.path.join(self.snapshots_dir, f"{snapshot_id}_train.jsonl")
         eval_file = os.path.join(self.snapshots_dir, f"{snapshot_id}_eval.jsonl")
         test_file = os.path.join(self.snapshots_dir, f"{snapshot_id}_test.jsonl")
@@ -145,6 +146,7 @@ class DatasetCurator:
 
         snapshot = DatasetSnapshot(
             snapshot_id=snapshot_id,
+            schema_version="3.0.0",
             created_at=time.time(),
             source_trajectory_ids=source_ids,
             train_count=len(train_examples),
@@ -166,9 +168,32 @@ class DatasetCurator:
         logger.info(f"Generated Dataset Snapshot {snapshot_id}: {snapshot.train_count} train, {snapshot.validation_count} eval.")
         return snapshot
 
+    @staticmethod
+    def training_eligible(t):
+        return not DatasetCurator.exclusion_reasons(t)
+
+    @staticmethod
+    def exclusion_reasons(t):
+        reasons = []
+        if t.status != TrajectoryStatus.VERIFIED_SUCCESS or not t.verification_passed:
+            reasons.append('Outcome is not verified successful.')
+        if not t.training_approved:
+            reasons.append('Training has not been explicitly approved.')
+        if not t.consent_eligible:
+            reasons.append('Permission to use this example for training is missing.')
+        if not t.outcome_evidence or not t.outcome_evidence.strip():
+            reasons.append('Outcome evidence is missing.')
+        if t.provenance not in ('local', 'cloud_model', 'teacher_assisted', 'cloud_teacher', 'user_demonstration'):
+            reasons.append('The source is unknown.')
+        if not t.steps or any(s.success is not True for s in t.steps):
+            reasons.append('Some execution steps failed or have no recorded success evidence.')
+        if t.provenance == 'teacher_assisted' and not any(c.get('status') == 'ANSWERED' for c in t.teacher_consultations):
+            reasons.append('The teacher consultation has no recorded answer.')
+        return reasons
+
     def _write_jsonl(self, filepath: str, data: List[Dict[str, Any]]) -> str:
         hasher = hashlib.sha256()
-        with open(filepath, "w", encoding="utf-8") as f:
+        with open(filepath, "w", encoding="utf-8", newline="\n") as f:
             for item in data:
                 line = json.dumps(item) + "\n"
                 hasher.update(line.encode("utf-8"))

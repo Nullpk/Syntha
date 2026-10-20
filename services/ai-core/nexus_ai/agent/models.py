@@ -173,6 +173,10 @@ class Task(BaseModel):
     active_specialist: str = "general"
     selected_model: str = "nullpk-3b"
     selected_provider: Optional[str] = None
+    selected_skill_id: Optional[str] = None
+    selected_skill_sha256: Optional[str] = None
+    skill_selection_done: bool = False
+    skill_selection_reason: Optional[str] = None
     teacher_enabled: bool = False
     teacher_provider_id: Optional[str] = None
     teacher_model: Optional[str] = None

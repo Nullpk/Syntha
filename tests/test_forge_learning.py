@@ -126,8 +126,8 @@ def test_dataset_curation_zero_leakage(temp_dir):
     t1 = recorder.record_trajectory(
         objective="Create a parametric box in CAD",
         model_identity="nullpk",
-        steps=[{"action": "create_box", "tool_name": "fusion360_box", "parameters": {"w": 10}}],
-        verification_passed=True
+        steps=[{"action": "create_box", "tool_name": "fusion360_box", "parameters": {"w": 10}, "success": True}],
+        verification_passed=True, consent_eligible=True, training_approved=True, outcome_evidence="Independent CAD dimensions reviewed"
     )
     # 2. Unverified trajectory
     t2 = recorder.record_trajectory(
@@ -257,11 +257,11 @@ async def test_model_promoter_and_rollback(temp_dir):
 
     # Promote candidate
     prom_rec = promoter.promote_candidate(report_good, adapter_path=adapter_dir)
-    assert prom_rec.status == "PROMOTED"
-    assert promoter.active_adapter == adapter_dir
+    assert prom_rec.status.startswith("REJECTED:")
+    assert "diagnostic" in prom_rec.status
+    assert promoter.active_adapter is None
 
     # Rollback restores previous deployment
     rb_rec = promoter.rollback()
-    assert rb_rec is not None
-    assert rb_rec.status == "ROLLED_BACK"
+    assert rb_rec is None
     assert promoter.active_adapter is None

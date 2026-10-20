@@ -27,60 +27,34 @@ class DistillationEngine:
         self.dataset_file = os.path.join(self.data_dir, "distillation_pairs.jsonl")
 
 
-    def capture_trajectory(self, prompt: str, local_failure_reason: str, cloud_successful_steps: List[Dict[str, Any]]):
-        """
-        Records cloud teacher demonstration and independently verifies outcome.
+    def capture_trajectory(self, prompt: str, local_failure_reason: str, cloud_successful_steps: List[Dict[str, Any]],
+                           *, provenance="unknown", model_identity=None, task_id=None,
+                           workspace_root=None, consent_eligible=False):
+        """Capture diagnostics only. Review and curation own training admission.
+
+        Legacy callers lack trustworthy source metadata; never guess teacher identity.
+        Tool success alone cannot establish the user's objective was achieved.
         """
         from nexus_ai.forge.trajectories import trajectory_recorder
-        from nexus_ai.agent.verifier import outcome_verifier
-        
-        # Independently verify the steps
-        v_res = outcome_verifier.verify_trajectory_steps(cloud_successful_steps)
-        is_verified = v_res.get("verified", False)
+        return trajectory_recorder.record_trajectory(
+            objective=prompt, model_identity=model_identity or "unattributed",
+            steps=cloud_successful_steps, task_id=task_id, provenance=provenance,
+            verification_passed=False, consent_eligible=consent_eligible,
+            training_approved=False)
 
-        # Save to SQLite trajectory store with truthful verification state
-        traj = trajectory_recorder.record_trajectory(
-            objective=prompt,
-            model_identity=local_failure_reason,
-            steps=cloud_successful_steps,
-            provenance="cloud_teacher",
-            verification_passed=is_verified,
-            consent_eligible=True
-        )
-
-        # Only append to distillation dataset file if verified
-        if is_verified:
-            trajectory = {
-                "id": traj.id,
-                "timestamp": datetime.utcnow().isoformat(),
-                "prompt": prompt,
-                "failed_local_reason": local_failure_reason,
-                "target_response": cloud_successful_steps,
-                "instruction": prompt,
-                "output": json.dumps(cloud_successful_steps),
-                "verification_evidence": v_res.get("evidence", "")
-            }
-            with open(self.dataset_file, "a", encoding="utf-8") as f:
-                f.write(json.dumps(trajectory) + "\n")
-            print(f"[The Forge] Captured VERIFIED trajectory {traj.id}. Added to {self.dataset_file}")
-        else:
-            print(f"[The Forge] Captured UNVERIFIED trajectory {traj.id}: {v_res.get('evidence')}. Excluded from training set.")
-        
-    async def run_background_finetune(self, base_model: str = "nullpk-1.5b"):
+    async def run_background_finetune(self, base_model: str = "nullpk-3b"):
         """
         Runs real background fine-tuning through FineTuningTrainer.
         """
         from nexus_ai.forge.trainer import finetuning_trainer
         from nexus_ai.forge.training_config import TrainingConfig
 
-        if not os.path.exists(self.dataset_file) or os.path.getsize(self.dataset_file) == 0:
-            print("[The Forge] No data to train on.")
+        from nexus_ai.forge.dataset import dataset_curator
+        snapshot = dataset_curator.curate_dataset()
+        if snapshot is None:
             return None
-
-        config = TrainingConfig(
-            base_model=base_model,
-            dataset_path=self.dataset_file
-        )
+        config = TrainingConfig(base_model=base_model, dataset_path=snapshot.train_path,
+                                snapshot_id=snapshot.snapshot_id)
         job = await finetuning_trainer.submit_job(config)
         print(f"[The Forge] Submitted real training job: {job.id}")
         return job
@@ -92,7 +66,9 @@ class DistillationEngine:
         trajs = trajectory_recorder.list_trajectories(limit=10)
         jobs = finetuning_trainer.list_jobs(limit=5)
 
-        count = len(trajectory_recorder.list_trajectories())
+        from nexus_ai.forge.dataset import DatasetCurator
+        recorded = trajectory_recorder.list_trajectories()
+        count = sum(DatasetCurator.training_eligible(t) for t in recorded)
         recent = []
         for t in trajs[:5]:
             recent.append({

@@ -272,7 +272,8 @@ class CredentialManager:
             "openai": "OPENAI_API_KEY",
             "claude": "ANTHROPIC_API_KEY",
             "gemini": "GEMINI_API_KEY",
-            "artbloom": "ARTBLOOM_API_KEY"
+            "artbloom": "ARTBLOOM_API_KEY",
+            "brave_search": "BRAVE_SEARCH_API_KEY"
         }
         if p in env_map:
             return os.environ.get(env_map[p])
@@ -291,7 +292,7 @@ class CredentialManager:
         """
         Returns safe provider status with masked hints. NEVER exposes raw keys!
         """
-        providers = ["openai", "claude", "gemini", "artbloom", "ollama", "nullpk"]
+        providers = ["openai", "claude", "gemini", "artbloom", "brave_search", "ollama", "nullpk"]
         status = {}
         for prov in providers:
             if prov in ("ollama", "nullpk"):

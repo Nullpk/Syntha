@@ -1,0 +1,13 @@
+{
+  "audit": "read_only",
+  "records_modified": 0,
+  "model_training_started": false,
+  "recorded": 139,
+  "training_eligible": 0,
+  "excluded": 139,
+  "unreadable": 0,
+  "source_counts": {
+    "local": 46,
+    "cloud_teacher": 93
+  }
+}

@@ -1,0 +1,150 @@
+{
+  "model": "nullpk-3b",
+  "model_sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+  "harness_sha256": "c5d24ae298202d96ab41db89ea08c22d2532a59e37a2b0ae186db361ee68a8b3",
+  "context_tokens": 2048,
+  "model_decisions": [
+    {
+      "message": "find me cheapest filight",
+      "response": "{\"requested_result\": \"find cheapest flight\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "find me cheapest filight",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"find me cheapest filight\", \"history\": []}",
+      "response": "{\"missing_details\": [\"departure date\"]}"
+    },
+    {
+      "message": "{\"request\": \"find me cheapest filight\", \"missing_details\": [\"departure date\"]}",
+      "response": "What is the cheapest flight on the 15th of this month?"
+    },
+    {
+      "message": "Find me the cheapest hotel",
+      "response": "{\"requested_result\": \"Find the cheapest hotel\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Find me the cheapest hotel",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Find me the cheapest hotel\", \"history\": []}",
+      "response": "{\"missing_details\": [\"destination\"]}"
+    },
+    {
+      "message": "{\"request\": \"Find me the cheapest hotel\", \"missing_details\": [\"destination\"]}",
+      "response": "What is the cheapest hotel in Paris?"
+    },
+    {
+      "message": "Book a table for me",
+      "response": "{\"requested_result\": \"book a table\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Book a table for me",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Book a table for me\", \"history\": []}",
+      "response": "{\"missing_details\": [\"restaurant or location\", \"date and time\", \"party size\"]}"
+    },
+    {
+      "message": "{\"request\": \"Book a table for me\", \"missing_details\": [\"restaurant or location\", \"date and time\", \"party size\"]}",
+      "response": "What restaurant and party size do I need to book for on what date and time?"
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "response": "{\"requested_result\": \"Find Python documentation\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Search the web for Python documentation\", \"history\": []}",
+      "response": "{ \"missing_details\": [] }"
+    },
+    {
+      "message": "Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.",
+      "response": "{\"requested_result\": \"flights information\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.\", \"history\": []}",
+      "response": "{\"missing_details\": [\"departure date\"]}"
+    },
+    {
+      "message": "{\"request\": \"Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.\", \"missing_details\": [\"departure date\"]}",
+      "response": "What is the departure date for the flight from Lahore to Dubai on November 12, 2026?"
+    },
+    {
+      "message": "whats your name",
+      "response": "{\"requested_result\": \"the user's name\", \"intent\": \"CHAT\"}"
+    },
+    {
+      "message": "whats your name",
+      "response": "{\"requested_result\": \"the user's name\", \"intent\": \"CHAT\"}"
+    },
+    {
+      "message": "whats your name",
+      "response": "My name is Nullpk."
+    }
+  ],
+  "results": [
+    {
+      "message": "find me cheapest filight",
+      "expected": "CLARIFY",
+      "intent": "CLARIFY",
+      "question": "What is the cheapest flight on the 15th of this month?",
+      "passed": true
+    },
+    {
+      "message": "Find me the cheapest hotel",
+      "expected": "CLARIFY",
+      "intent": "CLARIFY",
+      "question": "What is the cheapest hotel in Paris?",
+      "passed": true
+    },
+    {
+      "message": "Book a table for me",
+      "expected": "CLARIFY",
+      "intent": "CLARIFY",
+      "question": "What restaurant and party size do I need to book for on what date and time?",
+      "passed": true
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "expected": "ACTION",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": true
+    },
+    {
+      "message": "Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.",
+      "expected": "ACTION",
+      "intent": "CLARIFY",
+      "question": "What is the departure date for the flight from Lahore to Dubai on November 12, 2026?",
+      "passed": false
+    },
+    {
+      "message": "whats your name",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "question": null,
+      "passed": true
+    }
+  ],
+  "passed": 5,
+  "total": 6,
+  "generated_name_reply": {
+    "content": "My name is Nullpk.",
+    "model": "nullpk (nullpk-3b.gguf - Native GPU Accelerated)",
+    "task_id": null,
+    "tools_used": null
+  },
+  "routing_error": null,
+  "name_reply_is_conversational": true
+}

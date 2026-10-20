@@ -12,9 +12,11 @@ GGUF_TO_HF_BASE_MODELS: Dict[str, str] = {
 }
 
 class TrainingConfig(BaseModel):
-    base_model: str = "nullpk-1.5b"
+    base_model: str = "nullpk-3b"
     snapshot_id: Optional[str] = None
     dataset_path: str
+    allow_unreviewed_dataset: bool = False
+    dataset_sha256: Optional[str] = None
     output_dir: Optional[str] = None
     lora_r: int = 16
     lora_alpha: int = 32

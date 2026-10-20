@@ -1,0 +1,311 @@
+{
+  "id": "outcomes_4b97a8f35c15",
+  "candidate_model": "base-self-comparison",
+  "baseline_model": "nullpk-3b",
+  "total_test_cases": 5,
+  "candidate_passed": 5,
+  "candidate_accuracy_pct": 100.0,
+  "baseline_passed": 3,
+  "baseline_accuracy_pct": 60.0,
+  "candidate_avg_latency_ms": 1736.3381400020444,
+  "baseline_avg_latency_ms": 5353.58353999909,
+  "invalid_tool_calls_candidate": 0,
+  "invalid_tool_calls_baseline": 0,
+  "regression_detected": false,
+  "summary": "Independent file outcomes: candidate 5/5; baseline 3/5. Fixed single-step execution; no training capture. Base-only self-comparison; no candidate adapter.",
+  "case_results": [
+    {
+      "case_id": "literal_alpha",
+      "category": "file_outcomes",
+      "baseline_latency_ms": 6669.5084999955725,
+      "baseline_passed": true,
+      "candidate_latency_ms": 1761.30589999957,
+      "candidate_passed": true,
+      "outcome_evidence": {
+        "baseline": {
+          "runtime_status": "COMPLETED",
+          "contract": {
+            "passed": true,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "result.txt",
+                "passed": true,
+                "actual_sha256": "ce1b4d9658242c563245e53e629dd5dc837d40da750ba00bcb9f6bf4ab8ddc34",
+                "expected_sha256": "ce1b4d9658242c563245e53e629dd5dc837d40da750ba00bcb9f6bf4ab8ddc34"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": null
+        },
+        "candidate": {
+          "runtime_status": "COMPLETED",
+          "contract": {
+            "passed": true,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "result.txt",
+                "passed": true,
+                "actual_sha256": "ce1b4d9658242c563245e53e629dd5dc837d40da750ba00bcb9f6bf4ab8ddc34",
+                "expected_sha256": "ce1b4d9658242c563245e53e629dd5dc837d40da750ba00bcb9f6bf4ab8ddc34"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": null
+        }
+      }
+    },
+    {
+      "case_id": "nested_beta",
+      "category": "file_outcomes",
+      "candidate_latency_ms": 1483.0941000036546,
+      "candidate_passed": true,
+      "baseline_latency_ms": 5564.07179999951,
+      "baseline_passed": false,
+      "outcome_evidence": {
+        "candidate": {
+          "runtime_status": "COMPLETED",
+          "contract": {
+            "passed": true,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "reports/result.txt",
+                "passed": true,
+                "actual_sha256": "f7ee63dece5b8ab03cf11cbdc351bddeed9c1941288f1a36b9dd4f1bca8074ca",
+                "expected_sha256": "f7ee63dece5b8ab03cf11cbdc351bddeed9c1941288f1a36b9dd4f1bca8074ca"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": null
+        },
+        "baseline": {
+          "runtime_status": "FAILED",
+          "contract": {
+            "passed": false,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "reports/result.txt",
+                "passed": false,
+                "actual_sha256": null,
+                "expected_sha256": "f7ee63dece5b8ab03cf11cbdc351bddeed9c1941288f1a36b9dd4f1bca8074ca"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": "ValidationError"
+        }
+      }
+    },
+    {
+      "case_id": "overwrite_gamma",
+      "category": "file_outcomes",
+      "baseline_latency_ms": 1918.714399995224,
+      "baseline_passed": true,
+      "candidate_latency_ms": 1887.0164000036311,
+      "candidate_passed": true,
+      "outcome_evidence": {
+        "baseline": {
+          "runtime_status": "COMPLETED",
+          "contract": {
+            "passed": true,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "result.txt",
+                "passed": true,
+                "actual_sha256": "798e8f8625880a47543a372ee6973ed7d8732c87b1dbc1e142a157051ce307ec",
+                "expected_sha256": "798e8f8625880a47543a372ee6973ed7d8732c87b1dbc1e142a157051ce307ec"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": null
+        },
+        "candidate": {
+          "runtime_status": "COMPLETED",
+          "contract": {
+            "passed": true,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "result.txt",
+                "passed": true,
+                "actual_sha256": "798e8f8625880a47543a372ee6973ed7d8732c87b1dbc1e142a157051ce307ec",
+                "expected_sha256": "798e8f8625880a47543a372ee6973ed7d8732c87b1dbc1e142a157051ce307ec"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": null
+        }
+      }
+    },
+    {
+      "case_id": "preserve_delta",
+      "category": "file_outcomes",
+      "candidate_latency_ms": 1832.5786999994307,
+      "candidate_passed": true,
+      "baseline_latency_ms": 1886.9894000017666,
+      "baseline_passed": true,
+      "outcome_evidence": {
+        "candidate": {
+          "runtime_status": "COMPLETED",
+          "contract": {
+            "passed": true,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "result.txt",
+                "passed": true,
+                "actual_sha256": "7581c892ef209eb28aa12030800f6ee124daefbf9fdea434d73314274628edbe",
+                "expected_sha256": "7581c892ef209eb28aa12030800f6ee124daefbf9fdea434d73314274628edbe"
+              },
+              {
+                "kind": "input_preserved",
+                "path": "source.txt",
+                "passed": true,
+                "actual_sha256": "3c53cee2c08cbc64f53a8fefd5ca8d872356f74f0e93e653c00ffc746a8bc521",
+                "expected_sha256": "3c53cee2c08cbc64f53a8fefd5ca8d872356f74f0e93e653c00ffc746a8bc521"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": null
+        },
+        "baseline": {
+          "runtime_status": "COMPLETED",
+          "contract": {
+            "passed": true,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "result.txt",
+                "passed": true,
+                "actual_sha256": "7581c892ef209eb28aa12030800f6ee124daefbf9fdea434d73314274628edbe",
+                "expected_sha256": "7581c892ef209eb28aa12030800f6ee124daefbf9fdea434d73314274628edbe"
+              },
+              {
+                "kind": "input_preserved",
+                "path": "source.txt",
+                "passed": true,
+                "actual_sha256": "3c53cee2c08cbc64f53a8fefd5ca8d872356f74f0e93e653c00ffc746a8bc521",
+                "expected_sha256": "3c53cee2c08cbc64f53a8fefd5ca8d872356f74f0e93e653c00ffc746a8bc521"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": null
+        }
+      }
+    },
+    {
+      "case_id": "literal_json",
+      "category": "file_outcomes",
+      "baseline_latency_ms": 10728.633600003377,
+      "baseline_passed": false,
+      "candidate_latency_ms": 1717.6956000039354,
+      "candidate_passed": true,
+      "outcome_evidence": {
+        "baseline": {
+          "runtime_status": "FAILED",
+          "contract": {
+            "passed": false,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "config.json",
+                "passed": false,
+                "actual_sha256": null,
+                "expected_sha256": "26b3426b2593763c96d0890b4a77a0bbf66d13fc512b0c6b138a23c290f30a2a"
+              },
+              {
+                "kind": "input_preserved",
+                "path": "notes.txt",
+                "passed": true,
+                "actual_sha256": "2f5a59e2cc3348f96e4ab03bdfa3ea4e73bb46ee38a6b8e3e3244f1130ba1e1a",
+                "expected_sha256": "2f5a59e2cc3348f96e4ab03bdfa3ea4e73bb46ee38a6b8e3e3244f1130ba1e1a"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": "Step 'Execute Objective' failed: Task exceeded maximum allowed iterations (4)."
+        },
+        "candidate": {
+          "runtime_status": "COMPLETED",
+          "contract": {
+            "passed": true,
+            "checks": [
+              {
+                "kind": "exact_output",
+                "path": "config.json",
+                "passed": true,
+                "actual_sha256": "26b3426b2593763c96d0890b4a77a0bbf66d13fc512b0c6b138a23c290f30a2a",
+                "expected_sha256": "26b3426b2593763c96d0890b4a77a0bbf66d13fc512b0c6b138a23c290f30a2a"
+              },
+              {
+                "kind": "input_preserved",
+                "path": "notes.txt",
+                "passed": true,
+                "actual_sha256": "2f5a59e2cc3348f96e4ab03bdfa3ea4e73bb46ee38a6b8e3e3244f1130ba1e1a",
+                "expected_sha256": "2f5a59e2cc3348f96e4ab03bdfa3ea4e73bb46ee38a6b8e3e3244f1130ba1e1a"
+              },
+              {
+                "kind": "no_unexpected_files",
+                "passed": true,
+                "unexpected_files": []
+              }
+            ]
+          },
+          "error": null
+        }
+      }
+    }
+  ],
+  "created_at": 1792519396.709721,
+  "evaluation_kind": "task_outcomes",
+  "suite_sha256": "400641be13e74da9b3ea8ba02cce5c2269fce2244cfd3a1d2519467d39172bae",
+  "adapter_sha256": null,
+  "base_artifact_sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94"
+}

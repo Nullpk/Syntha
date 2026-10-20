@@ -404,8 +404,28 @@ class ApiClient {
     return this.get('/forge/trajectories');
   }
 
+  public async reviewForgeTrajectory(id: string, review: { status: string; training_approved: boolean; consent_eligible: boolean; outcome_evidence: string }): Promise<any> {
+    return this.post(`/forge/trajectories/${encodeURIComponent(id)}/review`, review);
+  }
+
   public async getForgeSkills(): Promise<any> {
     return this.get('/forge/skills');
+  }
+
+  public async previewSkill(content: string, filename: string): Promise<any> {
+    return this.post('/forge/skills/import/preview', {content, filename});
+  }
+
+  public async installSkill(content: string, filename: string, sha256: string): Promise<any> {
+    return this.post('/forge/skills/import/install', {content, filename, sha256});
+  }
+
+  public async setSkillEnabled(id: string, enabled: boolean): Promise<any> {
+    return this.post(`/forge/skills/${encodeURIComponent(id)}/enabled`, {enabled});
+  }
+
+  public async executeSkill(id: string, args: Record<string, unknown>, workspace_root: string): Promise<any> {
+    return this.post(`/forge/skills/${encodeURIComponent(id)}/execute`, {arguments: args, workspace_root});
   }
 
   public async getForgeJobs(): Promise<any> {

@@ -495,6 +495,15 @@ class BrowserSession:
 
         await tab.update_info()
 
+        # Navigation alone is not search success. Do not present challenge-page
+        # policy/help links as search results, and do not attempt to bypass it.
+        body_text = await page.locator("body").inner_text(timeout=5000)
+        if search_page_blocked(tab.url, tab.title, body_text):
+            self._record_action("search_blocked", {"query": query, "url": tab.url})
+            return {"status": "blocked", "error_code": "SEARCH_BLOCKED",
+                    "error": "The search provider blocked automated access. No search results were verified. You can review the browser page or choose another search provider.",
+                    "query": query, "url": tab.url, "title": tab.title, "results": []}
+
         # 4. Extract structured search results
         results = await page.evaluate("""
         () => {
@@ -623,3 +632,17 @@ class BrowserSession:
             if el.get("ref_id") == selector:
                 return el.get("selector", selector)
         return selector
+
+
+def search_page_blocked(url: str, title: str, text: str) -> bool:
+    from urllib.parse import urlparse
+    parsed = urlparse(url)
+    host = (parsed.hostname or '').lower()
+    if (host == 'google.com' or host.endswith('.google.com')) and parsed.path.startswith('/sorry'):
+        return True
+    page_text = (title + '\n' + text[:16000]).lower()
+    return any(marker in page_text for marker in (
+        'our systems have detected unusual traffic',
+        'verify you are human', 'confirm you are human',
+        'complete the captcha', 'automated queries',
+        'checking your browser before accessing'))

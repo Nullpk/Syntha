@@ -327,15 +327,18 @@ class AgentOrchestrator:
                 # Capture verified trajectory to The Forge for distillation
                 try:
                     from nexus_ai.forge.trajectories import trajectory_recorder
-                    from nexus_ai.forge.distillation import forge
                     trajectory_recorder.record_trajectory(
                         objective=task.objective,
                         model_identity=task.selected_model or "default",
                         steps=all_step_dicts,
                         task_id=task.id,
-                        verification_passed=True
+                        verification_passed=True,
+                        provenance='teacher_assisted' if any(c.get('status') == 'ANSWERED' for c in task.teacher_consultations) else ('local' if task.selected_provider in ('nullpk', 'ollama') else 'cloud_model'),
+                        consent_eligible=False,
+                        training_approved=False,
+                        outcome_evidence=v_evidence,
+                        teacher_consultations=task.teacher_consultations
                     )
-                    forge.capture_trajectory(task.objective, f"Autonomous Verified Run ({task.selected_model})", all_step_dicts)
                 except Exception as forge_err:
                     logger.warning(f"Forge trajectory capture notice: {forge_err}")
 

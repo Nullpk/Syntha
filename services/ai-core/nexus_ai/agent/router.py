@@ -1,4 +1,5 @@
 import os
+import asyncio
 import json
 import re
 import time
@@ -15,6 +16,7 @@ logger = logging.getLogger("nexus.agent.router")
 
 class UserIntent(str, Enum):
     CHAT = "CHAT"
+    CLARIFY = "CLARIFY"
     DIRECT_ACTION = "DIRECT_ACTION"
     MULTI_STEP_TASK = "MULTI_STEP_TASK"
     RESEARCH_TASK = "RESEARCH_TASK"
@@ -57,13 +59,16 @@ class IntelligenceRouter:
         mcp_manager: MCPManager,
         memory_manager: MemoryManager,
         default_teacher_provider: Optional[LLMProvider] = None,
-        teacher_provider: Optional[LLMProvider] = None
+        teacher_provider: Optional[LLMProvider] = None,
+        pending_search_store=None
     ):
         self.default_provider = default_provider
         self.default_teacher_provider = default_teacher_provider or teacher_provider
         self.vector_store = vector_store
         self.mcp_manager = mcp_manager
         self.memory_manager = memory_manager
+        self.pending_search_store = pending_search_store
+        self._conversation_locks = {}
 
     @property
     def provider(self) -> LLMProvider:
@@ -285,16 +290,16 @@ class IntelligenceRouter:
         }
         instructions = """Classify the CURRENT user message by its intended outcome.
 CHAT: conversation, personal questions, explanations, advice, or requests for information that can be answered directly. Asking about an assistant or a tool does not request using tools.
-DIRECT_ACTION: an explicit request to open an app/site or search the web.
+DIRECT_ACTION: an explicit request to open an app/site or search the web, including price lookups and follow-up details supplied for a pending search.
 CODING_TASK: an explicit request to create, modify, inspect or execute code/files.
 COMPUTER_TASK: an explicit request to operate desktop/CAD software.
-RESEARCH_TASK: an explicit request to conduct research or benchmarks.
+RESEARCH_TASK: an explicit request for an extensive research report or benchmarks. A simple search or price lookup is DIRECT_ACTION.
 TRAINING_TASK: an explicit request to train or evaluate a model.
 MULTI_STEP_TASK: other explicitly requested work requiring actions.
 Agent mode permits actions when requested; it does not turn questions into action requests.
 Do not invent a task, website, input file, data-collection goal or prerequisite.
 Use history only to resolve references in the current message. Return only JSON: {"intent":"CATEGORY"}."""
-        history = (session_history or [])[-4:]
+        history = (session_history or [])[-12:]
         request = ChatRequest(
             model=model or "nullpk-3b", temperature=0, max_tokens=48,
             messages=[ChatMessage(role="system", content=instructions),
@@ -315,21 +320,73 @@ Use history only to resolve references in the current message. Return only JSON:
                 messages=[ChatMessage(role="system", content="""Decide what the user wants from this message.
 CHAT means the requested result is an answer, explanation or conversation. Questions about yourself, tools, files or websites can be answered without operating them.
 ACTION means the user explicitly asks you to operate software, inspect external state, search, or create/change something outside the conversation.
-First describe the result the user is requesting in one short phrase. Then decide whether producing that result requires an external operation, or a direct textual answer.
+First write requested_result as a self-contained request, combining the current message with relevant user-supplied history. If the user answers your previous clarification, continue that request. Preserve cities, dates, quantities, one-way/return choices, and corrections. Do not invent values. Then decide whether producing that result requires an external operation, or a direct textual answer.
 Decide from the user's intended outcome, not action words mentioned while asking for an explanation, the topic, or selected Agent mode. Do not invent an additional task.
 Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessage(role="user", content=user_message)],
                 metadata={"response_format": {"type": "json_object", "schema": conversation_schema}}
             )
+            if history:
+                gate.messages.insert(1, ChatMessage(role="system", content="Reference conversation (use relevant user-supplied details): " + json.dumps(history)))
             gate_response = await ctx.provider.chat(gate)
-            gate_intent = json.loads(gate_response.content)["intent"]
+            gate_result = json.loads(gate_response.content)
+            gate_intent = gate_result["intent"]
             if gate_intent == "CHAT":
                 return UserIntent.CHAT
             if gate_intent != "ACTION":
                 return UserIntent.CHAT
+            resolved = gate_result.get("requested_result")
+            if isinstance(resolved, str) and resolved.strip():
+                ctx.resolved_request = resolved.strip()
             if history:
                 request.messages.insert(1, ChatMessage(role="system", content="Reference history: " + json.dumps(history)))
+            if history:
+                user_turns = [h.get('content', '') for h in history if h.get('role') == 'user']
+                request.messages[-1] = ChatMessage(role='user', content='Requested work and user updates in order:\n' + '\n'.join(user_turns + [user_message]))
             response = await ctx.provider.chat(request)
-            return UserIntent(json.loads(response.content)["intent"])
+            intent = UserIntent(json.loads(response.content)["intent"])
+            if intent == UserIntent.DIRECT_ACTION:
+                readiness = ChatRequest(model=model or "nullpk-3b", temperature=0, max_tokens=128,
+                    messages=[ChatMessage(role="system", content="""List essential user choices missing from the request. Use conversation details already provided. Do not assume facts.
+Flight comparison: departure city, destination city, departure date. One-way flights do not need return dates.
+Hotel comparison: destination, check-in and check-out dates.
+Restaurant reservation: restaurant or location, date and time, party size.
+Opening a named website or general documentation/tutorial searches: no missing choices.
+Return JSON with missing_details: an array of short names of essential missing choices. Return an empty array when ready.
+Examples: 'find cheapest flight' -> ["departure city","destination city","departure date"]. 'search Python documentation' -> [].
+'Find cheap flights from Lahore to Dubai on November 12 2026, one adult, one way.' -> [].
+A date written after 'on' is the departure date. Do not list details already present."""),
+                              ChatMessage(role="user", content="User request and supplied details in order:\n" + "\n".join([h.get("content", "") for h in history if h.get("role") == "user"] + [user_message]))],
+                    metadata={"response_format":{"type":"json_object","schema":{
+                        "type":"object","properties":{"missing_details":{"type":"array","items":{"type":"string"}}},
+                        "required":["missing_details"],"additionalProperties":False}}})
+                result = json.loads((await ctx.provider.chat(readiness)).content)
+                missing = result["missing_details"]
+                if not isinstance(missing, list):
+                    return UserIntent.CHAT
+                if missing:
+                    details = [item.strip() for item in missing if isinstance(item, str) and item.strip()]
+                    # Review a claimed omission against user text before asking
+                    # again. Accept only literal evidence; no normalized guesses.
+                    user_text = '\n'.join([h.get('content', '') for h in history if h.get('role') == 'user'] + [user_message])
+                    remaining = []
+                    for detail in details[:4]:
+                        review = ChatRequest(model=model or 'nullpk-3b', temperature=0, max_tokens=64,
+                            messages=[ChatMessage(role='system', content='Extract the exact text supplying the requested detail from the USER TEXT. Return JSON with value: an exact quote from USER TEXT, or empty string if absent. Do not invent or paraphrase.'),
+                                      ChatMessage(role='user', content=f'DETAIL: {detail}\nUSER TEXT:\n{user_text}')],
+                            metadata={'response_format':{'type':'json_object','schema':{
+                                'type':'object','properties':{'value':{'type':'string'}},
+                                'required':['value'],'additionalProperties':False}}})
+                        value = json.loads((await ctx.provider.chat(review)).content).get('value', '')
+                        if not isinstance(value, str) or not value.strip() or value.casefold() not in user_text.casefold():
+                            remaining.append(detail)
+                    details = remaining + details[4:]
+                    if details:
+                        ctx.clarification_question = "Could you provide " + ", ".join(details) + "?"
+                        return UserIntent.CLARIFY
+                if history and getattr(ctx, 'resolved_request', None):
+                    user_details = [h.get('content', '') for h in history if h.get('role') == 'user']
+                    ctx.search_query = ' '.join(user_details + [user_message])
+            return intent
         except (ValueError, TypeError, KeyError, AttributeError):
             logger.warning("Invalid semantic routing decision; keeping this turn conversational")
             return UserIntent.CHAT
@@ -350,7 +407,60 @@ Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessa
             teacher_id=teacher_id
         )
 
-    async def process_message(
+    async def process_message(self, user_message, session_history=None, training_mode=False,
+                              teacher_id="claude", provider=None, teacher_provider=None,
+                              session_id="default", model=None, mode="AUTO", workspace_root=None):
+        store = self.pending_search_store
+        async def process():
+            history = session_history
+            pending = store.get(session_id, workspace_root) if store and mode.upper() != 'CHAT' else None
+            continuing = False
+            if pending:
+                decision = ChatRequest(model=model or 'nullpk-3b', temperature=0, max_tokens=96,
+                    messages=[ChatMessage(role='system', content='First describe the CURRENT message goal in current_goal. Then classify its relationship to the pending request. CONTINUE means supplying requested details, corrections, or retrying it. CANCEL requires an explicit request to abandon the pending work without a new question. NEW means unrelated conversation or a different task that must still be answered. Examples: a travel-date answer is CONTINUE; cancel that search is CANCEL; explain a compiler is NEW. Return JSON with current_goal and relation CONTINUE, CANCEL or NEW. Do not execute the pending request.'),
+                              ChatMessage(role='user', content=json.dumps({'pending':pending['messages'], 'current':user_message}))],
+                    metadata={'response_format':{'type':'json_object','schema':{'type':'object',
+                        'properties':{'current_goal':{'type':'string'},'relation':{'type':'string','enum':['CONTINUE','CANCEL','NEW']}},
+                        'required':['current_goal','relation'],'additionalProperties':False}}})
+                try:
+                    relation = json.loads((await (provider or self.default_provider).chat(decision)).content)['relation']
+                except (ValueError, TypeError, KeyError, AttributeError):
+                    relation = None
+                if relation == 'CANCEL':
+                    store.clear(session_id)
+                    return ChatResponse(content='Cancelled the pending search request.', model=model or 'nullpk-3b')
+                if relation == 'CONTINUE':
+                    history = pending['messages']
+                    continuing = True
+                elif relation == 'NEW':
+                    store.clear(session_id)
+                    history = []
+                else:
+                    return ChatResponse(content='Do you want to continue the pending request, cancel it, or start a new one?', model=model or 'nullpk-3b')
+            reply = await self._process_message(user_message, history, training_mode, teacher_id,
+                provider, teacher_provider, session_id, model, mode, workspace_root)
+            if store and session_id != 'default' and mode.upper() != 'CHAT':
+                transcript = (pending['messages'] if continuing else []) + [{'role':'user','content':user_message}]
+                if getattr(reply, 'needs_clarification', False):
+                    transcript.append({'role':'assistant','content':reply.content})
+                    store.save(session_id, workspace_root, transcript)
+                elif any(t.get('name') == 'web_search' for t in (reply.tools_used or [])):
+                    if all(t.get('success') for t in reply.tools_used):
+                        store.clear(session_id)
+                    else:
+                        store.save(session_id, workspace_root, transcript)
+                elif continuing:
+                    if reply.task_id:
+                        store.clear(session_id)
+                    else:
+                        store.save(session_id, workspace_root, transcript)
+            return reply
+        if store and session_id and session_id != 'default':
+            async with self._conversation_locks.setdefault(session_id, asyncio.Lock()):
+                return await process()
+        return await process()
+
+    async def _process_message(
         self,
         user_message: str,
         session_history: Optional[List[Dict[str, str]]] = None,
@@ -432,6 +542,10 @@ Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessa
         intent = await self.infer_intent(ctx, user_message, model, session_history)
         logger.info(f"[IntelligenceRouter] User message intent classified as: {intent.value} (mode={ctx.mode})")
 
+        if intent == UserIntent.CLARIFY:
+            return ChatResponse(content=ctx.clarification_question, model=model or "nullpk-3b", needs_clarification=True,
+                                usage=self._estimate_usage(user_message, ctx.clarification_question))
+
         # 4A. Direct Autonomous Browser Navigation (e.g. "open nullpk.com", "browse https://...", "navigate to ...")
         target_url = self._extract_url_from_message(user_message)
         is_browser_cmd = bool(target_url) and (
@@ -485,7 +599,8 @@ Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessa
                     forge.capture_trajectory(
                         user_message,
                         "Direct Browser Navigation",
-                        [{"action": "open_browser", "tool_name": "open_browser", "parameters": {"url": target_url}, "output": b_res, "result": b_res, "success": is_ok}]
+                        [{"action": "open_browser", "tool_name": "open_browser", "parameters": {"url": target_url}, "output": b_res, "result": b_res, "success": is_ok}],
+                        provenance="local", model_identity=model or "nullpk-3b"
                     )
                 except Exception:
                     pass
@@ -510,8 +625,34 @@ Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessa
 
         # 4B. Direct Autonomous Browser Search (e.g. "search cinema 4d on nullpk.com", "search nullpk here")
         search_target_info = self._extract_search_query(user_message)
+        if getattr(ctx, 'search_query', None):
+            search_target_info = (ctx.search_query, None)
+        elif intent == UserIntent.DIRECT_ACTION and session_history and getattr(ctx, 'resolved_request', None):
+            search_target_info = self._extract_search_query(ctx.resolved_request)
         if intent == UserIntent.DIRECT_ACTION and search_target_info:
             search_query, target_site = search_target_info
+            # Public-web searches use the registered API tool. Explicit searches
+            # inside the current page retain their separate browser behavior.
+            if target_site != "CURRENT_PAGE":
+                from nexus_ai.tools.builtin.web_search import execute_web_search
+                from urllib.parse import urlparse
+                if target_site and urlparse(target_site).hostname not in (
+                        'google.com', 'www.google.com', 'bing.com', 'www.bing.com',
+                        'duckduckgo.com', 'www.duckduckgo.com'):
+                    search_query += ' site:' + (urlparse(target_site).hostname or '')
+                result = await execute_web_search({'query':search_query}, workspace_root=ctx.workspace_root)
+                success = result.get('status') == 'success'
+                if success:
+                    lines = [f"{i}. [{item['title']}]({item['href']})\n   {item['snippet']}"
+                             for i, item in enumerate(result['results'], 1)]
+                    content = '### Web search\n\n' + ('\n\n'.join(lines) if lines else 'No results found.')
+                    content += '\n\nSource snippets are search evidence; live availability and prices need verification.'
+                else:
+                    content = result.get('error', 'Web search is unavailable.')
+                return ChatResponse(content=content, model=f'{ctx.provider.name} (Web Search)',
+                    tools_used=[{'name':'web_search', 'parameters':{'query':search_query},
+                                 'output':result, 'success':success}],
+                    usage=self._estimate_usage(user_message, content))
             try:
                 from nexus_ai.tools.builtin.browser_tools import execute_browser_search
                 logger.info(f"[IntelligenceRouter] Direct autonomous browser search: query='{search_query}', target_site='{target_site}'")
@@ -524,7 +665,7 @@ Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessa
                 is_ok = s_res.get("status") == "success"
                 current_url = s_res.get("url", "")
                 page_title = s_res.get("title", "")
-                results = s_res.get("results", [])
+                results = s_res.get("results", []) if is_ok else []
                 v_coords = s_res.get("visual_coordinates")
                 coords_line = f"- **Visual Grounding:** 👁️ Vision detected search field at screen coordinates `({v_coords['x']}, {v_coords['y']})` -> clicked and typed `{search_query}`.\n" if v_coords else ""
 
@@ -548,7 +689,7 @@ Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessa
                         f"- **Search Query:** `{search_query}`\n"
                         f"- **Target URL:** [{page_title or current_url}]({current_url})\n"
                         f"{coords_line}"
-                        f"- **Status:** ✅ Executed autonomously in the **Nexus Autonomous Browser**.\n"
+                        f"- **Status:** Search page opened; extracted links are not verified answers.\n"
                         f"- **Live Viewport:** View rendered results and take manual control anytime in the right panel (<kbd>Ctrl+B</kbd>).\n\n"
                         f"**Top Search Results:**\n"
                         f"{results_formatted}"
@@ -559,11 +700,13 @@ Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessa
                 # Record verified trajectory for Forge training
                 try:
                     from nexus_ai.forge.distillation import forge
-                    forge.capture_trajectory(
-                        user_message,
-                        "Direct Browser Search",
-                        [{"action": "browser_search", "tool_name": "browser_search", "parameters": {"query": search_query, "target_site": target_site}, "output": s_res, "result": s_res, "success": is_ok}]
-                    )
+                    if is_ok:
+                        forge.capture_trajectory(
+                            user_message,
+                            "Direct Browser Search",
+                            [{"action": "browser_search", "tool_name": "browser_search", "parameters": {"query": search_query, "target_site": target_site}, "output": s_res, "result": s_res, "success": is_ok}],
+                            provenance="local", model_identity=model or "nullpk-3b"
+                        )
                 except Exception:
                     pass
 
@@ -788,7 +931,7 @@ Teacher Focus: {teacher_query}
                         {"action": "escalate_to_teacher", "query": teacher_query},
                         {"action": "teacher_solution", "teacher": f"{ctx.teacher_provider.name} ({teacher_model_name})", "result": teacher_response.content}
                     ]
-                    forge.capture_trajectory(user_message, f"Teacher Distillation ({ctx.teacher_provider.name} - {teacher_model_name})", steps)
+                    forge.capture_trajectory(user_message, f"Teacher Distillation ({ctx.teacher_provider.name} - {teacher_model_name})", steps, provenance="cloud_teacher", model_identity=teacher_model_name)
                     setattr(response, "_forge_captured", True)
                 except Exception as forge_err:
                     logger.warning(f"Forge logging notice: {forge_err}")

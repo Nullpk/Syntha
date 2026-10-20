@@ -145,7 +145,24 @@ class FineTuningTrainer:
             rows = cursor.fetchall()
             return [TrainingJob.parse_raw(r["raw_data"]) for r in rows]
 
+    @staticmethod
+    def validate_dataset(config):
+        if config.allow_unreviewed_dataset:
+            import hashlib
+            with open(config.dataset_path, 'rb') as source:
+                digest = hashlib.sha256(source.read()).hexdigest()
+        else:
+            from nexus_ai.forge.lineage import validate_snapshot
+            from nexus_ai.forge.dataset import dataset_curator
+            from nexus_ai.forge.trajectories import trajectory_recorder
+            digest = validate_snapshot(config.snapshot_id, config.dataset_path,
+                                       dataset_curator.snapshots_dir, trajectory_recorder)
+        if config.dataset_sha256 and config.dataset_sha256 != digest:
+            raise ValueError('Dataset changed since the training job was submitted.')
+        config.dataset_sha256 = digest
+
     async def submit_job(self, config: TrainingConfig) -> TrainingJob:
+        self.validate_dataset(config)
         job = TrainingJob(
             config=config,
             total_epochs=config.num_epochs,
@@ -183,6 +200,14 @@ class FineTuningTrainer:
         if not os.path.exists(job.config.dataset_path):
             job.status = TrainingJobStatus.FAILED
             job.error = f"Dataset file not found: {job.config.dataset_path}"
+            job.completed_at = time.time()
+            self.save_job(job)
+            return
+
+        try:
+            self.validate_dataset(job.config)
+        except (ValueError, OSError) as exc:
+            job.status, job.error = TrainingJobStatus.FAILED, str(exc)
             job.completed_at = time.time()
             self.save_job(job)
             return

@@ -26,6 +26,8 @@ class TrajectoryStep(BaseModel):
     output: Optional[Any] = None
     verification_evidence: Optional[str] = None
     duration_ms: float = 0.0
+    success: Optional[bool] = None
+    error_code: Optional[str] = None
 
 class Trajectory(BaseModel):
     id: str = Field(default_factory=lambda: f"traj_{uuid.uuid4().hex[:12]}")
@@ -35,6 +37,10 @@ class Trajectory(BaseModel):
     model_version: Optional[str] = None
     provenance: str = "local" # local, cloud_teacher, user_demonstration
     consent_eligible: bool = True
+    training_approved: bool = False
+    reviewed_at: Optional[float] = None
+    outcome_evidence: Optional[str] = None
+    teacher_consultations: List[Dict[str, Any]] = Field(default_factory=list)
     status: TrajectoryStatus = TrajectoryStatus.UNVERIFIED
     steps: List[TrajectoryStep] = Field(default_factory=list)
     final_outcome: Optional[str] = None
@@ -93,7 +99,10 @@ class TrajectoryRecorder:
         task_id: Optional[str] = None,
         provenance: str = "local",
         verification_passed: bool = False,
-        consent_eligible: bool = True
+        consent_eligible: bool = False,
+        training_approved: bool = False,
+        outcome_evidence: Optional[str] = None,
+        teacher_consultations: Optional[List[Dict[str, Any]]] = None
     ) -> Trajectory:
         # Determine verified status
         status = TrajectoryStatus.VERIFIED_SUCCESS if verification_passed else TrajectoryStatus.UNVERIFIED
@@ -113,7 +122,8 @@ class TrajectoryRecorder:
                 parameters=clean_params,
                 output=clean_output,
                 verification_evidence=audit_logger.redact(evidence) if evidence else None,
-                duration_ms=float(s.get("duration_ms", 0.0))
+                duration_ms=float(s.get("duration_ms", 0.0)),
+                success=s.get('success'), error_code=s.get('error_code')
             ))
 
         traj = Trajectory(
@@ -124,7 +134,10 @@ class TrajectoryRecorder:
             consent_eligible=consent_eligible,
             status=status,
             verification_passed=verification_passed,
-            steps=cleaned_steps
+            steps=cleaned_steps,
+            training_approved=training_approved,
+            outcome_evidence=self._redact_recursive(outcome_evidence),
+            teacher_consultations=self._redact_recursive(teacher_consultations or [])
         )
 
         with self._get_connection() as conn:
@@ -144,6 +157,15 @@ class TrajectoryRecorder:
 
         logger.info(f"Recorded trajectory {traj.id}: {traj.status.value}")
         return traj
+
+    def save_trajectory(self, traj: Trajectory):
+        """Persist an explicit review without creating a duplicate record."""
+        with self._get_connection() as conn:
+            updated = conn.execute('UPDATE trajectories SET status=?, verification_passed=?, consent_eligible=?, raw_data=? WHERE id=?',
+                (traj.status.value, int(traj.verification_passed), int(traj.consent_eligible),
+                 json.dumps(self._redact_recursive(traj.model_dump()), default=str), traj.id))
+            if updated.rowcount != 1:
+                raise ValueError('Trajectory not found')
 
     def list_trajectories(self, status: Optional[TrajectoryStatus] = None, limit: int = 100) -> List[Trajectory]:
         with self._get_connection() as conn:

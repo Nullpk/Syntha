@@ -48,6 +48,7 @@ export function SettingsView({
   onSelectTeacherModel
 }: SettingsViewProps) {
   const [activeCategory, setActiveCategory] = useState<'general' | 'intelligence' | 'privacy' | 'providers' | 'diagnostics'>('general');
+  const [searchKey, setSearchKey] = useState('');
   const [openaiKey, setOpenaiKey] = useState('');
   const [claudeKey, setClaudeKey] = useState('');
   const [geminiKey, setGeminiKey] = useState('');
@@ -80,6 +81,7 @@ export function SettingsView({
     setSaveStatus(null);
     try {
       const data = await api.saveConfig({
+        brave_search_api_key: searchKey || undefined,
         openai_api_key: openaiKey || undefined,
         claude_api_key: claudeKey || undefined,
         gemini_api_key: geminiKey || undefined,
@@ -88,6 +90,7 @@ export function SettingsView({
       if (data && data.status === 'success') {
         setSaveStatus('API Configuration securely updated and verified.');
         if (data.providers) setProvidersStatus(data.providers);
+        setSearchKey('');
         setOpenaiKey('');
         setClaudeKey('');
         setGeminiKey('');
@@ -330,6 +333,12 @@ export function SettingsView({
               </div>
 
               <form onSubmit={handleSaveKeys} className="space-y-4">
+                <div>
+                  <label className="text-[12px] font-medium">Web Search — Brave Search API</label>
+                  <p className="text-[12px] text-[var(--text-secondary)]">Enables the built-in web_search tool without opening an automated browser. Queries are sent to Brave. Provider usage charges may apply.</p>
+                  <input type="password" autoComplete="off" value={searchKey} onChange={e => setSearchKey(e.target.value)} placeholder={providersStatus.brave_search?.configured ? 'Configured — enter a new key to replace' : 'Enter Brave Search API key'} className="w-full p-2 mt-2 rounded bg-[var(--bg-surface)] border border-[var(--border-default)]" />
+                  <a href="https://api-dashboard.search.brave.com/" target="_blank" rel="noreferrer" className="text-[12px] underline">Get a search API key</a>
+                </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="text-[12px] font-medium text-[var(--text-secondary)]">

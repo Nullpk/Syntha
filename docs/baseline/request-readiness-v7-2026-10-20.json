@@ -1,0 +1,81 @@
+{
+  "model": "nullpk-3b",
+  "model_sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+  "harness_sha256": "d316062da962907559d0f42122498c903e66a9272a35bfae6e0fdca0030bb7a5",
+  "context_tokens": 2048,
+  "model_decisions": [
+    {
+      "message": "find me cheapest filight",
+      "response": "{\"requested_result\": \"find me cheapest filight\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "find me cheapest filight",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"find me cheapest filight\", \"history\": []}",
+      "response": "{\"missing_details\": [\"departure city\", \"destination city\"]}"
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "response": "{\"requested_result\": \"Search the web for Python documentation\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "response": "{\"intent\":\"DIRECT_ACTION\"}"
+    },
+    {
+      "message": "{\"message\": \"Search the web for Python documentation\", \"history\": []}",
+      "response": "{ \"missing_details\": [] }"
+    },
+    {
+      "message": "November 12 2026, one way",
+      "response": "{\"requested_result\": \"Flight details for a one-way trip on November 12, 2026.\", \"intent\": \"ACTION\"}"
+    },
+    {
+      "message": "November 12 2026, one way",
+      "response": "{\"intent\":\"RESEARCH_TASK\"}"
+    },
+    {
+      "message": "whats your name",
+      "response": "{\"requested_result\": \"Hello, my name is COCO.\", \"intent\": \"CHAT\"}"
+    },
+    {
+      "message": "whats your name",
+      "response": "My name is Nullpk."
+    }
+  ],
+  "results": [
+    {
+      "message": "find me cheapest filight",
+      "expected": "CLARIFY",
+      "intent": "CLARIFY",
+      "question": "Could you provide departure city, destination city?",
+      "passed": true
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "expected": "ACTION",
+      "intent": "DIRECT_ACTION",
+      "question": null,
+      "passed": true
+    },
+    {
+      "message": "multi-turn route + date",
+      "expected": "ACTION with preserved facts",
+      "intent": "RESEARCH_TASK",
+      "query": "",
+      "passed": false
+    }
+  ],
+  "passed": 2,
+  "total": 3,
+  "generated_name_reply": {
+    "content": "My name is Nullpk.",
+    "model": "nullpk (nullpk-3b.gguf - Native GPU Accelerated)",
+    "task_id": null,
+    "tools_used": null
+  },
+  "routing_error": null,
+  "name_reply_is_conversational": true
+}

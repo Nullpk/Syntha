@@ -171,8 +171,14 @@ class RealTrainingWorker:
         if progress_callback:
             progress_callback({"status": "PREPARING_DATASET", "trainable_params": trainable_params, "all_params": all_param})
 
-        with open(self.config.dataset_path, "r", encoding="utf-8") as f:
-            dataset_rows = [json.loads(line) for line in f if line.strip()]
+        import hashlib
+        from nexus_ai.forge.trainer import FineTuningTrainer
+        FineTuningTrainer.validate_dataset(self.config)
+        with open(self.config.dataset_path, 'rb') as f:
+            dataset_bytes = f.read()
+        if not self.config.dataset_sha256 or hashlib.sha256(dataset_bytes).hexdigest() != self.config.dataset_sha256:
+            raise ValueError('Training dataset changed after preflight validation.')
+        dataset_rows = [json.loads(line) for line in dataset_bytes.decode('utf-8').splitlines() if line.strip()]
 
         if not dataset_rows:
             raise ValueError(f"Dataset at {self.config.dataset_path} contains no valid rows.")

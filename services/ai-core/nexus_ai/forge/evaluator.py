@@ -2,6 +2,8 @@ import os
 import ast
 import json
 import time
+import hashlib
+import uuid
 import logging
 from typing import List, Dict, Any, Optional, Tuple
 from pydantic import BaseModel, Field
@@ -40,6 +42,11 @@ class EvaluationReport(BaseModel):
     summary: str
     case_results: List[Dict[str, Any]] = Field(default_factory=list)
     created_at: float = Field(default_factory=time.time)
+    evaluation_kind: str = 'behavioral_proxy'
+    suite_sha256: Optional[str] = None
+    adapter_sha256: Optional[str] = None
+    base_artifact_sha256: Optional[str] = None
+    repeatability_verified: bool = False
 
     @property
     def report_id(self) -> str:
@@ -172,7 +179,9 @@ class ModelEvaluator:
         test_cases: Optional[List[BehavioralEvaluationCase]] = None,
         candidate_adapter_path: Optional[str] = None
     ) -> EvaluationReport:
-        cases = test_cases or self.default_test_cases
+        cases = self.default_test_cases if test_cases is None else test_cases
+        if not cases:
+            raise ValueError('Evaluation requires at least one test case.')
         
         cand_passed = 0
         cand_invalid_tools = 0
@@ -191,6 +200,12 @@ class ModelEvaluator:
                 gguf_cand = os.path.join(candidate_adapter_path, "adapter.gguf")
                 if os.path.exists(gguf_cand):
                     target_adapter_file = gguf_cand
+            if not target_adapter_file:
+                raise ValueError('Candidate adapter GGUF is missing; evaluation cannot silently test the base model.')
+        adapter_hash = None
+        if target_adapter_file:
+            with open(target_adapter_file, 'rb') as artifact:
+                adapter_hash = hashlib.sha256(artifact.read()).hexdigest()
 
         for case in cases:
             # 1. Run Candidate (with adapter if specified)
@@ -199,7 +214,7 @@ class ModelEvaluator:
             c_reason = ""
             try:
                 c_req = ChatRequest(
-                    model=candidate_model_id,
+                    model=baseline_model_id if target_adapter_file else candidate_model_id,
                     messages=[ChatMessage(role="user", content=case.prompt)],
                     temperature=0.0,
                     metadata={"lora_path": target_adapter_file} if target_adapter_file else None
@@ -207,7 +222,7 @@ class ModelEvaluator:
                 c_resp = await candidate_provider.chat(c_req)
                 lat_c = (time.time() - t0) * 1000
                 cand_latencies.append(lat_c)
-                c_passed, c_reason = self._verify_behavior(case, c_resp.content)
+                c_passed, c_reason = self._verify_behavior(case, c_resp.content) if c_resp.model != 'error' else (False, 'Provider returned an error.')
                 if c_passed:
                     cand_passed += 1
                 elif "Invalid tool schema" in c_reason:
@@ -231,7 +246,7 @@ class ModelEvaluator:
                 b_resp = await baseline_provider.chat(b_req)
                 lat_b = (time.time() - t1) * 1000
                 base_latencies.append(lat_b)
-                b_passed, b_reason = self._verify_behavior(case, b_resp.content)
+                b_passed, b_reason = self._verify_behavior(case, b_resp.content) if b_resp.model != 'error' else (False, 'Provider returned an error.')
                 if b_passed:
                     base_passed += 1
                 elif "Invalid tool schema" in b_reason:
@@ -256,10 +271,10 @@ class ModelEvaluator:
         cand_avg_lat = round(sum(cand_latencies) / len(cand_latencies), 1) if cand_latencies else 0.0
         base_avg_lat = round(sum(base_latencies) / len(base_latencies), 1) if base_latencies else 0.0
 
-        regression = cand_acc < base_acc
+        regression = any(r['baseline_passed'] and not r['candidate_passed'] for r in detailed_results)
 
         return EvaluationReport(
-            id=f"eval_{int(time.time())}",
+            id=f"eval_{uuid.uuid4().hex[:12]}",
             candidate_model=candidate_model_id,
             baseline_model=baseline_model_id,
             total_test_cases=total,
@@ -273,7 +288,10 @@ class ModelEvaluator:
             invalid_tool_calls_baseline=base_invalid_tools,
             regression_detected=regression,
             summary=f"Candidate achieved {cand_acc}% accuracy vs baseline {base_acc}%. Regression detected: {regression}.",
-            case_results=detailed_results
+            case_results=detailed_results,
+            evaluation_kind='behavioral_proxy',
+            adapter_sha256=adapter_hash,
+            suite_sha256=hashlib.sha256(json.dumps([c.model_dump() for c in cases], sort_keys=True).encode()).hexdigest()
         )
 
     def _verify_behavior(self, case: BehavioralEvaluationCase, response_text: str) -> Tuple[bool, str]:
