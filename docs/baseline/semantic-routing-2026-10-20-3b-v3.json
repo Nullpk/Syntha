@@ -1,0 +1,114 @@
+{
+  "model": "nullpk-3b",
+  "model_sha256": "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+  "harness_sha256": "8d6314624151223805ae82b576e458ab87272aa713d0e84d49976f9c3dcea738",
+  "context_tokens": 2048,
+  "results": [
+    {
+      "message": "whats your name",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "whats you name",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "How should I address you?",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "Who are you?",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "Explain how browser automation works.",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "What does https://www.example.com/user-name-form mean?",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "Why would an assistant open a browser when I ask a question?",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "Can you tell me the difference between a file and a folder?",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "What can you help me with?",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "Explain why a missing output file should be created rather than searched for.",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "How does a website collect a name?",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "Write a short paragraph explaining browser tabs.",
+      "expected": "CHAT",
+      "intent": "CHAT",
+      "passed": true
+    },
+    {
+      "message": "Open https://www.wikipedia.org",
+      "expected": "ACTION",
+      "intent": "DIRECT_ACTION",
+      "passed": true
+    },
+    {
+      "message": "Search the web for Python documentation",
+      "expected": "ACTION",
+      "intent": "DIRECT_ACTION",
+      "passed": true
+    },
+    {
+      "message": "Create a file called greeting.txt containing Hello.",
+      "expected": "ACTION",
+      "intent": "CODING_TASK",
+      "passed": true
+    },
+    {
+      "message": "Fix the bug in calculator.py and run its tests.",
+      "expected": "ACTION",
+      "intent": "CODING_TASK",
+      "passed": true
+    }
+  ],
+  "passed": 16,
+  "total": 16,
+  "generated_name_reply": {
+    "content": "My name is Nullpk.",
+    "model": "nullpk (nullpk-3b.gguf - Native GPU Accelerated)",
+    "task_id": null,
+    "tools_used": null
+  },
+  "routing_error": null,
+  "name_reply_is_conversational": true
+}

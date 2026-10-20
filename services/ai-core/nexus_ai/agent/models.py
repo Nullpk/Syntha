@@ -171,7 +171,13 @@ class Task(BaseModel):
     steps: List[TaskStep] = Field(default_factory=list)
     current_step_index: int = 0
     active_specialist: str = "general"
-    selected_model: str = "nullpk"
+    selected_model: str = "nullpk-3b"
+    selected_provider: Optional[str] = None
+    teacher_enabled: bool = False
+    teacher_provider_id: Optional[str] = None
+    teacher_model: Optional[str] = None
+    teacher_consultations: List[Dict[str, Any]] = Field(default_factory=list)
+    final_verification_rules: List[VerificationRule] = Field(default_factory=list)
     artifacts: List[Artifact] = Field(default_factory=list)
     pending_approvals: List[ApprovalRequest] = Field(default_factory=list)
     observations: List[Observation] = Field(default_factory=list)

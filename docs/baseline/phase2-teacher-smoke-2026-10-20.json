@@ -1,0 +1,22 @@
+{
+  "success": true,
+  "consultation": [
+    {
+      "status": "ANSWERED",
+      "question": "Give one concise verification procedure. Do not execute anything.",
+      "provider": "gemini",
+      "requested_model": "gemini-2.5-flash",
+      "started_at": 1792510861.9423404,
+      "model": "gemini-2.5-flash",
+      "guidance": "Read the file's content and compare it byte-by-byte against the expected content.",
+      "usage": {
+        "prompt_tokens": 90,
+        "completion_tokens": 19,
+        "total_tokens": 225
+      },
+      "finished_at": 1792510864.2346838
+    }
+  ],
+  "task_status": "RUNNING",
+  "training_capture": false
+}

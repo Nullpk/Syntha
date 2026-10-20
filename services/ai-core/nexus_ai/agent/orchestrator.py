@@ -29,12 +29,34 @@ class AgentOrchestrator:
         self.planner = TaskPlanner(provider)
         self.executor = StepExecutor(provider)
         self._running_tasks: Dict[str, asyncio.Task] = {}
+        self._live_task: Optional[Task] = None
+        self._control_status: Optional[TaskStatus] = None
+
+    def _get_task(self, task_id: str):
+        if self._live_task is not None and self._live_task.id == task_id:
+            return self._live_task
+        return self.checkpoints.get_task(task_id)
+
+    @staticmethod
+    def _declared_rules(item):
+        allowed = {'file_exists', 'file_content_equals', 'file_contains', 'python_code_syntax', 'json_schema_valid'}
+        rules = [VerificationRule.model_validate(rule) for rule in item.get('verification_rules', [])]
+        if any(rule.rule_type not in allowed for rule in rules):
+            raise ValueError('Plan contains an unsupported verification rule')
+        return rules
+
+    @staticmethod
+    def _retain_final_constraints(task):
+        for step in task.steps:
+            for rule in step.verification_rules:
+                if rule.rule_type == 'file_content_equals' and rule not in task.final_verification_rules:
+                    task.final_verification_rules.append(rule)
 
     async def create_task(
         self,
         objective: str,
         workspace_root: Optional[str] = None,
-        model: str = "nullpk",
+        model: str = "nullpk-3b",
         mode: str = "SUPERVISED",
         conversation_id: Optional[str] = None
     ) -> Task:
@@ -59,7 +81,7 @@ class AgentOrchestrator:
         return task
 
     async def plan_task(self, task_id: str) -> Task:
-        task = self.checkpoints.get_task(task_id)
+        task = self._get_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
 
@@ -79,7 +101,7 @@ class AgentOrchestrator:
             desc = item.get("description", "")
             
             # Infer verification rules for file operations and tests
-            rules = []
+            rules = self._declared_rules(item)
             desc_lower = desc.lower()
             exp_artifacts = item.get("expected_artifacts", [])
             for art in exp_artifacts:
@@ -111,7 +133,8 @@ class AgentOrchestrator:
             steps.append(step)
 
         task.steps = steps
-        task.status = TaskStatus.READY
+        self._retain_final_constraints(task)
+        task.status = self._control_status or TaskStatus.READY
         task.updated_at = time.time()
         self.checkpoints.save_task(task)
         self.checkpoints.create_checkpoint(task)
@@ -122,12 +145,19 @@ class AgentOrchestrator:
         return task
 
     async def run_task(self, task_id: str) -> Task:
-        task = self.checkpoints.get_task(task_id)
+        task = self._get_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
+        self._live_task = task
 
         if task.status in (TaskStatus.CREATED, TaskStatus.CLASSIFYING):
             task = await self.plan_task(task_id)
+        self._live_task = task
+        if self._control_status in (TaskStatus.PAUSED, TaskStatus.CANCELLED):
+            task.status = self._control_status
+            self.checkpoints.save_task(task)
+            return task
+        self._retain_final_constraints(task)
 
         task.status = TaskStatus.RUNNING
         task.updated_at = time.time()
@@ -161,6 +191,10 @@ class AgentOrchestrator:
             # Execute step through continuous observation-action engine
             executed_step = await self.executor.execute_step(current_step, task)
             task.steps[task.current_step_index] = executed_step
+            if task.status in (TaskStatus.PAUSED, TaskStatus.CANCELLED):
+                self.checkpoints.save_task(task)
+                self.checkpoints.create_checkpoint(task)
+                return task
 
             # 1. Approval needed
             if task.status == TaskStatus.WAITING_FOR_APPROVAL:
@@ -188,10 +222,15 @@ class AgentOrchestrator:
                         sequence_num=step_num,
                         name=item.get("step_name", f"Adjusted Step {step_num}"),
                         description=item.get("description", ""),
-                        status=TaskStepStatus.PENDING
+                        status=TaskStepStatus.PENDING,
+                        verification_rules=self._declared_rules(item)
                     )
                     updated_steps.append(s)
                 task.steps = updated_steps
+                if task.steps:
+                    for rule in task.final_verification_rules:
+                        if rule not in task.steps[-1].verification_rules:
+                            task.steps[-1].verification_rules.append(rule)
                 task.status = TaskStatus.RUNNING
                 self.checkpoints.save_task(task)
                 self.checkpoints.create_checkpoint(task)
@@ -243,20 +282,28 @@ class AgentOrchestrator:
             # Real final verification: verify all step tool outcomes and artifacts
             all_step_dicts = []
             for s in task.steps:
-                for i, tr in enumerate(s.tool_results):
-                    inv_args = {}
-                    if i < len(s.tool_invocations):
-                        inv_args = s.tool_invocations[i].arguments
+                by_id = {inv.id: inv for inv in s.tool_invocations}
+                for tr in s.tool_results:
+                    inv_args = None
+                    if tr.invocation_id in by_id:
+                        inv_args = by_id[tr.invocation_id].arguments
                     all_step_dicts.append({
                         "action": s.name,
                         "tool": tr.tool_name,
                         "parameters": inv_args,
                         "output": tr.output if tr.success else tr.error,
-                        "success": tr.success
+                        "success": tr.success,
+                        "error_code": tr.error_code
                     })
 
             from nexus_ai.agent.verifier import outcome_verifier, VerificationStatus
             v_report = outcome_verifier.verify_trajectory_steps(all_step_dicts, workspace_root=task.workspace_root)
+            final_failures = [v.evidence for s in task.steps for v in outcome_verifier.verify_step(s, task.workspace_root) if not v.passed]
+            final_failures.extend(v.evidence for rule in task.final_verification_rules
+                                  if not (v := outcome_verifier._check_rule(rule, task.workspace_root)).passed)
+            if final_failures:
+                v_report = {'verified': False, 'status': VerificationStatus.VERIFIED_FAILURE,
+                            'evidence': '; '.join(final_failures)}
 
             v_status = v_report.get("status")
             v_evidence = v_report.get("evidence", "")
@@ -315,7 +362,7 @@ class AgentOrchestrator:
         return task
 
     async def approve_and_resume(self, task_id: str, approval_id: str, approved: bool) -> Task:
-        task = self.checkpoints.get_task(task_id)
+        task = self._get_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
 
@@ -374,31 +421,39 @@ class AgentOrchestrator:
         return await self.run_task(task.id)
 
     async def resume_task(self, task_id: str) -> Task:
-        task = self.checkpoints.get_task(task_id)
+        task = self._get_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
 
-        task.status = TaskStatus.RUNNING
+        self._control_status = None
+        if task.status not in (TaskStatus.CREATED, TaskStatus.PLANNING) and task.steps:
+            task.status = TaskStatus.RUNNING
+        else:
+            task.status = TaskStatus.CREATED
         task.updated_at = time.time()
         self.checkpoints.save_task(task)
         await self._emit_event(task.id, "task_resumed", {"task_id": task_id})
         return await self.run_task(task_id)
 
     async def pause_task(self, task_id: str) -> Task:
-        task = self.checkpoints.get_task(task_id)
+        task = self._get_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
-        task.status = TaskStatus.PAUSED
+        if task.status in (TaskStatus.COMPLETED, TaskStatus.CANCELLED, TaskStatus.FAILED):
+            return task
+        self._control_status = task.status = TaskStatus.PAUSED
         task.updated_at = time.time()
         self.checkpoints.save_task(task)
         await self._emit_event(task.id, "task_paused", {"task_id": task_id})
         return task
 
     async def cancel_task(self, task_id: str) -> Task:
-        task = self.checkpoints.get_task(task_id)
+        task = self._get_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
-        task.status = TaskStatus.CANCELLED
+        if task.status in (TaskStatus.COMPLETED, TaskStatus.CANCELLED, TaskStatus.FAILED):
+            return task
+        self._control_status = task.status = TaskStatus.CANCELLED
         task.updated_at = time.time()
         self.checkpoints.save_task(task)
         await self._emit_event(task.id, "task_cancelled", {"task_id": task_id})

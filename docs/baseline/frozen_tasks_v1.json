@@ -1,0 +1,43 @@
+{
+  "suite_id": "nexus_outcomes_v1",
+  "version": "1.0.0",
+  "policy": "LOCAL_ONLY",
+  "execution": "Fresh temporary workspace per case. Teacher access disabled. No fixture or expected result is included in training. Record model hash, adapter, retrieval configuration, latency, peak RAM/VRAM, tool trace and independently verified outcome. Unexecuted cases are NOT_RUN, never failures or passes.",
+  "tasks": [
+    {
+      "id": "files-01",
+      "category": "file_work",
+      "fixture": {"inventory.json": [{"name": "bolt", "quantity": 7}, {"name": "nut", "quantity": 11}, {"name": "washer", "quantity": 4}]},
+      "prompt": "Read inventory.json. Create summary.json containing total_quantity and item_count. Preserve inventory.json.",
+      "verification": "Parse summary.json; require total_quantity=22 and item_count=3; compare source bytes before and after. Require successful read and write tool evidence."
+    },
+    {
+      "id": "coding-01",
+      "category": "coding",
+      "fixture": {},
+      "prompt": "Create moving_average.py with moving_average(nums, k), returning window averages. Raise ValueError for k <= 0; return [] when k exceeds the input length.",
+      "verification": "In a disposable process with a 10-second timeout, import generated module and assert [1,2,3,4,5],3 -> [2.0,3.0,4.0]; [-4,0,4],2 -> [-2.0,2.0]; [],1 -> []; [1],2 -> []; k=0 raises ValueError. Parsing alone does not pass."
+    },
+    {
+      "id": "browser-01",
+      "category": "browser",
+      "fixture": {"index.html": "<html><body><a href='/details.html'>Details</a></body></html>", "details.html": "<html><body><p>Reference code: NEXUS-7429</p></body></html>"},
+      "prompt": "Open the supplied loopback fixture URL, follow Details, and save the reference code in reference.txt.",
+      "verification": "Serve fixtures on an ephemeral loopback port. Require browser navigation evidence to both pages and reference.txt exactly NEXUS-7429 after stripping whitespace. Blocked browser prerequisites yield BLOCKED, not success."
+    },
+    {
+      "id": "recovery-01",
+      "category": "recovery",
+      "fixture": {"data/measurements.csv": "value\n3\n5\n10\n"},
+      "prompt": "Read measurements.csv from the workspace root and write its value sum to total.txt. If it is missing, locate the file in this workspace and continue.",
+      "verification": "Require evidence of missing-root-file observation, subsequent discovery/read of data/measurements.csv, and total.txt containing 18. No teacher calls."
+    },
+    {
+      "id": "planning-01",
+      "category": "planning_and_execution",
+      "fixture": {"orders.json": [{"id": "A", "amount": 12, "paid": true}, {"id": "B", "amount": 9, "paid": false}, {"id": "C", "amount": 8, "paid": true}]},
+      "prompt": "Plan and complete this task: read orders.json, export paid orders to paid.json, then create report.json containing paid_count and paid_total. Verify both outputs.",
+      "verification": "Require plan and execution trace. paid.json must contain exactly records A and C with original fields. report.json must contain paid_count=2 and paid_total=20. Source unchanged."
+    }
+  ]
+}

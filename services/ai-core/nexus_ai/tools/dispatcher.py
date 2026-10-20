@@ -9,6 +9,30 @@ from nexus_ai.security.audit import audit_logger
 
 logger = logging.getLogger("nexus.tools.dispatcher")
 
+def normalize_arguments(tool_def, arguments):
+    """Apply declared optional defaults and reject invalid named parameter types."""
+    if not isinstance(arguments, dict):
+        raise ValueError('Tool arguments must be a JSON object with named parameters, not a positional list.')
+    normalized = dict(arguments)
+    types = {'string': lambda v: isinstance(v, str), 'integer': lambda v: type(v) is int,
+             'number': lambda v: type(v) in (int, float), 'boolean': lambda v: type(v) is bool,
+             'object': lambda v: isinstance(v, dict), 'array': lambda v: isinstance(v, list)}
+    for parameter in tool_def.parameters:
+        value = normalized.get(parameter.name)
+        if value is None:
+            if parameter.required:
+                raise ValueError(f"Required parameter '{parameter.name}' cannot be missing or null.")
+            normalized.pop(parameter.name, None)
+            if parameter.default is not None:
+                normalized[parameter.name] = parameter.default
+            continue
+        kind = parameter.type.value
+        if not types[kind](value):
+            raise ValueError(f"Parameter '{parameter.name}' must be {kind}; received {type(value).__name__}.")
+        if parameter.enum and value not in parameter.enum:
+            raise ValueError(f"Parameter '{parameter.name}' must be one of {parameter.enum}.")
+    return normalized
+
 class ApprovalRequiredException(Exception):
     def __init__(self, invocation: ToolInvocation, tool_def: ToolDefinition, message: str):
         super().__init__(message)
@@ -57,17 +81,12 @@ class ToolDispatcher:
                 duration_ms=duration_ms
             )
 
-        # 2. Validate required arguments
-        for param in tool_def.parameters:
-            if param.required and param.name not in invocation.arguments:
-                duration_ms = (time.time() - start_time) * 1000
-                return ToolResult(
-                    invocation_id=invocation.id,
-                    tool_name=tool_name,
-                    success=False,
-                    error=f"Missing required parameter '{param.name}' for tool '{tool_name}'.",
-                    duration_ms=duration_ms
-                )
+        # Normalize before approval so the approved invocation is what executes.
+        try:
+            invocation.arguments = normalize_arguments(tool_def, invocation.arguments)
+        except ValueError as exc:
+            return ToolResult(invocation_id=invocation.id, tool_name=tool_name, success=False,
+                              error=str(exc), error_code='INVALID_ARGUMENTS')
 
         # 3. Evaluate security policy & approval
         exec_policy = policy or ExecutionPolicy()
@@ -87,7 +106,7 @@ class ToolDispatcher:
             )
 
         # 4. Check workspace boundaries for filesystem tools
-        effective_workspace = workspace_root or exec_policy.allowed_workspaces[0] if exec_policy.allowed_workspaces else None
+        effective_workspace = workspace_root or (exec_policy.allowed_workspaces[0] if exec_policy.allowed_workspaces else None)
         
         # 5. Execute handler
         try:
@@ -99,7 +118,7 @@ class ToolDispatcher:
 
             if isinstance(output, dict):
                 # Handle standard shell / command outputs
-                if output.get("status") in ("error", "failed", "blocked"):
+                if output.get("error") or output.get("success") is False or output.get("isError") or output.get("status") in ("error", "failed", "blocked", "unavailable"):
                     is_success = False
                     err_msg = output.get("stderr") or output.get("error") or f"Tool '{tool_name}' failed with status: {output.get('status')}"
                 elif output.get("exit_code") is not None and output.get("exit_code") != 0:
@@ -126,6 +145,7 @@ class ToolDispatcher:
                 success=is_success,
                 output=output,
                 error=err_msg,
+                error_code='TOOL_ERROR' if not is_success else None,
                 duration_ms=duration_ms,
                 verified=is_success
             )
@@ -145,6 +165,7 @@ class ToolDispatcher:
                 tool_name=tool_name,
                 success=False,
                 error=err_msg,
+                error_code='NOT_FOUND' if isinstance(e, FileNotFoundError) else 'TOOL_EXCEPTION',
                 duration_ms=duration_ms,
                 verified=False
             )

@@ -11,7 +11,7 @@ from nexus_ai.agent.models import (
 )
 from nexus_ai.tools.schemas import ToolInvocation, ToolResult
 from nexus_ai.tools.registry import tool_registry
-from nexus_ai.tools.dispatcher import tool_dispatcher, ApprovalRequiredException
+from nexus_ai.tools.dispatcher import tool_dispatcher, ApprovalRequiredException, normalize_arguments
 from nexus_ai.agent.verifier import outcome_verifier
 from nexus_ai.agent.recovery import recovery_manager
 from nexus_ai.agent.events import event_bus
@@ -28,6 +28,15 @@ class StepExecutor:
     """
     def __init__(self, provider: LLMProvider):
         self.provider = provider
+        self.teacher_assistance = None
+
+    async def _consult_teacher(self, task, step, question):
+        if self.teacher_assistance is None:
+            return {'type': 'teacher_consultation', 'success': False, 'error': 'Teacher service unavailable.'}
+        result = await self.teacher_assistance.consult(task, step, question)
+        await event_bus.publish(AgentEvent(task_id=task.id, event_type='teacher_consultation',
+                                          payload={'step_id': step.id, **result}))
+        return {'type': 'teacher_consultation', **result}
 
     async def execute_step(
         self,
@@ -48,9 +57,15 @@ class StepExecutor:
         # Iterative execution loop within the step (up to max 10 inner rounds)
         max_step_rounds = 10
         step_round = 0
-        step_observations: List[Dict[str, Any]] = []
+        step_observations: List[Dict[str, Any]] = [
+            {'tool_name': obs.tool_name, 'arguments': obs.parameters, 'success': obs.success,
+             'output': str(obs.output)[:1200] if obs.success else None, 'error': obs.error}
+            for obs in task.observations[-8:]
+        ]
 
         while step_round < max_step_rounds:
+            if task.status in (TaskStatus.PAUSED, TaskStatus.CANCELLED):
+                return step
             step_round += 1
             task.iteration_count += 1
 
@@ -67,6 +82,8 @@ class StepExecutor:
 
             # Build model prompt incorporating prior observations
             decision = await self._decide_next_action(step, task, step_observations)
+            if task.status in (TaskStatus.PAUSED, TaskStatus.CANCELLED):
+                return step
 
             await event_bus.publish(AgentEvent(
                 task_id=task.id,
@@ -80,8 +97,13 @@ class StepExecutor:
                 }
             ))
 
-            # 1. Action: BLOCKED
+            # A blocked student can ask once, then must use local execution.
             if decision.type == AgentDecisionType.BLOCKED:
+                if task.teacher_enabled and not task.teacher_consultations:
+                    advice = await self._consult_teacher(task, step, decision.blocked_reason or step.description)
+                    step_observations.append(advice)
+                    if advice.get('success'):
+                        continue
                 step.status = TaskStepStatus.FAILED
                 step.error = f"Agent blocked: {decision.blocked_reason or 'Unable to make progress.'}"
                 return step
@@ -94,24 +116,10 @@ class StepExecutor:
                 setattr(step, "_replan_reason", decision.replan_reason)
                 return step
 
-            # 3. Action: REQUEST_TEACHER
+            # Guidance is evidence of a consultation, never evidence of task success.
             if decision.type == AgentDecisionType.REQUEST_TEACHER:
-                await event_bus.publish(AgentEvent(
-                    task_id=task.id,
-                    event_type="teacher_requested",
-                    payload={"query": decision.teacher_request or step.name}
-                ))
-                from nexus_ai.agent.teacher_controller import teacher_controller, LearningState
-                teacher_controller.record_state_transition(
-                    task.id, LearningState.STUDENT_EXECUTING, LearningState.TEACHER_REQUESTED,
-                    {"query": decision.teacher_request}
-                )
-                # Feed guidance back into observations
-                step_observations.append({
-                    "type": "teacher_consultation",
-                    "request": decision.teacher_request,
-                    "note": "Teacher consultation recorded. Continue with adjusted operations."
-                })
+                advice = await self._consult_teacher(task, step, decision.teacher_request or step.description)
+                step_observations.append(advice)
                 continue
 
             # 4. Action: TOOL_CALL or MULTI_TOOL_CALL
@@ -120,10 +128,27 @@ class StepExecutor:
 
                 all_tools_succeeded = True
                 for tc in decision.tool_calls:
+                    if task.status in (TaskStatus.PAUSED, TaskStatus.CANCELLED):
+                        return step
+                    if not isinstance(tc, dict):
+                        step_observations.append({'type': 'verification_failure', 'error': 'Each tool call must be a JSON object with tool_name and arguments.'})
+                        continue
                     t_name = tc.get("tool_name") or tc.get("name")
-                    t_args = tc.get("arguments") or tc.get("parameters") or tc.get("args") or {}
-
-                    if not t_name:
+                    t_args = next((tc[k] for k in ('arguments', 'parameters', 'args') if k in tc), {})
+                    try:
+                        if not isinstance(t_name, str) or not t_name:
+                            raise ValueError('A tool call needs a non-empty tool_name string.')
+                        definition = tool_registry.get_tool(t_name)
+                        if not definition:
+                            raise ValueError(f"Tool '{t_name}' is not registered. Select an available tool.")
+                        t_args = normalize_arguments(definition, t_args)
+                    except ValueError as exc:
+                        message = str(exc)
+                        step_observations.append({'type': 'verification_failure', 'error': message})
+                        task.observations.append(Observation(step_id=step.id, tool_name=t_name if isinstance(t_name, str) and t_name else 'invalid_tool_call',
+                                                             parameters={}, success=False, error=message))
+                        await event_bus.publish(AgentEvent(task_id=task.id, event_type='tool_arguments_invalid',
+                                                          payload={'step_id': step.id, 'error': message}))
                         continue
 
                     # Check for repeated identical actions to prevent infinite loops
@@ -214,6 +239,14 @@ class StepExecutor:
 
                         if not result.success:
                             all_tools_succeeded = False
+                        elif (task.status not in (TaskStatus.PAUSED, TaskStatus.CANCELLED) and
+                              any(rule.rule_type == 'file_content_equals' for rule in step.verification_rules)):
+                            checks = outcome_verifier.verify_step(step, task.workspace_root)
+                            if checks and all(check.passed for check in checks):
+                                step.verification_results = checks
+                                step.status = TaskStepStatus.COMPLETED
+                                step.completed_at = time.time()
+                                return step
 
                     except ApprovalRequiredException as appr_err:
                         # Suspend step and request approval
@@ -302,7 +335,11 @@ class StepExecutor:
         Builds the current observation state and prompts the model for a structured decision.
         """
         tools_list = tool_registry.list_tools()
-        tools_desc = "\n".join([f"- {t.name}: {t.description} (args: {[p.name for p in t.parameters]})" for t in tools_list[:15]])
+        tools_desc = "\n".join([
+            f"- {t.name}: {t.description} (args: " + ', '.join(
+                f"{p.name}: {p.type.value}, {'required' if p.required else 'optional'}" for p in t.parameters) + ')'
+            for t in tools_list[:15]
+        ])
 
         # Format past observations
         obs_text = "No tools executed yet in this step."
@@ -312,7 +349,8 @@ class StepExecutor:
                 if o.get("type") == "verification_failure":
                     obs_lines.append(f"Observation {idx+1} [VERIFICATION FAILURE]: {o.get('error')}")
                 elif o.get("type") == "teacher_consultation":
-                    obs_lines.append(f"Observation {idx+1} [TEACHER]: {o.get('note')}")
+                    advice = o.get('guidance') if o.get('success') else o.get('error')
+                    obs_lines.append(f"Observation {idx+1} [TEACHER GUIDANCE, NOT VERIFIED OUTCOME]: {advice}")
                 else:
                     status = "SUCCESS" if o.get("success") else "FAILED"
                     out = o.get("output") or o.get("error") or ""
@@ -331,6 +369,12 @@ Available System Tools:
 
 OBSERVATIONS & RECENT RESULTS:
 {obs_text}
+
+EXECUTION RULES:
+- write_file creates a missing file and its parent directories. When asked to create a file, write the requested final content directly. A missing output file is expected and is not a blocker.
+- Text explicitly supplied in the objective is already available to you. Do not invent an input file or request a teacher to obtain that text.
+- Send arguments as a JSON object with the tool's named parameters. Omit optional parameters when you have no value; do not send null or a positional argument list.
+- Observe a successful tool result before choosing another action. When the requested artifact is ready, return FINAL_ANSWER so verification can run. Do not repeatedly read or rewrite it without new evidence of a problem.
 
 DECISION PROTOCOL:
 Analyze the step objective and recent observations. You must decide the NEXT ACTION to take.

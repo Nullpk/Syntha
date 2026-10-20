@@ -333,6 +333,13 @@ async def startup_event():
 async def mcp_servers():
     return {"servers": mcp_manager.get_servers_status()}
 
+@app.on_event("shutdown")
+async def shutdown_agent_runtime():
+    from nexus_ai.agent.runtime import agent_runtime
+    from nexus_ai.providers.inference_queue import local_inference_queue
+    await agent_runtime.shutdown()
+    await asyncio.to_thread(local_inference_queue.shutdown)
+
 @app.post("/mcp/connect")
 async def mcp_connect(request: MCPConnectRequest):
     try:
@@ -477,6 +484,7 @@ async def agent_chat(request: AgentChatRequest):
             teacher_id=teacher_id,
             provider=provider,
             teacher_provider=teacher_provider,
+            session_id=request.conversation_id or "default",
             model=request.model,
             mode=request.mode or "AUTO",
             workspace_root=request.workspace_root
@@ -833,15 +841,19 @@ async def compile_forge_skill(req: CompileSkillRequest):
 # ==========================================
 from nexus_ai.agent.runtime import agent_runtime
 from nexus_ai.tools.registry import tool_registry
+agent_runtime.register_providers(providers)
 
 class CreateTaskRequest(BaseModel):
     objective: Optional[str] = None
     title: Optional[str] = None
     prompt: Optional[str] = None
     workspace_root: Optional[str] = None
-    model: str = "nullpk"
+    model: str = "nullpk-3b"
     mode: str = "SUPERVISED"
     policy: Optional[str] = None
+    training_mode: bool = False
+    teacher_provider_id: str = "gemini"
+    teacher_model: Optional[str] = None
 
 class TaskApprovalResponse(BaseModel):
     approved: bool
@@ -849,8 +861,6 @@ class TaskApprovalResponse(BaseModel):
 @app.post("/agent/tasks/create")
 async def create_agent_task(req: CreateTaskRequest):
     provider = providers.get(req.model, providers.get("nullpk", providers.get("openai")))
-    if provider:
-        agent_runtime.set_provider(provider)
     target_obj = (req.objective or req.prompt or req.title or "").strip()
     if not target_obj:
         raise HTTPException(status_code=400, detail="Task objective, prompt, or title is required.")
@@ -859,7 +869,11 @@ async def create_agent_task(req: CreateTaskRequest):
         objective=target_obj,
         workspace_root=req.workspace_root,
         model=req.model,
-        mode=target_mode
+        mode=target_mode,
+        provider=provider,
+        teacher_provider=providers.get(req.teacher_provider_id),
+        teacher_id=req.teacher_model,
+        training_mode=req.training_mode
     )
     # Automatically generate initial plan so steps are populated immediately
     try:
@@ -881,13 +895,11 @@ async def run_agent_task(task_id: str):
     task = agent_runtime.get_task(task_id)
     if not task:
         raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
-    provider = providers.get(task.selected_model, providers.get("nullpk", providers.get("openai")))
-    if provider:
-        agent_runtime.set_provider(provider)
     try:
         # Run asynchronously in background so HTTP request does not timeout
-        asyncio.create_task(agent_runtime.run_task(task_id))
-        task.status = TaskStatus.RUNNING
+        agent_runtime.start_task(task_id)
+        if task.status not in (TaskStatus.COMPLETED, TaskStatus.CANCELLED, TaskStatus.PAUSED, TaskStatus.WAITING_FOR_APPROVAL):
+            task.status = TaskStatus.RUNNING
         return task
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))

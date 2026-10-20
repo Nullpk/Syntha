@@ -70,7 +70,8 @@ class GeminiProvider(LLMProvider):
             )
 
         messages = [{"role": m.role, "content": m.content} for m in request.messages]
-        candidates = self._get_candidate_cascade(request.model)
+        single_attempt = bool((request.metadata or {}).get('single_attempt'))
+        candidates = [self._clean_model_name(request.model)] if single_attempt else self._get_candidate_cascade(request.model)
         last_error = ""
 
         for idx, model_name in enumerate(candidates):
@@ -78,9 +79,10 @@ class GeminiProvider(LLMProvider):
                 if idx > 0:
                     print(f"[GeminiProvider] Auto-cascading to fallback model '{model_name}'...")
                 
-                response = await self.client.chat.completions.create(
+                response = await (self.client.with_options(max_retries=0) if single_attempt else self.client).chat.completions.create(
                     model=model_name,
                     messages=messages,
+                    max_tokens=request.max_tokens,
                     stream=False
                 )
                 

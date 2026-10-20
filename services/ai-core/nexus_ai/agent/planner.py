@@ -13,6 +13,7 @@ class TaskPlanner:
     async def create_plan(self, objective: str, tools_summary: str = "") -> List[Dict[str, Any]]:
         system_prompt = f"""You are an expert AI Autonomous Task Planner.
 Break down the user's objective into a minimal, logical, dependency-ordered sequence of concrete, verifiable steps.
+Use one step for a simple file creation. Do not invent input files, variables to discover, or unrelated prerequisites.
 Available Tools:
 {tools_summary or "File tools, Shell commands, MCP tools, Computer automation"}
 
@@ -23,6 +24,7 @@ Output STRICTLY a JSON array of objects with these keys:
 - "expected_artifacts": List of expected files/outputs (e.g. ["calculator.py"])
 - "success_criteria": Verifiable condition for success
 - "risk_level": "LOW", "MEDIUM", or "HIGH"
+- "verification_rules": Optional list of observable checks. For an explicitly requested literal file value, use {{"rule_type":"file_content_equals","parameters":{{"path":"output path","content":"the requested literal content"}}}}. Other supported checks: file_exists, file_contains, python_code_syntax, json_schema_valid. Do not invent expected values.
 
 Example:
 [
@@ -62,7 +64,8 @@ Failure/Replan Trigger: {reason}
 Recent Observations: {last_obs}
 
 Generate an UPDATED sequence of remaining steps to bypass the obstacle and verify the final objective.
-Output STRICTLY a JSON array of step objects with: step_name, description, required_tools, expected_artifacts, success_criteria, risk_level.
+Output STRICTLY a JSON array of step objects with: step_name, description, required_tools, expected_artifacts, success_criteria, risk_level, verification_rules.
+Retain the original objective's literal output constraints; creating a missing output is not a reason to invent a different task.
 """
         messages = [
             ChatMessage(role="system", content=system_prompt),
@@ -96,7 +99,8 @@ Output STRICTLY a JSON array of step objects with: step_name, description, requi
                                 "required_tools": p.get("required_tools", []),
                                 "expected_artifacts": p.get("expected_artifacts", []),
                                 "success_criteria": p.get("success_criteria", "Successful tool execution"),
-                                "risk_level": p.get("risk_level", "LOW")
+                                "risk_level": p.get("risk_level", "LOW"),
+                                "verification_rules": p.get("verification_rules", [])
                             })
                     if normalized:
                         return normalized
@@ -119,7 +123,8 @@ Output STRICTLY a JSON array of step objects with: step_name, description, requi
                                     "required_tools": p.get("required_tools", []),
                                     "expected_artifacts": p.get("expected_artifacts", []),
                                     "success_criteria": p.get("success_criteria", "Successful tool execution"),
-                                    "risk_level": p.get("risk_level", "LOW")
+                                    "risk_level": p.get("risk_level", "LOW"),
+                                    "verification_rules": p.get("verification_rules", [])
                                 })
                         if normalized:
                             return normalized

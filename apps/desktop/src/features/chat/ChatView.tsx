@@ -35,7 +35,9 @@ import {
   ShieldAlert,
   Activity,
   CheckCircle2,
-  XCircle
+  XCircle,
+  Folder,
+  Settings
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -537,9 +539,9 @@ export function ChatView({
                         setIsDrawerOpen(false);
                       }
                     }}
-                    className={`group relative rounded-[var(--radius-sm)] px-2.5 py-2 text-[12px] cursor-pointer transition-all border ${
+                    className={`group relative rounded-lg px-2.5 py-2 text-[12px] cursor-pointer transition-all border ${
                       isActive
-                        ? 'bg-[var(--bg-surface-elevated)] border-[var(--accent-border)] text-[var(--text-primary)] shadow-xs'
+                        ? 'bg-[var(--bg-active)] border-[var(--border-subtle)] text-[var(--text-on-active)] shadow-xs font-medium'
                         : 'border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
                     }`}
                   >
@@ -695,36 +697,32 @@ export function ChatView({
         <div className="flex-1 overflow-y-auto px-4 py-6">
           <div className="max-w-[860px] mx-auto space-y-6">
             {messages.length === 0 ? (
-              <div className="py-20 text-center space-y-3">
-                <div className="w-10 h-10 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] mx-auto flex items-center justify-center text-[var(--accent-primary)] shadow-xs">
-                  <Sparkles size={20} />
+              <div className="py-24 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] mx-auto flex items-center justify-center text-[var(--text-muted)] shadow-xs">
+                  <Terminal size={22} strokeWidth={1.5} />
                 </div>
-                <h2 className="nexus-h2 text-[18px]">Nexus AI Workspace</h2>
-                <p className="nexus-caption text-[13px] max-w-md mx-auto">
-                  Local-first autonomous intelligence engine. Execute tasks, write code, inspect files, or query knowledge with complete data privacy.
-                </p>
-                <div className="flex flex-wrap items-center justify-center gap-2 pt-4">
-                  <Button
-                    variant="secondary"
-                    size="xs"
+                <h2 className="text-[22px] font-medium text-[var(--text-primary)] tracking-tight">
+                  What should we build in <span className="underline decoration-[var(--border-strong)] decoration-2 underline-offset-8 font-semibold">{activeConv?.title && activeConv.title !== 'New Conversation' ? activeConv.title : 'Nexus AI'}</span>?
+                </h2>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-3 max-w-lg mx-auto">
+                  <button
                     onClick={() => setInput('Check current hardware and model routing strategy')}
+                    className="px-3 py-1.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all cursor-pointer"
                   >
-                    "Check hardware capabilities"
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="xs"
+                    Check hardware capabilities
+                  </button>
+                  <button
                     onClick={() => setInput('Explain Nullpk 0-refusal local model architecture')}
+                    className="px-3 py-1.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all cursor-pointer"
                   >
-                    "Explain Nullpk architecture"
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    size="xs"
+                    Explain Nullpk architecture
+                  </button>
+                  <button
                     onClick={() => setInput('Inspect active agent tools and permissions')}
+                    className="px-3 py-1.5 rounded-full bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-all cursor-pointer"
                   >
-                    "Inspect agent tools"
-                  </Button>
+                    Inspect agent tools
+                  </button>
                 </div>
               </div>
             ) : (
@@ -1185,46 +1183,68 @@ export function ChatView({
             </div>
           )}
 
-          <div className="max-w-[860px] mx-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] p-2 shadow-sm focus-within:border-[var(--accent-primary)] transition-colors">
+          <div className="max-w-[780px] mx-auto bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] rounded-2xl p-3 shadow-xl focus-within:border-[var(--border-strong)] transition-all">
+            {/* Top context badges row (matches screenshot top pills) */}
+            <div className="flex items-center justify-between pb-2 px-1 text-[11px] text-[var(--text-secondary)]">
+              <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] shadow-xs">
+                  <Folder size={12} className="text-[var(--text-muted)]" />
+                  <span>Workspace</span>
+                </div>
+                <div className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-primary)] shadow-xs">
+                  <Terminal size={12} className="text-[var(--text-muted)]" />
+                  <span>Local System</span>
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  className="p-1 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  title="Context Settings"
+                >
+                  <Settings size={13} />
+                </button>
+              </div>
+            </div>
+
             <textarea
               ref={textareaRef}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Ask anything, execute automations, or write code with Nullpk..."
-              rows={1}
-              className="w-full bg-transparent border-0 outline-none resize-none text-[13px] sm:text-[14px] text-[var(--text-primary)] placeholder-[var(--text-muted)] p-2 max-h-48 leading-relaxed"
+              placeholder="Do anything..."
+              rows={2}
+              className="w-full bg-transparent border-0 outline-none resize-none text-[14px] text-[var(--text-primary)] placeholder-[var(--text-muted)] px-1 py-1 max-h-48 leading-relaxed font-sans"
             />
 
             {/* Input Toolbar */}
-            <div className="flex flex-wrap items-center justify-between pt-2 border-t border-[var(--border-subtle)] gap-2">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                {/* Model Picker Pill */}
-                <div className="flex items-center gap-1.5 bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] px-2 py-1 text-[11px]">
-                  <span className="text-[var(--text-muted)] font-mono hidden xs:inline">Model:</span>
-                  <select
-                    value={activeModel}
-                    onChange={(e) => onSelectModel(e.target.value)}
-                    className="bg-transparent text-[var(--text-primary)] font-medium outline-none cursor-pointer text-[11px] max-w-[130px] sm:max-w-none truncate"
-                  >
-                    {availableModels.map((m) => (
-                      <option key={m} value={m} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
-                        {m}
-                      </option>
-                    ))}
-                  </select>
+            <div className="flex flex-wrap items-center justify-between pt-2.5 px-1 border-t border-[var(--border-subtle)] gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Plus / Attach */}
+                <button
+                  type="button"
+                  className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
+                  title="Add files or context"
+                >
+                  <Plus size={15} />
+                </button>
+
+                {/* Full access / Security pill (matches screenshot badge) */}
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] font-medium">
+                  <ShieldCheck size={12} className="text-emerald-500" />
+                  <span>Full access</span>
                 </div>
 
                 {/* Mode Selector */}
-                <div className="flex items-center gap-0.5 bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-0.5 text-[10px] sm:text-[11px]">
+                <div className="flex items-center gap-0.5 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-full p-0.5 text-[10px]">
                   {(['AUTO', 'CHAT', 'AGENT'] as const).map((mode) => (
                     <button
                       key={mode}
                       onClick={() => setSelectedMode(mode)}
-                      className={`px-2 py-0.5 rounded-[4px] font-medium transition-all duration-120 uppercase select-none cursor-pointer ${
+                      className={`px-2 py-0.5 rounded-full font-medium transition-all uppercase select-none cursor-pointer ${
                         selectedMode === mode
-                          ? 'bg-[var(--bg-surface-elevated)] text-[var(--accent-primary)] shadow-xs border border-[var(--border-subtle)] font-semibold'
-                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border border-transparent'
+                          ? 'bg-[var(--bg-active)] text-[var(--text-on-active)] shadow-xs font-semibold'
+                          : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                       }`}
                       title={
                         mode === 'AUTO'
@@ -1239,42 +1259,27 @@ export function ChatView({
                   ))}
                 </div>
 
-                {/* Voice Toggle */}
-                <button
-                  onClick={onToggleVoice}
-                  className={`p-1.5 rounded-[var(--radius-xs)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors ${
-                    isVoiceActive ? 'text-[var(--status-error)] bg-[var(--status-error-bg)]' : ''
-                  }`}
-                  title="Voice dictation"
-                >
-                  {isVoiceActive ? <Mic size={14} /> : <MicOff size={14} />}
-                </button>
-
                 {/* Teacher Mode Group */}
                 {onToggleTeacherMode && (
                   <div className="flex items-center">
                     <button
                       type="button"
                       onClick={onToggleTeacherMode}
-                      className={`flex items-center gap-1 px-2 py-1 ${isTeacherModeActive && onSelectTeacherModel ? 'rounded-l-[var(--radius-xs)] border-r-0' : 'rounded-[var(--radius-xs)]'} text-[11px] font-medium transition-colors border ${
+                      className={`flex items-center gap-1 px-2 py-1 ${isTeacherModeActive && onSelectTeacherModel ? 'rounded-l-full border-r-0' : 'rounded-full'} text-[11px] font-medium transition-colors border ${
                         isTeacherModeActive
                           ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)] border-[var(--accent-border)]'
                           : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
                       }`}
-                      title={
-                        isTeacherModeActive
-                          ? `Teacher Mode Active (${teacherModel}): Autonomous escalation & trajectory recording`
-                          : 'Enable Teacher Mode (escalates hard queries to frontier model)'
-                      }
+                      title="Teacher Distillation Mode"
                     >
-                      <GraduationCap size={13} />
+                      <GraduationCap size={12} />
                       <span className="hidden xs:inline">Teacher</span>
                     </button>
                     {isTeacherModeActive && onSelectTeacherModel && (
                       <select
                         value={teacherModel}
                         onChange={(e) => onSelectTeacherModel(e.target.value)}
-                        className="bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[10px] text-[var(--accent-primary)] font-mono rounded-r-[var(--radius-xs)] px-1 py-1 outline-none cursor-pointer"
+                        className="bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[10px] text-[var(--accent-primary)] font-mono rounded-r-full px-1.5 py-1 outline-none cursor-pointer"
                         title="Select Designated Teacher Model"
                       >
                         <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
@@ -1286,49 +1291,54 @@ export function ChatView({
                     )}
                   </div>
                 )}
-
-                {/* Training Mode Toggle */}
-                {onToggleTrainingMode && (
-                  <button
-                    type="button"
-                    onClick={onToggleTrainingMode}
-                    className={`flex items-center gap-1 px-2 py-1 rounded-[var(--radius-xs)] text-[11px] font-medium transition-colors border ${
-                      isTrainingModeActive
-                        ? 'bg-[var(--status-warning-bg)] text-[var(--status-warning)] border-[var(--status-warning-bg)] font-medium animate-pulse'
-                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border-[var(--border-subtle)] hover:bg-[var(--bg-hover)]'
-                    }`}
-                    title={
-                      isTrainingModeActive
-                        ? 'Training Mode Active: Capturing prompts & solutions to The Forge dataset'
-                        : 'Enable Training Mode (saves interaction trajectories for fine-tuning)'
-                    }
-                  >
-                    <Sparkles size={13} />
-                    <span className="hidden xs:inline">Training</span>
-                  </button>
-                )}
               </div>
 
               <div className="flex items-center gap-2 ml-auto">
-                {isLoading && onStopGeneration ? (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={onStopGeneration}
-                    icon={<Square size={11} />}
+                {/* Model Selector dropdown pill */}
+                <div className="flex items-center gap-1 text-[11px] text-[var(--text-secondary)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-full px-2.5 py-1 hover:border-[var(--border-strong)] transition-colors">
+                  <select
+                    value={activeModel}
+                    onChange={(e) => onSelectModel(e.target.value)}
+                    className="bg-transparent text-[var(--text-primary)] font-medium outline-none cursor-pointer text-[11px] max-w-[130px] sm:max-w-none truncate"
                   >
-                    Stop
-                  </Button>
+                    {availableModels.map((m) => (
+                      <option key={m} value={m} className="bg-[var(--bg-surface)] text-[var(--text-primary)]">
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown size={11} className="text-[var(--text-muted)] pointer-events-none" />
+                </div>
+
+                {/* Voice mic toggle */}
+                <button
+                  onClick={onToggleVoice}
+                  className={`p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer ${
+                    isVoiceActive ? 'text-[var(--status-error)] bg-[var(--status-error-bg)]' : ''
+                  }`}
+                  title="Voice dictation"
+                >
+                  {isVoiceActive ? <Mic size={15} /> : <MicOff size={15} />}
+                </button>
+
+                {/* Action Button: Circular modern blue button as seen in screenshot */}
+                {isLoading && onStopGeneration ? (
+                  <button
+                    onClick={onStopGeneration}
+                    className="w-8 h-8 rounded-full bg-[var(--status-error)] hover:bg-red-600 text-white flex items-center justify-center shadow-md active:scale-95 transition-all cursor-pointer"
+                    title="Stop generation"
+                  >
+                    <Square size={12} fill="currentColor" />
+                  </button>
                 ) : (
-                  <Button
-                    variant="primary"
-                    size="sm"
+                  <button
                     onClick={() => handleSubmit()}
                     disabled={!input.trim()}
-                    icon={<Send size={11} />}
+                    className="w-8 h-8 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center shadow-md active:scale-95 transition-all cursor-pointer"
+                    title="Send message"
                   >
-                    Send
-                  </Button>
+                    <Send size={13} className="ml-0.5" />
+                  </button>
                 )}
               </div>
             </div>

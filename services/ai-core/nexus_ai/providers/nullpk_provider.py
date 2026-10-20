@@ -4,6 +4,8 @@ import gc
 import json
 import logging
 import asyncio
+import threading
+from .inference_queue import local_inference_queue
 from typing import List, Dict, Any, AsyncIterable, Optional
 from .base import LLMProvider, ChatRequest, ChatResponse, ChatMessage
 
@@ -32,7 +34,7 @@ class NullpkProvider(LLMProvider):
     llama-cpp CUDA engine inside our own software.
     Dynamically loads and applies verified fine-tuned LoRA adapters with zero simulation.
     """
-    def __init__(self, models_dir: str = None, preferred_model: str = "nullpk"):
+    def __init__(self, models_dir: str = None, preferred_model: str = "nullpk-3b"):
         global nullpk_provider_instance
         if models_dir is None:
             self.models_dir = os.environ.get("NEXUS_MODELS_DIR") or os.path.abspath(
@@ -43,12 +45,13 @@ class NullpkProvider(LLMProvider):
 
         os.makedirs(self.models_dir, exist_ok=True)
         candidate_3b = os.path.join(self.models_dir, "nullpk-3b.gguf")
-        self.gguf_path = candidate_3b if os.path.exists(candidate_3b) else os.path.join(self.models_dir, "nullpk-1.5b.gguf")
+        self.gguf_path = candidate_3b
         self.preferred_model = preferred_model
         self.llama_engine = None
         self._loaded_path = None
         self._loaded_adapter_path = None
         self._last_local_error = None
+        self._reload_requested = threading.Event()
         nullpk_provider_instance = self
 
     @property
@@ -60,7 +63,10 @@ class NullpkProvider(LLMProvider):
         return "Nullpk (Native GPU Engine)"
 
     def reload_engine(self):
-        """Forces engine release so next inference request reloads with updated weights/adapter."""
+        """Request release at the next native worker boundary, never mid-generation."""
+        self._reload_requested.set()
+
+    def _release_engine(self):
         logger.info("[Nullpk] Reloading engine state...")
         if self.llama_engine is not None:
             try:
@@ -82,7 +88,7 @@ class NullpkProvider(LLMProvider):
         clean_model = (model_name or "").strip()
         if clean_model and clean_model not in ("default", "local", "nullpk"):
             cand = os.path.join(self.models_dir, clean_model if clean_model.endswith(".gguf") else f"{clean_model}.gguf")
-            if os.path.exists(cand):
+            if os.path.exists(cand) or clean_model.startswith("nullpk-"):
                 return cand
         return self.gguf_path
 
@@ -110,6 +116,9 @@ class NullpkProvider(LLMProvider):
     def _ensure_engine(self, target_path: str, custom_lora: Optional[str] = None):
         """Initializes or reuses the embedded GPU Llama engine with verified LoRA adapter if active."""
         target_ctx = int(os.environ.get("NEXUS_CONTEXT_WINDOW", "8192"))
+        if self._reload_requested.is_set():
+            self._reload_requested.clear()
+            self._release_engine()
         
         # custom_lora == "" explicitly requests base model without adapter
         if custom_lora == "":
@@ -239,13 +248,17 @@ class NullpkProvider(LLMProvider):
         return models
 
     async def chat(self, request: ChatRequest) -> ChatResponse:
+        return await local_inference_queue.run(self._chat_sync, request)
+
+    def _chat_sync(self, request: ChatRequest) -> ChatResponse:
         req_model = request.model if request.model and request.model not in ("default", "local") else self.preferred_model
         target_path = self._get_target_path(req_model)
-        custom_lora = (request.metadata.get("lora_path") or request.metadata.get("custom_lora")) if request.metadata else None
+        metadata = request.metadata or {}
+        custom_lora = metadata.get("lora_path", metadata.get("custom_lora"))
 
         if os.path.exists(target_path):
             try:
-                engine = await asyncio.to_thread(self._ensure_engine, target_path, custom_lora)
+                engine = self._ensure_engine(target_path, custom_lora)
                 cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
                 max_gen = min(request.max_tokens or 1024, 2048)
                 raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
@@ -258,11 +271,11 @@ class NullpkProvider(LLMProvider):
                     actual_n_ctx=cur_ctx
                 )
 
-                output = await asyncio.to_thread(
-                    engine.create_chat_completion,
+                output = engine.create_chat_completion(
                     messages=messages,
                     temperature=request.temperature,
-                    max_tokens=max_gen
+                    max_tokens=max_gen,
+                    **({"response_format": metadata["response_format"]} if metadata.get("response_format") else {})
                 )
                 content = ""
                 if output and "choices" in output and len(output["choices"]) > 0:
@@ -298,7 +311,7 @@ class NullpkProvider(LLMProvider):
                 logger.error(f"[Nullpk] Native GPU GGUF execution failed: {e}")
 
         # If model file was not found or failed
-        err_detail = getattr(self, "_last_local_error", f"Model file not found: {target_path}")
+        err_detail = self._last_local_error or f"Model file not found: {target_path}"
         raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
         est_tokens = sum(len(m.get("content", "").split()) for m in raw_msgs) * 2
         notice_content = (
@@ -322,12 +335,40 @@ class NullpkProvider(LLMProvider):
         )
 
     async def stream_chat(self, request: ChatRequest) -> AsyncIterable[str]:
-        target_path = self._get_target_path(request.model)
-        custom_lora = request.metadata.get("lora_path") if request.metadata else None
+        loop = asyncio.get_running_loop()
+        chunks = asyncio.Queue()
+        stop = threading.Event()
+
+        def emit(value):
+            try:
+                loop.call_soon_threadsafe(chunks.put_nowait, value)
+            except RuntimeError:
+                stop.set()
+
+        future = local_inference_queue.submit(self._stream_sync, request, emit, stop)
+        future.add_done_callback(lambda unused: emit(None))
+        try:
+            while True:
+                chunk = await chunks.get()
+                if chunk is None:
+                    future.result()
+                    return
+                yield chunk
+        finally:
+            stop.set()
+            future.cancel()  # Cancels queued work; running native work retains its slot.
+
+    def _stream_sync(self, request, emit, stop):
+        req_model = request.model if request.model and request.model not in ("default", "local") else self.preferred_model
+        target_path = self._get_target_path(req_model)
+        metadata = request.metadata or {}
+        custom_lora = metadata.get("lora_path", metadata.get("custom_lora"))
 
         if os.path.exists(target_path):
             try:
-                engine = await asyncio.to_thread(self._ensure_engine, target_path, custom_lora)
+                if stop.is_set():
+                    return
+                engine = self._ensure_engine(target_path, custom_lora)
                 cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
                 max_gen = min(request.max_tokens or 2048, 2048)
                 raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
@@ -347,15 +388,19 @@ class NullpkProvider(LLMProvider):
                     stream=True
                 )
                 for chunk in output:
+                    if stop.is_set():
+                        output.close()
+                        return
                     delta = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
                     if delta:
-                        yield delta
+                        emit(delta)
                 return
             except Exception as e:
                 logger.error(f"[Nullpk stream] Native GPU stream error: {e}")
 
-        resp = await self.chat(request)
-        yield resp.content
+        if not stop.is_set():
+            resp = self._chat_sync(request)
+            emit(resp.content)
 
     def supports_tools(self) -> bool:
         return True

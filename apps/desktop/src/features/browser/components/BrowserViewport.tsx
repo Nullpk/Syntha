@@ -13,7 +13,12 @@ import {
   Keyboard, 
   CornerDownLeft,
   ChevronDown,
-  ChevronUp
+  ChevronUp,
+  GitBranch,
+  Folder,
+  FileText,
+  Layers,
+  Terminal as TerminalIcon
 } from 'lucide-react';
 import type { BrowserControlMode, InteractiveElement } from '../types/browser';
 
@@ -139,22 +144,124 @@ export function BrowserViewport({
 
   if (!isRunning) {
     return (
-      <div className="flex-1 h-full bg-[var(--bg-app)] flex flex-col items-center justify-center p-6 text-center select-none">
-        <div className="w-16 h-16 rounded-2xl bg-[var(--accent-subtle)] border border-[var(--border-subtle)] flex items-center justify-center mb-4 shadow-sm">
-          <Globe className="w-8 h-8 text-[var(--accent-primary)]" />
+      <div className="flex-1 h-full bg-[var(--bg-app)] flex flex-col p-5 overflow-y-auto select-none">
+        {/* Tools Section (matching screenshot) */}
+        <div className="mb-6">
+          <div className="text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-2.5">
+            Tools
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              onClick={() => onKeyPress?.('Changes')}
+              className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] transition-all cursor-pointer shadow-xs"
+            >
+              <div className="flex items-center gap-2">
+                <GitBranch size={14} className="text-[var(--text-muted)]" />
+                <span className="font-medium">Changes</span>
+              </div>
+              <span className="text-[10px] font-mono text-[var(--text-muted)] bg-[var(--bg-app)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)]">
+                Ctrl+Shift+G
+              </span>
+            </button>
+
+            <button
+              onClick={() => onKeyPress?.('Terminal')}
+              className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] transition-all cursor-pointer shadow-xs"
+            >
+              <div className="flex items-center gap-2">
+                <TerminalIcon size={14} className="text-[var(--text-muted)]" />
+                <span className="font-medium">Terminal</span>
+              </div>
+              <span className="text-[10px] font-mono text-[var(--text-muted)] bg-[var(--bg-app)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)]">
+                Ctrl+'
+              </span>
+            </button>
+
+            <button
+              onClick={() => onKeyPress?.('Files')}
+              className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] transition-all cursor-pointer shadow-xs"
+            >
+              <div className="flex items-center gap-2">
+                <FileText size={14} className="text-[var(--text-muted)]" />
+                <span className="font-medium">Files</span>
+              </div>
+              <span className="text-[10px] font-mono text-[var(--text-muted)] bg-[var(--bg-app)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)]">
+                Ctrl+P
+              </span>
+            </button>
+
+            <button
+              onClick={onLaunch}
+              className="flex items-center justify-between p-2.5 rounded-xl bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] transition-all cursor-pointer shadow-xs"
+            >
+              <div className="flex items-center gap-2">
+                <Layers size={14} className="text-[var(--text-muted)]" />
+                <span className="font-medium">More tools...</span>
+              </div>
+              <ChevronDown size={13} className="text-[var(--text-muted)]" />
+            </button>
+          </div>
         </div>
-        <h2 className="text-base font-semibold text-[var(--text-primary)] mb-1">Nexus Autonomous Browser</h2>
-        <p className="text-xs text-[var(--text-muted)] max-w-sm mb-5 leading-relaxed">
-          Integrated Chromium runtime with DOM accessibility parsing, computer vision grounding, and continuous agent control.
-        </p>
-        <button
-          onClick={onLaunch}
-          disabled={isLoading}
-          className="px-4 py-2 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-xs font-medium flex items-center gap-2 shadow transition cursor-pointer"
-        >
-          {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
-          <span>Launch Browser Engine</span>
-        </button>
+
+        {/* Suggested / Quick Action Cards */}
+        <div className="mb-6">
+          <div className="text-[12px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-2.5">
+            Suggested
+          </div>
+          <div className="grid grid-cols-2 gap-2">
+            <div className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/40 transition-colors cursor-pointer group">
+              <div className="w-6 h-6 rounded-lg bg-[var(--accent-subtle)] text-[var(--accent-primary)] flex items-center justify-center mb-2">
+                <Globe size={14} />
+              </div>
+              <div className="text-[12px] font-medium text-[var(--text-primary)] group-hover:text-[var(--accent-primary)] transition-colors">
+                Browse Docs & Web
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                Autonomous browser session
+              </div>
+            </div>
+
+            <div
+              onClick={onLaunch}
+              className="p-3 rounded-xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/40 transition-colors cursor-pointer group"
+            >
+              <div className="w-6 h-6 rounded-lg bg-emerald-500/10 text-emerald-400 flex items-center justify-center mb-2">
+                <Play size={14} />
+              </div>
+              <div className="text-[12px] font-medium text-[var(--text-primary)] group-hover:text-emerald-400 transition-colors">
+                Launch Live Viewport
+              </div>
+              <div className="text-[11px] text-[var(--text-muted)] mt-0.5 truncate">
+                Start Chromium runtime
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Browser Engine Launch Card */}
+        <div className="mt-auto p-4 rounded-xl bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] flex items-center justify-between gap-3 shadow-sm">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-lg bg-[var(--accent-primary)]/10 text-[var(--accent-primary)] flex items-center justify-center shrink-0">
+              <Globe size={16} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[12px] font-medium text-[var(--text-primary)] truncate">
+                Autonomous Browser Engine
+              </div>
+              <div className="text-[10px] text-[var(--text-muted)] truncate">
+                Chromium DOM parsing & computer vision
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={onLaunch}
+            disabled={isLoading}
+            className="px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-medium flex items-center gap-1.5 shrink-0 shadow-xs transition cursor-pointer"
+          >
+            {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
+            <span>Launch</span>
+          </button>
+        </div>
       </div>
     );
   }

@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "captured_at_utc": "2026-10-20T14:13:00.901071+00:00",
+  "python": {
+    "executable": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\services\\ai-core\\venv\\Scripts\\python.exe",
+    "version": "3.10.13"
+  },
+  "platform": "Windows-10-10.0.26200-SP0",
+  "packages": {
+    "torch": "2.7.1+cu118",
+    "transformers": "4.57.1",
+    "peft": "0.21.2",
+    "accelerate": "0.28.0",
+    "bitsandbytes": "0.42.0",
+    "llama-cpp-python": "0.3.36",
+    "fastapi": "0.143.2",
+    "pytest": "9.0.2"
+  },
+  "git_head": {
+    "exit_code": 0,
+    "output": "c2dde7140bffc31beb94548fb9e4ae19e17716a7",
+    "error": ""
+  },
+  "git_status": {
+    "exit_code": 0,
+    "output": "M apps/desktop/src/components/layout/CommandPalette.tsx\n M apps/desktop/src/components/layout/Sidebar.tsx\n M apps/desktop/src/design-system/tokens.css\n M apps/desktop/src/features/browser/components/BrowserViewport.tsx\n M apps/desktop/src/features/chat/ChatView.tsx\n M apps/desktop/tailwind.config.js\n M services/ai-core/models/model_registry.json\n?? docs/PROJECT_BLUEPRINT.md\n?? docs/baseline/\n?? scripts/collect_baseline.py",
+    "error": ""
+  },
+  "models": [
+    {
+      "file": "nullpk-1.5b.gguf",
+      "bytes": 1117320768
+    },
+    {
+      "file": "nullpk-3b.gguf",
+      "bytes": 1929903264
+    }
+  ],
+  "saved_deployment": {
+    "deployment_id": "deploy_ee407ce087",
+    "model_id": "nullpk-base",
+    "base_artifact": "models/nullpk-1.5b.gguf",
+    "base_artifact_hash": "29d8c98fa6b098e200069bfb88b9508dc3e85586d20cba59f8dda9a808165104",
+    "adapter_id": null,
+    "adapter_dir": null,
+    "adapter_gguf_path": null,
+    "adapter_hash": null,
+    "runtime": "llama_cpp_native_gpu",
+    "load_status": "BASE_ONLY",
+    "benchmark_report_id": null,
+    "promotion_time": 1792192804.1102688,
+    "previous_deployment_id": "deploy_62aa77fb80"
+  },
+  "deployment_note": "Saved manifest only; not proof of runtime activation.",
+  "nvidia": {
+    "exit_code": 0,
+    "output": "NVIDIA GeForce RTX 4060, 8188, 2394, 616.92",
+    "error": ""
+  },
+  "benchmark_sha256": "330d5cd564510c6e40ac1a618397f6dbd2c76dc32acc30ddee6664528ebf6172",
+  "capability_scores": null,
+  "scores_note": "Unmeasured until actual task execution and independent outcome verification.",
+  "teacher_note": "Credential stores are deliberately not read. Teacher availability must be verified separately."
+}

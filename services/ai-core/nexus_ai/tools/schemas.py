@@ -73,6 +73,7 @@ class ToolResult(BaseModel):
     success: bool
     output: Any = None
     error: Optional[str] = None
+    error_code: Optional[str] = None
     duration_ms: float = 0.0
     artifacts: List[Dict[str, Any]] = Field(default_factory=list)
     verified: bool = False

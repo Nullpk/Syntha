@@ -1,0 +1,9 @@
+{
+  "content": "My name is Nullpk.",
+  "response": null,
+  "model": "nullpk (nullpk-3b.gguf - Native GPU Accelerated)",
+  "task_id": null,
+  "task_status": null,
+  "tools_used": null,
+  "elapsed_seconds": 10.23
+}

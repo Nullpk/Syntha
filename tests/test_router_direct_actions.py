@@ -1,5 +1,6 @@
 import pytest
-from nexus_ai.agent.router import IntelligenceRouter, UserIntent
+from nexus_ai.providers.base import ChatResponse
+from nexus_ai.agent.router import IntelligenceRouter, RoutingContext, UserIntent
 
 def test_extract_url_from_message():
     router = IntelligenceRouter(
@@ -21,7 +22,8 @@ def test_extract_url_from_message():
     assert router._extract_url_from_message("open rhino") is None
     assert router._extract_url_from_message("hello there") is None
 
-def test_classify_intent():
+@pytest.mark.asyncio
+async def test_chat_mode_keeps_tools_unavailable():
     router = IntelligenceRouter(
         default_provider=None,
         vector_store=None,
@@ -29,11 +31,7 @@ def test_classify_intent():
         memory_manager=None
     )
 
-    assert router.classify_intent("open nullpk.com") == UserIntent.DIRECT_ACTION
-    assert router.classify_intent("open notepad") == UserIntent.DIRECT_ACTION
-    assert router.classify_intent("open rhino") == UserIntent.COMPUTER_TASK
-    assert router.classify_intent("hi") == UserIntent.CHAT
-    assert router.classify_intent("fix the bug in main.py") == UserIntent.CODING_TASK
+    assert await router.infer_intent(RoutingContext(None, mode="CHAT"), "Explain browser tools") == UserIntent.CHAT
 
 @pytest.mark.asyncio
 async def test_process_message_open_url_direct_browser():
@@ -42,6 +40,7 @@ async def test_process_message_open_url_direct_browser():
 
     mock_provider = AsyncMock(spec=LLMProvider)
     mock_provider.name = "nullpk"
+    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}')]
 
     router = IntelligenceRouter(
         default_provider=mock_provider,
@@ -90,6 +89,7 @@ async def test_process_message_search_direct_browser():
 
     mock_provider = AsyncMock(spec=LLMProvider)
     mock_provider.name = "nullpk"
+    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}')]
 
     router = IntelligenceRouter(
         default_provider=mock_provider,
@@ -130,6 +130,7 @@ async def test_process_message_search_on_nullpk_com():
 
     mock_provider = AsyncMock(spec=LLMProvider)
     mock_provider.name = "nullpk"
+    mock_provider.chat.side_effect = [ChatResponse(model="nullpk-3b", content='{"intent":"ACTION"}'), ChatResponse(model="nullpk-3b", content='{"intent":"DIRECT_ACTION"}')]
 
     router = IntelligenceRouter(
         default_provider=mock_provider,

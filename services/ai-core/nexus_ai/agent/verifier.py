@@ -32,6 +32,41 @@ class OutcomeVerifier:
     def __init__(self):
         pass
 
+    def reconcile_trajectory(self, steps, workspace_root=None):
+        """Retain history, but identify failures with concrete later recovery evidence."""
+        rows = [dict(row) for row in steps]
+
+        def path(row):
+            params = row.get('parameters') or row.get('args') or {}
+            raw = params.get('path') or params.get('file_path') or params.get('filepath')
+            if not raw:
+                return None
+            try:
+                return os.path.normcase(PermissionEngine.validate_path_within_workspace(raw, workspace_root))
+            except (ValueError, PermissionError):
+                return None
+
+        for index, row in enumerate(rows):
+            row['_recovered'] = False  # Never trust caller-supplied recovery claims.
+            if row.get('success') is not False:
+                continue
+            for later in rows[index + 1:]:
+                if later.get('success') is not True:
+                    continue
+                same_call = (row.get('parameters') is not None and later.get('parameters') is not None and
+                             row.get('tool') == later.get('tool') and
+                             (row.get('parameters') or {}) == (later.get('parameters') or {}))
+                missing_read = (row.get('error_code') == 'NOT_FOUND' and row.get('tool') == 'read_file' and
+                                later.get('tool') in ('read_file', 'write_file', 'create_file'))
+                if missing_read:
+                    target = path(row)
+                    missing_read = bool(target and target == path(later) and os.path.isfile(target))
+                if same_call or missing_read:
+                    row['_recovered'] = True
+                    row['_recovery_evidence'] = f"Recovered by later successful {later.get('tool')} operation"
+                    break
+        return rows
+
     def verify_step(
         self,
         step: TaskStep,
@@ -41,18 +76,23 @@ class OutcomeVerifier:
 
         # 1. Automatic base verification: check tool invocations
         if step.tool_results:
-            failed_tools = [tr for tr in step.tool_results if not tr.success]
+            invocations = {inv.id: inv for inv in step.tool_invocations}
+            rows = [{'tool': tr.tool_name, 'parameters': invocations[tr.invocation_id].arguments if tr.invocation_id in invocations else None,
+                     'success': tr.success, 'error_code': tr.error_code, 'output': tr.output, 'error': tr.error}
+                    for tr in step.tool_results]
+            reconciled = self.reconcile_trajectory(rows, workspace_root)
+            failed_tools = [row for row in reconciled if not row['success'] and not row['_recovered']]
             if failed_tools:
                 results.append(VerificationResult(
                     rule_type="tool_execution_status",
                     passed=False,
-                    evidence=f"{len(failed_tools)} tool(s) reported execution failure: {[t.error for t in failed_tools]}"
+                    evidence=f"{len(failed_tools)} unresolved tool failure(s): {[t['error'] for t in failed_tools]}"
                 ))
             else:
                 results.append(VerificationResult(
                     rule_type="tool_execution_status",
                     passed=True,
-                    evidence=f"All {len(step.tool_results)} tool invocations executed with success status."
+                    evidence=f"No unresolved tool failures; {sum(r['_recovered'] for r in reconciled)} recovered attempt(s) retained in history."
                 ))
 
         # 2. Check explicitly declared verification rules
@@ -80,7 +120,10 @@ class OutcomeVerifier:
             }
 
         evidence_items = []
-        for idx, step in enumerate(steps):
+        for idx, step in enumerate(self.reconcile_trajectory(steps, workspace_root)):
+            if step['_recovered']:
+                evidence_items.append(step['_recovery_evidence'])
+                continue
             action = step.get("action")
             tool_name = step.get("tool") or step.get("tool_name") or action
             params = step.get("args") or step.get("parameters") or {}
@@ -88,7 +131,7 @@ class OutcomeVerifier:
             success = step.get("success")
 
             # Check if step recorded an explicit error or failure
-            if success is False or (isinstance(output, dict) and output.get("status") == "error"):
+            if success is False or (isinstance(output, dict) and (output.get('error') or output.get('success') is False or output.get('status') in ('error', 'failed', 'blocked', 'unavailable'))):
                 return {
                     "verified": False,
                     "status": VerificationStatus.VERIFIED_FAILURE,
@@ -188,6 +231,18 @@ class OutcomeVerifier:
     def _check_rule(self, rule: VerificationRule, workspace_root: Optional[str]) -> VerificationResult:
         rtype = rule.rule_type
         params = rule.parameters
+
+        if rtype == 'file_content_equals':
+            try:
+                target = PermissionEngine.validate_path_within_workspace(params['path'], workspace_root)
+                with open(target, 'r', encoding='utf-8') as source:
+                    actual = source.read()
+                expected = params['content']
+                passed = isinstance(expected, str) and actual == expected
+                return VerificationResult(rule_type=rtype, passed=passed,
+                                          evidence='File content matches declared result.' if passed else 'File content differs from declared result.')
+            except (OSError, ValueError, KeyError, PermissionError) as exc:
+                return VerificationResult(rule_type=rtype, passed=False, evidence=str(exc))
 
         if rtype == "tool_execution_status":
             return VerificationResult(

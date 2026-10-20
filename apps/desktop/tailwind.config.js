@@ -7,14 +7,19 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: '#191919',
-        surface: '#202020',
-        surfaceHighlight: '#2F2F2F',
-        primary: '#FFFFFF',
-        primaryHover: '#EBEBEB',
-        text: 'rgba(255, 255, 255, 0.9)',
-        textMuted: 'rgba(255, 255, 255, 0.5)',
-        border: 'rgba(255, 255, 255, 0.1)'
+        background: '#0c0d0e',
+        sidebar: '#141416',
+        rail: '#0f1011',
+        surface: '#18191c',
+        surfaceHighlight: '#222327',
+        surfaceElevated: '#202125',
+        primary: '#2563eb',
+        primaryHover: '#3b82f6',
+        text: '#f3f4f6',
+        textSecondary: '#9ca3af',
+        textMuted: '#6b7280',
+        border: '#242529',
+        borderStrong: '#323338'
       },
       fontFamily: {
         sans: ['Inter', 'system-ui', 'sans-serif'],
