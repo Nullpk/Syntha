@@ -68,7 +68,14 @@ class AgentRuntime:
             task = self.checkpoints.get_task(task_id)
             if not task:
                 raise ValueError(f'Task {task_id} not found')
-            provider_id = task.selected_provider or ('nullpk' if task.selected_model.startswith('nullpk') else task.selected_model)
+            if task.selected_provider:
+                provider_id = task.selected_provider
+            elif task.selected_model.startswith('nullpk'):
+                provider_id = 'nullpk'
+            elif task.selected_model.startswith('opencode') or 'coder' in task.selected_model:
+                provider_id = 'opencode' if 'opencode' in self.providers else task.selected_model
+            else:
+                provider_id = task.selected_model
             provider = self.providers.get(provider_id)
             if provider is None:
                 raise ValueError(f'Provider {provider_id!r} for recovered task is unavailable')
