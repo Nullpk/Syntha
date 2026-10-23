@@ -51,6 +51,7 @@ class TrainingJob(BaseModel):
     all_params: Optional[int] = None
     adapter_path: Optional[str] = None
     adapter_gguf_path: Optional[str] = None
+    artifact_metadata: Dict[str, Any] = Field(default_factory=dict)
     hardware_snapshot: Dict[str, Any] = Field(default_factory=dict)
     error: Optional[str] = None
     created_at: float = Field(default_factory=time.time)
@@ -160,6 +161,15 @@ class FineTuningTrainer:
         if config.dataset_sha256 and config.dataset_sha256 != digest:
             raise ValueError('Dataset changed since the training job was submitted.')
         config.dataset_sha256 = digest
+        if config.validation_dataset_path:
+            if not config.allow_unreviewed_dataset:
+                raise ValueError('Explicit validation paths require the manual dataset route.')
+            import hashlib
+            with open(config.validation_dataset_path, 'rb') as source:
+                validation_digest = hashlib.sha256(source.read()).hexdigest()
+            if config.validation_dataset_sha256 and config.validation_dataset_sha256 != validation_digest:
+                raise ValueError('Validation dataset changed since submission.')
+            config.validation_dataset_sha256 = validation_digest
 
     async def submit_job(self, config: TrainingConfig) -> TrainingJob:
         self.validate_dataset(config)
@@ -263,6 +273,7 @@ class FineTuningTrainer:
                 job.status = TrainingJobStatus.CANCELLED
             elif result.get("status") == "COMPLETED":
                 job.status = TrainingJobStatus.COMPLETED
+                job.artifact_metadata = result.get('metadata', {})
                 job.adapter_path = result.get("adapter_dir")
                 job.adapter_gguf_path = result.get("adapter_gguf_path")
                 job.train_loss = result.get("final_train_loss")

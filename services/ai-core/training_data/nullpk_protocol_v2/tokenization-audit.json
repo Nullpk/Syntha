@@ -1,0 +1,17 @@
+{
+  "train": {
+    "examples": 112,
+    "max_tokens": 181,
+    "minimum_response_tokens": 17
+  },
+  "validation": {
+    "examples": 24,
+    "max_tokens": 184,
+    "minimum_response_tokens": 17
+  },
+  "test": {
+    "examples": 12,
+    "max_tokens": 184,
+    "minimum_response_tokens": 18
+  }
+}

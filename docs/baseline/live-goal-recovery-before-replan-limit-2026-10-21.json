@@ -1,0 +1,349 @@
+{
+  "injected_initial_fault": true,
+  "training_recorded": false,
+  "model": "nullpk-3b",
+  "native_calls": 16,
+  "status": "FAILED",
+  "error": "Step 'read_file' failed: Task exceeded maximum allowed iterations (12). Automatic continuation stopped: task budget exhausted.",
+  "recovery_count": 1,
+  "file_outcome": {
+    "passed": false,
+    "checks": [
+      {
+        "kind": "exact_output",
+        "path": "result.txt",
+        "passed": false,
+        "actual_sha256": "8810ad581e59f2bc3928b261707a71308f7e139eb04820366dc4d5c18d980225",
+        "expected_sha256": "511b6de24de031f53b6629672385535563df7a0e3d590d4dea13dc93266f194f"
+      },
+      {
+        "kind": "no_unexpected_files",
+        "passed": true,
+        "unexpected_files": []
+      }
+    ]
+  },
+  "actual_content": "wrong",
+  "recovery_history": [
+    {
+      "attempt": 1,
+      "reason": "Final outcome verification failed: {\"checks\": [{\"actual_sha256\": \"8810ad581e59f2bc3928b261707a71308f7e139eb04820366dc4d5c18d980225\", \"expected_sha256\": \"511b6de24de031f53b6629672385535563df7a0e3d590d4dea13dc93266f194f\", \"kind\": \"exact_output\", \"passed\": false, \"path\": \"result.txt\"}, {\"kind\": \"no_unexpected_files\", \"passed\": true, \"unexpected_files\": []}], \"passed\": false, \"source\": \"caller_file_contract\"}",
+      "progress_signature": "798bec62a37c07cb172e4eb046e8393eddb34f7ade92d2a86c90ec60419ff49d",
+      "started_at": 1792599084.0437806,
+      "status": "RESUMED",
+      "steps": [
+        {
+          "id": "step_1d28bb437e6a",
+          "task_id": "task_822f07d8dd0a",
+          "sequence_num": 1,
+          "name": "Write output",
+          "description": "Write requested output",
+          "success_criteria": "",
+          "status": "COMPLETED",
+          "assigned_specialist": "general",
+          "tool_invocations": [
+            {
+              "id": "call_3329257077cf",
+              "tool_name": "write_file",
+              "arguments": {
+                "path": "result.txt",
+                "content": "wrong",
+                "overwrite": true
+              },
+              "task_id": "task_822f07d8dd0a",
+              "step_id": "step_1d28bb437e6a",
+              "caller": "agent",
+              "created_at": 1792599083.8913982
+            }
+          ],
+          "tool_results": [
+            {
+              "invocation_id": "call_3329257077cf",
+              "tool_name": "write_file",
+              "success": true,
+              "output": {
+                "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace\\result.txt",
+                "bytes_written": 5,
+                "created": false
+              },
+              "error": null,
+              "error_code": null,
+              "duration_ms": 3.055095672607422,
+              "artifacts": [],
+              "verified": true
+            }
+          ],
+          "verification_rules": [
+            {
+              "rule_type": "file_exists",
+              "parameters": {
+                "path": "result.txt"
+              },
+              "description": ""
+            }
+          ],
+          "verification_results": [
+            {
+              "rule_type": "tool_execution_status",
+              "passed": true,
+              "evidence": "No unresolved tool failures; 0 recovered attempt(s) retained in history.",
+              "timestamp": 1792599083.9274278
+            },
+            {
+              "rule_type": "file_exists",
+              "passed": true,
+              "evidence": "File C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace\\result.txt exists: True, size: 5 bytes (min required: 1)",
+              "timestamp": 1792599083.9284294
+            }
+          ],
+          "retry_count": 0,
+          "error": null,
+          "started_at": 1792599083.8703318,
+          "completed_at": 1792599083.9344277
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "step_1d28bb437e6a",
+      "task_id": "task_822f07d8dd0a",
+      "sequence_num": 1,
+      "name": "Write output",
+      "description": "Write requested output",
+      "success_criteria": "",
+      "status": "COMPLETED",
+      "assigned_specialist": "general",
+      "tool_invocations": [
+        {
+          "id": "call_3329257077cf",
+          "tool_name": "write_file",
+          "arguments": {
+            "path": "result.txt",
+            "content": "wrong",
+            "overwrite": true
+          },
+          "task_id": "task_822f07d8dd0a",
+          "step_id": "step_1d28bb437e6a",
+          "caller": "agent",
+          "created_at": 1792599083.8913982
+        }
+      ],
+      "tool_results": [
+        {
+          "invocation_id": "call_3329257077cf",
+          "tool_name": "write_file",
+          "success": true,
+          "output": {
+            "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace\\result.txt",
+            "bytes_written": 5,
+            "created": false
+          },
+          "error": null,
+          "error_code": null,
+          "duration_ms": 3.055095672607422,
+          "artifacts": [],
+          "verified": true
+        }
+      ],
+      "verification_rules": [
+        {
+          "rule_type": "file_exists",
+          "parameters": {
+            "path": "result.txt"
+          },
+          "description": ""
+        }
+      ],
+      "verification_results": [
+        {
+          "rule_type": "tool_execution_status",
+          "passed": true,
+          "evidence": "No unresolved tool failures; 0 recovered attempt(s) retained in history.",
+          "timestamp": 1792599083.9274278
+        },
+        {
+          "rule_type": "file_exists",
+          "passed": true,
+          "evidence": "File C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace\\result.txt exists: True, size: 5 bytes (min required: 1)",
+          "timestamp": 1792599083.9284294
+        }
+      ],
+      "retry_count": 0,
+      "error": null,
+      "started_at": 1792599083.8703318,
+      "completed_at": 1792599083.9344277
+    },
+    {
+      "id": "step_bcabf76c3dec",
+      "task_id": "task_822f07d8dd0a",
+      "sequence_num": 2,
+      "name": "list_directory",
+      "description": "List contents of the workspace directory to identify the result.txt file.",
+      "success_criteria": "file_exists('C:\\\\Users\\\\naqas\\\\AppData\\\\Local\\\\Temp\\\\nexus-recovery-check-3r1wr31l\\\\workspace\\\\result.txt')",
+      "status": "COMPLETED",
+      "assigned_specialist": "general",
+      "tool_invocations": [
+        {
+          "id": "call_b0e90320476b",
+          "tool_name": "list_directory",
+          "arguments": {
+            "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace"
+          },
+          "task_id": "task_822f07d8dd0a",
+          "step_id": "step_bcabf76c3dec",
+          "caller": "agent",
+          "created_at": 1792599331.0078518
+        }
+      ],
+      "tool_results": [
+        {
+          "invocation_id": "call_b0e90320476b",
+          "tool_name": "list_directory",
+          "success": true,
+          "output": {
+            "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace",
+            "entries": [
+              {
+                "name": "result.txt",
+                "is_dir": false,
+                "size_bytes": 5
+              }
+            ],
+            "count": 1
+          },
+          "error": null,
+          "error_code": null,
+          "duration_ms": 3.0717849731445312,
+          "artifacts": [],
+          "verified": true
+        }
+      ],
+      "verification_rules": [],
+      "verification_results": [
+        {
+          "rule_type": "tool_execution_status",
+          "passed": true,
+          "evidence": "No unresolved tool failures; 0 recovered attempt(s) retained in history.",
+          "timestamp": 1792599341.6014326
+        }
+      ],
+      "retry_count": 0,
+      "error": null,
+      "started_at": 1792599321.393769,
+      "completed_at": 1792599341.60971
+    },
+    {
+      "id": "step_f31aa9cc7009",
+      "task_id": "task_822f07d8dd0a",
+      "sequence_num": 3,
+      "name": "read_file",
+      "description": "Read the contents of result.txt to verify the expected output.",
+      "success_criteria": "read_file('C:\\\\Users\\\\naqas\\\\AppData\\\\Local\\\\Temp\\\\nexus-recovery-check-3r1wr31l\\\\workspace\\\\result.txt') == 'RECOVERED'",
+      "status": "FAILED",
+      "assigned_specialist": "general",
+      "tool_invocations": [
+        {
+          "id": "call_b95fdc12d26d",
+          "tool_name": "read_file",
+          "arguments": {
+            "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace\\result.txt",
+            "max_lines": 1000
+          },
+          "task_id": "task_822f07d8dd0a",
+          "step_id": "step_f31aa9cc7009",
+          "caller": "agent",
+          "created_at": 1792599351.887718
+        },
+        {
+          "id": "call_513413ee316e",
+          "tool_name": "read_file",
+          "arguments": {
+            "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace\\result.txt",
+            "max_lines": 1000
+          },
+          "task_id": "task_822f07d8dd0a",
+          "step_id": "step_f31aa9cc7009",
+          "caller": "agent",
+          "created_at": 1792599361.4992352
+        }
+      ],
+      "tool_results": [
+        {
+          "invocation_id": "call_b95fdc12d26d",
+          "tool_name": "read_file",
+          "success": true,
+          "output": {
+            "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace\\result.txt",
+            "content": "wrong",
+            "line_count": 1000,
+            "size_bytes": 5
+          },
+          "error": null,
+          "error_code": null,
+          "duration_ms": 18.523454666137695,
+          "artifacts": [],
+          "verified": true
+        },
+        {
+          "invocation_id": "call_513413ee316e",
+          "tool_name": "read_file",
+          "success": true,
+          "output": {
+            "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-3r1wr31l\\workspace\\result.txt",
+            "content": "wrong",
+            "line_count": 1000,
+            "size_bytes": 5
+          },
+          "error": null,
+          "error_code": null,
+          "duration_ms": 7.5931549072265625,
+          "artifacts": [],
+          "verified": true
+        }
+      ],
+      "verification_rules": [
+        {
+          "rule_type": "file_content_equals",
+          "parameters": {
+            "path": "result.txt",
+            "content": "RECOVERED"
+          },
+          "description": ""
+        },
+        {
+          "rule_type": "file_content_equals",
+          "parameters": {
+            "path": "result.txt",
+            "content": "RECOVERED"
+          },
+          "description": "Caller-owned exact output requirement"
+        }
+      ],
+      "verification_results": [
+        {
+          "rule_type": "tool_execution_status",
+          "passed": true,
+          "evidence": "No unresolved tool failures; 0 recovered attempt(s) retained in history.",
+          "timestamp": 1792599376.0230777
+        },
+        {
+          "rule_type": "file_content_equals",
+          "passed": false,
+          "evidence": "File content differs from declared result.",
+          "timestamp": 1792599376.0230777
+        },
+        {
+          "rule_type": "file_content_equals",
+          "passed": false,
+          "evidence": "File content differs from declared result.",
+          "timestamp": 1792599376.024649
+        }
+      ],
+      "retry_count": 0,
+      "error": "Task exceeded maximum allowed iterations (12).",
+      "started_at": 1792599341.664701,
+      "completed_at": null
+    }
+  ]
+}

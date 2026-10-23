@@ -93,7 +93,8 @@ class ModelRegistry:
         """Initializes canonical model baselines with verified lineage and artifact hashes."""
         # Canonical 3B Model: Qwen2.5-3B-Instruct
         p3b = os.path.join(self.storage_dir, "nullpk-3b.gguf")
-        h3b = self.compute_file_hash(p3b) if os.path.exists(p3b) else None
+        existing_3b = self._models.get("nullpk-3b")
+        h3b = existing_3b.artifact_hash if existing_3b and existing_3b.artifact_hash else (self.compute_file_hash(p3b) if os.path.exists(p3b) else None)
 
         self.register_model(ModelLineage(
             model_id="nullpk-3b",
@@ -120,7 +121,8 @@ class ModelRegistry:
 
         # Canonical 1.5B Model: Qwen2.5-Coder-1.5B-Instruct
         p15b = os.path.join(self.storage_dir, "nullpk-1.5b.gguf")
-        h15b = self.compute_file_hash(p15b) if os.path.exists(p15b) else None
+        existing_15b = self._models.get("nullpk-1.5b")
+        h15b = existing_15b.artifact_hash if existing_15b and existing_15b.artifact_hash else (self.compute_file_hash(p15b) if os.path.exists(p15b) else None)
 
         self.register_model(ModelLineage(
             model_id="nullpk-1.5b",

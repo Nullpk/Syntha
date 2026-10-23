@@ -42,8 +42,12 @@ class RealTrainingWorker:
         messages = row.get("messages")
         if messages and isinstance(messages, list):
             # Extract prompt messages and assistant output
-            prompt_msgs = [m for m in messages if m.get("role") != "assistant"]
-            assistant_msgs = [m for m in messages if m.get("role") == "assistant"]
+            final_assistant = max((i for i,m in enumerate(messages) if m.get('role') == 'assistant'), default=-1)
+            if final_assistant < 0:
+                raise ValueError('A training example needs an assistant response.')
+            messages = messages[:final_assistant+1]
+            prompt_msgs = messages[:-1]
+            assistant_msgs = [messages[-1]]
             instruction = "\n".join(m.get("content", "") for m in prompt_msgs)
             output = assistant_msgs[-1].get("content", "") if assistant_msgs else ""
             if hasattr(tokenizer, "apply_chat_template") and getattr(tokenizer, "chat_template", None):
@@ -88,9 +92,9 @@ class RealTrainingWorker:
         mask_len = min(prompt_len, input_ids.shape[1])
         labels[0, :mask_len] = -100
 
-        # Safety: if all labels were masked (e.g. truncated), unmask the last token
+        # Never turn a truncated instruction token into an invented response target.
         if (labels == -100).all():
-            labels[0, -1] = input_ids[0, -1]
+            raise ValueError('Training example response was fully truncated; increase sequence length or shorten the example.')
 
         return {"input_ids": input_ids, "labels": labels}
 
@@ -106,7 +110,8 @@ class RealTrainingWorker:
             raise RuntimeError(msg)
 
         import torch
-        from transformers import AutoTokenizer, AutoModelForCausalLM, get_cosine_schedule_with_warmup
+        from transformers import AutoTokenizer, AutoModelForCausalLM, get_cosine_schedule_with_warmup, set_seed
+        set_seed(self.config.seed)
         from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training
 
         # 1. Resolve model identity
@@ -121,7 +126,7 @@ class RealTrainingWorker:
         device = "cuda:0" if hw["cuda_available"] else "cpu"
 
         # Load Tokenizer
-        tokenizer = AutoTokenizer.from_pretrained(hf_model_id, trust_remote_code=True)
+        tokenizer = AutoTokenizer.from_pretrained(hf_model_id, trust_remote_code=False, revision=self.config.base_revision)
         if tokenizer.pad_token is None:
             tokenizer.pad_token = tokenizer.eos_token
 
@@ -139,7 +144,7 @@ class RealTrainingWorker:
             except ImportError:
                 quant_config = None
 
-        model_kwargs: Dict[str, Any] = {"trust_remote_code": True}
+        model_kwargs: Dict[str, Any] = {"trust_remote_code": False, "revision": self.config.base_revision}
         if quant_config and hw["cuda_available"]:
             model_kwargs["quantization_config"] = quant_config
             model_kwargs["device_map"] = "auto"
@@ -165,6 +170,15 @@ class RealTrainingWorker:
         )
         peft_model = get_peft_model(base_model, lora_config)
         trainable_params, all_param = peft_model.get_nb_trainable_parameters()
+        def trainable_fingerprint():
+            import hashlib
+            fingerprint = hashlib.sha256()
+            for name, parameter in sorted(peft_model.named_parameters()):
+                if parameter.requires_grad:
+                    fingerprint.update(name.encode('utf-8'))
+                    fingerprint.update(parameter.detach().float().cpu().numpy().tobytes())
+            return fingerprint.hexdigest()
+        initial_trainable_hash = trainable_fingerprint()
         logger.info(f"Trainable params: {trainable_params} / {all_param} ({100 * trainable_params / all_param:.2f}%)")
 
         # 4. Prepare and tokenize dataset with held-out validation split
@@ -183,8 +197,15 @@ class RealTrainingWorker:
         if not dataset_rows:
             raise ValueError(f"Dataset at {self.config.dataset_path} contains no valid rows.")
 
-        # Train / validation split
-        if len(dataset_rows) >= 5:
+        # A manual held-out file is pinned independently and never mixed into training.
+        if self.config.validation_dataset_path:
+            with open(self.config.validation_dataset_path, 'rb') as source:
+                validation_bytes = source.read()
+            if hashlib.sha256(validation_bytes).hexdigest() != self.config.validation_dataset_sha256:
+                raise ValueError('Validation dataset changed after preflight.')
+            train_rows = dataset_rows
+            val_rows = [json.loads(line) for line in validation_bytes.decode('utf-8').splitlines() if line.strip()]
+        elif len(dataset_rows) >= 5:
             val_size = max(1, int(len(dataset_rows) * 0.15))
             train_rows = dataset_rows[:-val_size]
             val_rows = dataset_rows[-val_size:]
@@ -198,7 +219,7 @@ class RealTrainingWorker:
         # 5. Execute genuine training loop with functional gradient accumulation
         accum_steps = max(1, self.config.gradient_accumulation_steps)
         total_steps = len(train_examples) * self.config.num_epochs
-        total_optimizer_steps = max(1, total_steps // accum_steps)
+        total_optimizer_steps = max(1, (total_steps + accum_steps - 1) // accum_steps)
 
         optimizer = torch.optim.AdamW(peft_model.parameters(), lr=self.config.learning_rate)
         scheduler = get_cosine_schedule_with_warmup(
@@ -215,11 +236,18 @@ class RealTrainingWorker:
         adapter_dir = os.path.join(self.config.get_output_dir(), f"adapter_{int(time.time())}")
         os.makedirs(adapter_dir, exist_ok=True)
 
+        import random
+        random.seed(self.config.seed)
+        torch.manual_seed(self.config.seed)
+        peft_model.config.use_cache = False
+        peft_model.gradient_checkpointing_enable()
         optimizer.zero_grad()
         peft_model.train()
 
         for epoch in range(1, self.config.num_epochs + 1):
-            for i, batch_data in enumerate(train_examples):
+            epoch_examples = list(train_examples)
+            random.Random(self.config.seed + epoch).shuffle(epoch_examples)
+            for i, batch_data in enumerate(epoch_examples):
                 if self.should_cancel:
                     logger.info("Training cancelled cooperatively by worker.")
                     return {"status": "CANCELLED", "adapter_dir": None}
@@ -229,8 +257,12 @@ class RealTrainingWorker:
                 b_labels = batch_data["labels"].to(peft_model.device)
 
                 outputs = peft_model(input_ids=b_inputs, labels=b_labels)
-                # Scale loss by accumulation steps
-                loss = outputs.loss / accum_steps
+                if not torch.isfinite(outputs.loss):
+                    raise RuntimeError('Non-finite training loss; refusing to save a candidate.')
+                # Scale by the actual accumulation window, including a short final window.
+                window_start = ((step_idx - 1) // accum_steps) * accum_steps
+                window_size = min(accum_steps, total_steps - window_start)
+                loss = outputs.loss / window_size
                 loss.backward()
 
                 latest_loss = float(outputs.loss.item())
@@ -311,6 +343,10 @@ class RealTrainingWorker:
                 while c := fh.read(65536):
                     h.update(c)
             return h.hexdigest()
+
+        val_meta['initial_trainable_sha256'] = initial_trainable_hash
+        val_meta['final_trainable_sha256'] = trainable_fingerprint()
+        val_meta['trainable_weights_changed'] = val_meta['initial_trainable_sha256'] != val_meta['final_trainable_sha256']
 
         val_meta["peft_weights_hash"] = _hash_file(os.path.join(adapter_dir, "adapter_model.safetensors"))
         val_meta["gguf_adapter_path"] = gguf_adapter_path if conv_ok else None

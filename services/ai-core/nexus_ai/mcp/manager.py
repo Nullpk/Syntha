@@ -178,6 +178,8 @@ class MCPManager:
             self.server_statuses.pop(server_id, None)
             self._save_configs()
 
+        from nexus_ai.tools.registry import tool_registry
+        tool_registry.sync_mcp_tools(self)
         return {"status": "DISCONNECTED", "server_id": server_id}
 
     def get_servers_status(self) -> List[Dict[str, Any]]:
@@ -233,6 +235,8 @@ class MCPManager:
                 pass
         self.servers.clear()
         self.tools_cache.clear()
+        from nexus_ai.tools.registry import tool_registry
+        tool_registry.sync_mcp_tools(self)
 
 # Global singleton
 mcp_manager = MCPManager()

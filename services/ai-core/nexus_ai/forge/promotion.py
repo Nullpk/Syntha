@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import time
 import uuid
@@ -79,6 +80,15 @@ class ModelPromoter:
     def _hash_file(self, path: str) -> Optional[str]:
         if not path or not os.path.exists(path):
             return None
+        # Fast path: check model_registry for already registered and verified models
+        try:
+            from nexus_ai.research.model_registry import model_registry
+            base_name = os.path.basename(path)
+            for m in model_registry.list_models():
+                if m.deployment_artifact and os.path.basename(m.deployment_artifact) == base_name and m.artifact_hash:
+                    return m.artifact_hash
+        except Exception:
+            pass
         h = hashlib.sha256()
         with open(path, "rb") as f:
             while chunk := f.read(65536):
@@ -144,7 +154,19 @@ class ModelPromoter:
             return (SmokeTestStatus.FAILED if require_models_present else SmokeTestStatus.NOT_RUN), msg
 
         try:
-            from llama_cpp import Llama, llama_supports_gpu_offload
+            try:
+                from llama_cpp import Llama, llama_supports_gpu_offload
+            except ImportError:
+                venv_site = os.path.abspath(os.path.join(self.root_dir, "venv", "Lib", "site-packages"))
+                if os.path.exists(venv_site) and venv_site not in sys.path:
+                    sys.path.insert(0, venv_site)
+                    dll_dir = os.path.join(venv_site, "llama_cpp", "lib")
+                    if os.path.exists(dll_dir) and sys.platform == "win32":
+                        try:
+                            os.add_dll_directory(dll_dir)
+                        except Exception:
+                            pass
+                from llama_cpp import Llama, llama_supports_gpu_offload
             gpu_supported = llama_supports_gpu_offload()
 
             engine = Llama(

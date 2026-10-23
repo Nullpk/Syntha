@@ -13,6 +13,9 @@ GGUF_TO_HF_BASE_MODELS: Dict[str, str] = {
 
 class TrainingConfig(BaseModel):
     base_model: str = "nullpk-3b"
+    base_revision: Optional[str] = None
+    validation_dataset_path: Optional[str] = None
+    validation_dataset_sha256: Optional[str] = None
     snapshot_id: Optional[str] = None
     dataset_path: str
     allow_unreviewed_dataset: bool = False

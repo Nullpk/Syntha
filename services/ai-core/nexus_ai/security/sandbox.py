@@ -257,8 +257,64 @@ class IsolatedCodeSandbox:
             except Exception as e:
                 logger.error(f"Sandbox runner error: {e}")
                 return False, f"Sandbox execution error: {str(e)}"
-            finally:
-                if limiter:
-                    limiter.close()
+    async def execute(self, code: str, workspace_root: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Executes code asynchronously inside the isolated sandbox.
+        Returns a dict with success, stdout, stderr, and exit_code.
+        """
+        import asyncio
+        if not code or not code.strip():
+            return {"success": False, "error": "Empty code provided", "stdout": "", "stderr": ""}
+
+        # 1. AST scan
+        try:
+            tree = ast.parse(code)
+            sec_err = self._inspect_ast_security(tree)
+            if sec_err:
+                return {"success": False, "error": sec_err, "stdout": "", "stderr": sec_err}
+        except SyntaxError as e:
+            return {"success": False, "error": f"SyntaxError: {str(e)}", "stdout": "", "stderr": str(e)}
+
+        run_dir = workspace_root if workspace_root and os.path.isdir(workspace_root) else None
+
+        def _run():
+            with tempfile.TemporaryDirectory(prefix="nexus_sb_", dir=run_dir) as temp_dir:
+                script_path = os.path.join(temp_dir, "run.py")
+                with open(script_path, "w", encoding="utf-8") as f:
+                    f.write(code)
+
+                clean_env = self._get_clean_env()
+                cmd = [sys.executable, "-I", "-s", script_path]
+                limiter = WindowsJobObjectLimiter() if os.name == 'nt' else None
+                try:
+                    proc = subprocess.Popen(
+                        cmd,
+                        cwd=run_dir or temp_dir,
+                        env=clean_env,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                        text=True
+                    )
+                    if limiter:
+                        limiter.assign_process(proc.pid)
+                    stdout, stderr = proc.communicate(timeout=self.timeout_seconds)
+                    return {
+                        "success": proc.returncode == 0,
+                        "exit_code": proc.returncode,
+                        "stdout": stdout,
+                        "stderr": stderr,
+                        "error": stderr.strip() if proc.returncode != 0 else None
+                    }
+                except subprocess.TimeoutExpired:
+                    if proc:
+                        proc.kill()
+                    return {"success": False, "exit_code": -1, "stdout": "", "stderr": f"Execution timed out after {self.timeout_seconds}s", "error": "Timeout"}
+                finally:
+                    if limiter:
+                        limiter.close()
+
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(None, _run)
 
 sandbox_runner = IsolatedCodeSandbox()
+PythonSandbox = IsolatedCodeSandbox

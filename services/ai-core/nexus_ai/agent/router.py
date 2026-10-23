@@ -319,7 +319,7 @@ Use history only to resolve references in the current message. Return only JSON:
                 model=model or "nullpk-3b", temperature=0, max_tokens=96,
                 messages=[ChatMessage(role="system", content="""Decide what the user wants from this message.
 CHAT means the requested result is an answer, explanation or conversation. Questions about yourself, tools, files or websites can be answered without operating them.
-ACTION means the user explicitly asks you to operate software, inspect external state, search, or create/change something outside the conversation.
+ACTION means the user asks you to operate software, inspect external state, search, or create/change something outside the conversation. Collaborative requests such as "let us create a model in a connected application" ask for an artifact, even with spelling mistakes. Asking "how can I create a model" asks for an explanation. A named MCP is a tool connection, not a request for a tutorial.
 First write requested_result as a self-contained request, combining the current message with relevant user-supplied history. If the user answers your previous clarification, continue that request. Preserve cities, dates, quantities, one-way/return choices, and corrections. Do not invent values. Then decide whether producing that result requires an external operation, or a direct textual answer.
 Decide from the user's intended outcome, not action words mentioned while asking for an explanation, the topic, or selected Agent mode. Do not invent an additional task.
 Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessage(role="user", content=user_message)],
@@ -344,6 +344,10 @@ Return only JSON with requested_result and intent CHAT or ACTION."""), ChatMessa
                 request.messages[-1] = ChatMessage(role='user', content='Requested work and user updates in order:\n' + '\n'.join(user_turns + [user_message]))
             response = await ctx.provider.chat(request)
             intent = UserIntent(json.loads(response.content)["intent"])
+            if intent == UserIntent.CHAT:
+                # The action gate already established that the requested result
+                # requires an operation. A subtype must not silently erase it.
+                return UserIntent.MULTI_STEP_TASK
             if intent == UserIntent.DIRECT_ACTION:
                 readiness = ChatRequest(model=model or "nullpk-3b", temperature=0, max_tokens=128,
                     messages=[ChatMessage(role="system", content="""List essential user choices missing from the request. Use conversation details already provided. Do not assume facts.

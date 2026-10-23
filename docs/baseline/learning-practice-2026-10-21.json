@@ -1,0 +1,62 @@
+{
+  "model": "nullpk-3b",
+  "purpose": "practice_collection_for_review",
+  "evaluation_suite": false,
+  "training_started": false,
+  "results": [
+    {
+      "output_path": "handoff-note.md",
+      "workspace": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\.nexus\\learning-practice\\7092ccb6eb8b435eac9cb18a59da7885\\0",
+      "passed": false,
+      "task_id": "task_d034ddaf21c4",
+      "runtime_status": "FAILED",
+      "outcome": {
+        "passed": false,
+        "checks": [
+          {
+            "kind": "exact_output",
+            "path": "handoff-note.md",
+            "passed": false,
+            "actual_sha256": "ef2b31d671ef200014587e0101be331b3b810ffaa2df8be27428a24c4edfcaf7",
+            "expected_sha256": "a933856604821548faa10363e859f4719063285d8d569bbbd2c4d2d452d756dd"
+          },
+          {
+            "kind": "input_preserved",
+            "path": "context.txt",
+            "passed": true,
+            "actual_sha256": "66cc0317ec555bcc17be4f034e3e6e7bf54cb08fb5e1a2fcaea60a16e300be63",
+            "expected_sha256": "66cc0317ec555bcc17be4f034e3e6e7bf54cb08fb5e1a2fcaea60a16e300be63"
+          },
+          {
+            "kind": "no_unexpected_files",
+            "passed": true,
+            "unexpected_files": []
+          }
+        ]
+      },
+      "error": "Final outcome verification failed: {\"checks\": [{\"actual_sha256\": \"ef2b31d671ef200014587e0101be331b3b810ffaa2df8be27428a24c4edfcaf7\", \"expected_sha256\": \"a933856604821548faa10363e859f4719063285d8d569bbbd2c4d2d452d756dd\", \"kind\": \"exact_output\", \"passed\": false, \"path\": \"handoff-note.md\"}, {\"actual_sha256\": \"66cc0317ec555bcc17be4f034e3e6e7bf54cb08fb5e1a2fcaea60a16e300be63\", \"expected_sha256\": \"66cc0317ec555bcc17be4f034e3e6e7bf54cb08fb5e1a2fcaea60a16e300be63\", \"kind\": \"input_preserved\", \"passed\": true, \"path\": \"context.txt\"}, {\"kind\": \"no_unexpected_files\", \"passed\": true, \"unexpected_files\": []}], \"passed\": false, \"source\": \"caller_file_contract\"}",
+      "trajectory_ids": []
+    },
+    {
+      "output_path": "inventory.csv",
+      "workspace": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\.nexus\\learning-practice\\7092ccb6eb8b435eac9cb18a59da7885\\1",
+      "passed": false,
+      "task_id": "task_9413be6d3577",
+      "runtime_status": "FAILED",
+      "outcome": null,
+      "error": "ValidationError: 1 validation error for VerificationRule\nrule_type\n  Field required [type=missing, input_value={'rule_name': 'Contents V...h the expected output.'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "trajectory_ids": []
+    },
+    {
+      "output_path": "preferences.json",
+      "workspace": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\.nexus\\learning-practice\\7092ccb6eb8b435eac9cb18a59da7885\\2",
+      "passed": false,
+      "task_id": "task_fd8207e5c716",
+      "runtime_status": "FAILED",
+      "outcome": null,
+      "error": "ValidationError: 1 validation error for VerificationRule\nrule_type\n  Field required [type=missing, input_value={'file': 'preferences.jso...vided in the objective'}, input_type=dict]\n    For further information visit https://errors.pydantic.dev/2.14/v/missing",
+      "trajectory_ids": []
+    }
+  ],
+  "passed": 0
+}

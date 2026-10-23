@@ -1,0 +1,259 @@
+{
+  "injected_initial_fault": true,
+  "training_recorded": false,
+  "model": "nullpk-3b",
+  "native_calls": 2,
+  "status": "FAILED",
+  "error": "Agent requested a changed plan: No tools have been called yet to load schemas; proceed with calling 'discover_tools' Automatic continuation stopped: recovery limit reached.",
+  "recovery_count": 1,
+  "file_outcome": {
+    "passed": false,
+    "checks": [
+      {
+        "kind": "exact_output",
+        "path": "result.txt",
+        "passed": false,
+        "actual_sha256": "8810ad581e59f2bc3928b261707a71308f7e139eb04820366dc4d5c18d980225",
+        "expected_sha256": "511b6de24de031f53b6629672385535563df7a0e3d590d4dea13dc93266f194f"
+      },
+      {
+        "kind": "no_unexpected_files",
+        "passed": true,
+        "unexpected_files": []
+      }
+    ]
+  },
+  "actual_content": "wrong",
+  "recovery_history": [
+    {
+      "attempt": 1,
+      "reason": "Final outcome verification failed: {\"checks\": [{\"actual_sha256\": \"8810ad581e59f2bc3928b261707a71308f7e139eb04820366dc4d5c18d980225\", \"expected_sha256\": \"511b6de24de031f53b6629672385535563df7a0e3d590d4dea13dc93266f194f\", \"kind\": \"exact_output\", \"passed\": false, \"path\": \"result.txt\"}, {\"kind\": \"no_unexpected_files\", \"passed\": true, \"unexpected_files\": []}], \"passed\": false, \"source\": \"caller_file_contract\"}",
+      "progress_signature": "04b52cfa28991ed28bbeeb7020fafd35d6b6e01973c1cc830c2b8eebcd94a070",
+      "started_at": 1792599436.756128,
+      "status": "RESUMED",
+      "steps": [
+        {
+          "id": "step_f638dc68590b",
+          "task_id": "task_081527de9f9d",
+          "sequence_num": 1,
+          "name": "Write output",
+          "description": "Write requested output",
+          "success_criteria": "",
+          "status": "COMPLETED",
+          "assigned_specialist": "general",
+          "tool_invocations": [
+            {
+              "id": "call_fcf180608867",
+              "tool_name": "write_file",
+              "arguments": {
+                "path": "result.txt",
+                "content": "wrong",
+                "overwrite": true
+              },
+              "task_id": "task_081527de9f9d",
+              "step_id": "step_f638dc68590b",
+              "caller": "agent",
+              "created_at": 1792599436.6283574
+            }
+          ],
+          "tool_results": [
+            {
+              "invocation_id": "call_fcf180608867",
+              "tool_name": "write_file",
+              "success": true,
+              "output": {
+                "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-44iaintk\\workspace\\result.txt",
+                "bytes_written": 5,
+                "created": false
+              },
+              "error": null,
+              "error_code": null,
+              "duration_ms": 1.2881755828857422,
+              "artifacts": [],
+              "verified": true
+            }
+          ],
+          "verification_rules": [
+            {
+              "rule_type": "file_exists",
+              "parameters": {
+                "path": "result.txt"
+              },
+              "description": ""
+            }
+          ],
+          "verification_results": [
+            {
+              "rule_type": "tool_execution_status",
+              "passed": true,
+              "evidence": "No unresolved tool failures; 0 recovered attempt(s) retained in history.",
+              "timestamp": 1792599436.6610816
+            },
+            {
+              "rule_type": "file_exists",
+              "passed": true,
+              "evidence": "File C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-44iaintk\\workspace\\result.txt exists: True, size: 5 bytes (min required: 1)",
+              "timestamp": 1792599436.6610816
+            }
+          ],
+          "retry_count": 0,
+          "error": null,
+          "started_at": 1792599436.6070688,
+          "completed_at": 1792599436.6709814
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "id": "step_f638dc68590b",
+      "task_id": "task_081527de9f9d",
+      "sequence_num": 1,
+      "name": "Write output",
+      "description": "Write requested output",
+      "success_criteria": "",
+      "status": "COMPLETED",
+      "assigned_specialist": "general",
+      "tool_invocations": [
+        {
+          "id": "call_fcf180608867",
+          "tool_name": "write_file",
+          "arguments": {
+            "path": "result.txt",
+            "content": "wrong",
+            "overwrite": true
+          },
+          "task_id": "task_081527de9f9d",
+          "step_id": "step_f638dc68590b",
+          "caller": "agent",
+          "created_at": 1792599436.6283574
+        }
+      ],
+      "tool_results": [
+        {
+          "invocation_id": "call_fcf180608867",
+          "tool_name": "write_file",
+          "success": true,
+          "output": {
+            "path": "C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-44iaintk\\workspace\\result.txt",
+            "bytes_written": 5,
+            "created": false
+          },
+          "error": null,
+          "error_code": null,
+          "duration_ms": 1.2881755828857422,
+          "artifacts": [],
+          "verified": true
+        }
+      ],
+      "verification_rules": [
+        {
+          "rule_type": "file_exists",
+          "parameters": {
+            "path": "result.txt"
+          },
+          "description": ""
+        }
+      ],
+      "verification_results": [
+        {
+          "rule_type": "tool_execution_status",
+          "passed": true,
+          "evidence": "No unresolved tool failures; 0 recovered attempt(s) retained in history.",
+          "timestamp": 1792599436.6610816
+        },
+        {
+          "rule_type": "file_exists",
+          "passed": true,
+          "evidence": "File C:\\Users\\naqas\\AppData\\Local\\Temp\\nexus-recovery-check-44iaintk\\workspace\\result.txt exists: True, size: 5 bytes (min required: 1)",
+          "timestamp": 1792599436.6610816
+        }
+      ],
+      "retry_count": 0,
+      "error": null,
+      "started_at": 1792599436.6070688,
+      "completed_at": 1792599436.6709814
+    },
+    {
+      "id": "step_a936b8d6f0d8",
+      "task_id": "task_081527de9f9d",
+      "sequence_num": 2,
+      "name": "discover_tools",
+      "description": "Load complete argument schemas for named tools from the connected tool catalog.",
+      "success_criteria": "Tool schemas loaded successfully",
+      "status": "FAILED",
+      "assigned_specialist": "general",
+      "tool_invocations": [],
+      "tool_results": [],
+      "verification_rules": [],
+      "verification_results": [],
+      "retry_count": 0,
+      "error": "No tools have been called yet to load schemas; proceed with calling 'discover_tools'",
+      "started_at": 1792599477.289995,
+      "completed_at": null
+    },
+    {
+      "id": "step_163a3b8a6fa6",
+      "task_id": "task_081527de9f9d",
+      "sequence_num": 3,
+      "name": "list_directory",
+      "description": "List contents of the workspace directory to verify the existence of the result.txt file.",
+      "success_criteria": "result.txt exists in the workspace directory",
+      "status": "PENDING",
+      "assigned_specialist": "general",
+      "tool_invocations": [],
+      "tool_results": [],
+      "verification_rules": [],
+      "verification_results": [],
+      "retry_count": 0,
+      "error": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    {
+      "id": "step_139a599f2ba0",
+      "task_id": "task_081527de9f9d",
+      "sequence_num": 4,
+      "name": "file_exists",
+      "description": "Check whether the result.txt file exists in the workspace directory.",
+      "success_criteria": "result.txt exists",
+      "status": "PENDING",
+      "assigned_specialist": "general",
+      "tool_invocations": [],
+      "tool_results": [],
+      "verification_rules": [],
+      "verification_results": [],
+      "retry_count": 0,
+      "error": null,
+      "started_at": null,
+      "completed_at": null
+    },
+    {
+      "id": "step_716b09182f1c",
+      "task_id": "task_081527de9f9d",
+      "sequence_num": 5,
+      "name": "read_file",
+      "description": "Read the contents of result.txt to verify the exact output.",
+      "success_criteria": "read_file returns {'path': 'C:\\\\Users\\\\naqas\\\\AppData\\\\Local\\\\Temp\\\\nexus-recovery-check-44iaintk\\\\workspace\\\\result.txt', 'bytes_written': 5, 'created': False}",
+      "status": "PENDING",
+      "assigned_specialist": "general",
+      "tool_invocations": [],
+      "tool_results": [],
+      "verification_rules": [
+        {
+          "rule_type": "file_content_equals",
+          "parameters": {
+            "path": "result.txt",
+            "content": "RECOVERED"
+          },
+          "description": "Caller-owned exact output requirement"
+        }
+      ],
+      "verification_results": [],
+      "retry_count": 0,
+      "error": null,
+      "started_at": null,
+      "completed_at": null
+    }
+  ]
+}

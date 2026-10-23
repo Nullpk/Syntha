@@ -78,7 +78,9 @@ class AgentRuntime:
 
     async def create_task(self, objective, workspace_root=None, model='nullpk-3b',
                           mode='SUPERVISED', provider=None, conversation_id=None,
-                          teacher_provider=None, teacher_id=None, training_mode=False):
+                          teacher_provider=None, teacher_id=None, training_mode=False, file_outcome_contract=None):
+        from nexus_ai.agent.file_contracts import prepare_file_contract
+        contract = prepare_file_contract(workspace_root, file_outcome_contract) if file_outcome_contract is not None else None
         selected = provider or self.provider
         self.providers[selected.id] = selected
         context = AgentOrchestrator(TaskProvider(selected, model), self.checkpoints)
@@ -90,6 +92,7 @@ class AgentRuntime:
             task.teacher_enabled = True
             task.teacher_provider_id = teacher_provider.id
             task.teacher_model = selection.model_id
+        task.file_outcome_contract = contract
         task.selected_provider = selected.id
         self.checkpoints.save_task(task)
         self._contexts[task.id] = context
@@ -118,7 +121,20 @@ class AgentRuntime:
                 if operation == 'run_task' and task.status in (TaskStatus.PAUSED, TaskStatus.WAITING_FOR_APPROVAL):
                     return task
                 try:
-                    return await getattr(context, operation)(task_id, *args)
+                    from nexus_ai.agent.planner import PlanValidationError
+                    async def invoke(method, method_args=()):
+                        try:
+                            return await getattr(context, method)(task_id, *method_args)
+                        except PlanValidationError as exc:
+                            failed = context._live_task or self.checkpoints.get_task(task_id)
+                            failed.status, failed.error = TaskStatus.FAILED, str(exc)
+                            self.checkpoints.save_task(failed)
+                            return failed
+                    result = await invoke(operation, args)
+                    from nexus_ai.agent.goal_recovery import continue_after_failure
+                    while await continue_after_failure(context, result):
+                        result = await invoke('run_task')
+                    return result
                 except Exception as exc:
                     failed = context._live_task or self.checkpoints.get_task(task_id)
                     failed.status, failed.error = TaskStatus.FAILED, f'{type(exc).__name__}: {exc}'
@@ -176,9 +192,9 @@ class AgentRuntime:
 
     async def execute_continuous_task(self, objective, workspace_root=None, model='nullpk-3b',
                                       mode='SUPERVISED', conversation_id=None, provider=None,
-                                      teacher_provider=None, teacher_id=None, training_mode=False):
+                                      teacher_provider=None, teacher_id=None, training_mode=False, file_outcome_contract=None):
         task = await self.create_task(objective, workspace_root, model, mode, provider, conversation_id,
-                                      teacher_provider, teacher_id, training_mode)
+                                      teacher_provider, teacher_id, training_mode, file_outcome_contract)
         return await self.run_task(task.id)
 
     def get_task(self, task_id):

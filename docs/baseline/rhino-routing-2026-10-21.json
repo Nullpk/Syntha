@@ -1,0 +1,9 @@
+{
+  "message": "let create 3d shoe printable model in rhino yousing rhino mcp",
+  "routing": {
+    "intent": "CODING_TASK",
+    "mode": "AUTO",
+    "resolved_request": "Create a 3D shoe printable model in Rhino using the Rhino MIP.",
+    "executes_tools": false
+  }
+}

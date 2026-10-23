@@ -7,7 +7,9 @@ from nexus_ai.tools.builtin.file_tools import (
     execute_read_file,
     execute_write_file,
     execute_list_directory,
-    execute_file_exists
+    execute_file_exists,
+    execute_patch_file,
+    execute_execute_code
 )
 from nexus_ai.tools.builtin.system_tools import (
     get_system_tools_definitions,
@@ -34,7 +36,14 @@ class ToolRegistry:
     def __init__(self):
         self._tools: Dict[str, ToolDefinition] = {}
         self._handlers: Dict[str, Callable[[Dict[str, Any], Optional[str]], Coroutine[Any, Any, Any]]] = {}
+        self._mcp_tool_names = set()
         self._register_builtins()
+        from nexus_ai.tools.schemas import ToolParameter, ToolParameterType
+        self.register(ToolDefinition(name='discover_tools',
+            description='Load complete argument schemas for named tools from the connected tool catalog. Does not execute those tools.',
+            parameters=[ToolParameter(name='names', type=ToolParameterType.ARRAY,
+                description='Exact tool names from the catalog, at most eight.', required=True)],
+            permission_tier='READ_ONLY'), self.discover_tools)
 
     def _register_builtins(self):
         from nexus_ai.tools.builtin.web_search import get_web_search_definition, execute_web_search
@@ -50,6 +59,10 @@ class ToolRegistry:
                 self.register(tool_def, execute_list_directory)
             elif tool_def.name == "file_exists":
                 self.register(tool_def, execute_file_exists)
+            elif tool_def.name == "patch_file":
+                self.register(tool_def, execute_patch_file)
+            elif tool_def.name == "execute_code":
+                self.register(tool_def, execute_execute_code)
 
         # System tools
         for tool_def in get_system_tools_definitions():
@@ -113,46 +126,54 @@ class ToolRegistry:
     def get_openai_tool_schemas(self) -> List[Dict[str, Any]]:
         return [tool.to_openai_schema() for tool in self._tools.values()]
 
+    async def discover_tools(self, args, workspace=None):
+        names = args.get('names')
+        if not isinstance(names, list) or not names or len(names) > 8 or any(not isinstance(n, str) for n in names):
+            raise ValueError('Supply between one and eight exact tool names.')
+        missing = [name for name in names if name not in self._tools]
+        if missing:
+            raise ValueError('Tools unavailable: ' + ', '.join(missing))
+        return {'tools': [self._tools[name].to_openai_schema() for name in dict.fromkeys(names)]}
+
+    def catalog(self, objective=""):
+        import re
+        words = set(re.findall(r'[a-z0-9]{3,}', objective.lower()))
+        tools = self.list_tools()
+        if words:
+            tools = sorted(tools, key=lambda tool: -len(words & set(re.findall(
+                r'[a-z0-9]{3,}', (tool.name + ' ' + tool.description).lower().replace('_', ' ')))))
+        return '\n'.join(f'{tool.name}: {tool.description[:140]}' for tool in tools)
+
     def sync_mcp_tools(self, mcp_manager: Any):
-        """Register dynamic tools discovered through MCP servers."""
-        try:
-            mcp_tools = mcp_manager.get_all_tools()
-            for t in mcp_tools:
-                orig_name = t.get("name")
-                server_id = t.get("_server_id")
-                if not orig_name or not server_id:
-                    continue
-                tool_name = f"mcp_{orig_name}"
-                if tool_name not in self._tools:
-                    from nexus_ai.tools.schemas import ToolParameter, ToolParameterType
-                    tool_def = ToolDefinition(
-                        name=tool_name,
-                        description=f"[MCP: {server_id}] {t.get('description', orig_name)}",
-                        permission_tier="SENSITIVE",
-                        required_permissions=["mcp.execute"],
-                        parameters=[
-                            ToolParameter(
-                                name="arguments",
-                                type=ToolParameterType.OBJECT,
-                                description="Arguments for the MCP tool.",
-                                required=False,
-                                default={}
-                            )
-                        ]
-                    )
-
-                    def make_mcp_handler(sid: str, tname: str):
-                        async def handler(args: Dict[str, Any], workspace: Optional[str] = None):
-                            call_args = args.get("arguments", args)
-                            if not isinstance(call_args, dict):
-                                call_args = {}
-                            return await mcp_manager.execute_tool(sid, tname, call_args)
-                        return handler
-
-                    self._tools[tool_name] = tool_def
-                    self._handlers[tool_name] = make_mcp_handler(server_id, orig_name)
-        except Exception as e:
-            logger.warning(f"Error syncing MCP tools: {e}")
+        """Refresh connected tools, preserving namespaced identity and argument schemas."""
+        import re
+        import hashlib
+        from nexus_ai.tools.schemas import ToolParameter, ToolParameterType
+        current = set()
+        for tool in mcp_manager.get_all_tools():
+            original, server = tool.get('name'), tool.get('_server_id')
+            if not original or not server:
+                continue
+            prefix = re.sub(r'[^a-zA-Z0-9_]', '_', server)
+            # Include a stable server fingerprint to avoid sanitized-name collisions.
+            name = f'mcp_{prefix}_{hashlib.sha256(server.encode()).hexdigest()[:6]}_{original}'
+            current.add(name)
+            schema = tool.get('inputSchema') or {'type':'object','properties':{}}
+            definition = ToolDefinition(name=name,
+                description=f'[MCP: {server}] {tool.get("description", original)}',
+                permission_tier='SENSITIVE', required_permissions=['mcp.execute'],
+                parameters=[ToolParameter(name='arguments', type=ToolParameterType.OBJECT,
+                    description='Arguments matching the discovered MCP schema.', required=True)],
+                input_schema={'type':'object','properties':{'arguments':schema},'required':['arguments'],
+                              'additionalProperties':False})
+            def make_handler(server_id, tool_name):
+                async def handler(args, workspace=None):
+                    return await mcp_manager.execute_tool(server_id, tool_name, args['arguments'])
+                return handler
+            self.register(definition, make_handler(server, original))
+        for stale in self._mcp_tool_names - current:
+            self.unregister(stale)
+        self._mcp_tool_names = current
 
 # Global singleton tool registry
 tool_registry = ToolRegistry()

@@ -1,0 +1,18 @@
+{
+  "objective": "make shoe in rhino",
+  "model": "nullpk-3b",
+  "planning_only": true,
+  "plan": [
+    {
+      "step_name": "open_app",
+      "description": "Launch Rhino 3D application",
+      "required_tools": [
+        "open_app"
+      ],
+      "expected_artifacts": [],
+      "success_criteria": "Rhino application is open",
+      "risk_level": "LOW",
+      "verification_rules": []
+    }
+  ]
+}

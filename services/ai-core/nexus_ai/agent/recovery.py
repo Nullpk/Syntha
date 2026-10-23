@@ -41,16 +41,14 @@ class RecoveryManager:
         if step.retry_count >= max_retries:
             return False, 0.0, category
 
-        if category in (ErrorCategory.TRANSIENT, ErrorCategory.TIMEOUT, ErrorCategory.VALIDATION_FAILED):
+        if category in (ErrorCategory.TRANSIENT, ErrorCategory.TIMEOUT):
             # Exponential backoff with jitter
             delay = min(self.max_delay, self.base_delay * (2 ** step.retry_count))
             jitter = random.uniform(0.1, 0.5) * delay
             return True, delay + jitter, category
 
-        # Permanent error: only 1 replan attempt allowed
-        if step.retry_count < 1:
-            return True, 1.0, category
-
+        # A permanent error needs a changed plan from the objective supervisor,
+        # not another execution of the same step.
         return False, 0.0, category
 
     def build_replan_prompt(self, task: Task, failed_step: TaskStep, error_detail: str) -> str:

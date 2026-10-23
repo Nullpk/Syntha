@@ -4,6 +4,7 @@ from enum import Enum
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, Field, ConfigDict, field_serializer
 
+from nexus_ai.agent.file_contracts import FileOutcomeContract
 from nexus_ai.tools.schemas import ToolInvocation, ToolResult
 from nexus_ai.security.policy import ExecutionPolicy, AgentExecutionMode
 
@@ -74,6 +75,8 @@ class Observation(BaseModel):
     timestamp: float = Field(default_factory=time.time)
 
 class TaskBudget(BaseModel):
+    max_goal_recoveries: int = 3
+    max_stalled_recoveries: int = 2
     max_steps: int = 30
     max_iterations: int = 25
     max_tool_calls: int = 50
@@ -124,6 +127,7 @@ class TaskStep(BaseModel):
     sequence_num: int
     name: str
     description: str
+    success_criteria: str = ""
     status: TaskStepStatus = TaskStepStatus.PENDING
     assigned_specialist: str = "general" # general, developer, browser, cad, researcher
     tool_invocations: List[ToolInvocation] = Field(default_factory=list)
@@ -173,6 +177,7 @@ class Task(BaseModel):
     active_specialist: str = "general"
     selected_model: str = "nullpk-3b"
     selected_provider: Optional[str] = None
+    discovered_tool_names: List[str] = Field(default_factory=list)
     selected_skill_id: Optional[str] = None
     selected_skill_sha256: Optional[str] = None
     skill_selection_done: bool = False
@@ -181,11 +186,18 @@ class Task(BaseModel):
     teacher_provider_id: Optional[str] = None
     teacher_model: Optional[str] = None
     teacher_consultations: List[Dict[str, Any]] = Field(default_factory=list)
+    file_outcome_contract: Optional[FileOutcomeContract] = None
+    file_outcome_result: Optional[Dict[str, Any]] = None
     final_verification_rules: List[VerificationRule] = Field(default_factory=list)
     artifacts: List[Artifact] = Field(default_factory=list)
     pending_approvals: List[ApprovalRequest] = Field(default_factory=list)
     observations: List[Observation] = Field(default_factory=list)
     conversation_id: Optional[str] = None
+    execution_elapsed_seconds: float = 0.0
+    execution_started_at: Optional[float] = None
+    continuation_stop_reason: Optional[str] = None
+    recovery_count: int = 0
+    recovery_history: List[Dict[str, Any]] = Field(default_factory=list)
     iteration_count: int = 0
     tool_call_count: int = 0
     repeated_action_count: int = 0

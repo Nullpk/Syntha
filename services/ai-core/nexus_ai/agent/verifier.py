@@ -74,6 +74,12 @@ class OutcomeVerifier:
     ) -> List[VerificationResult]:
         results: List[VerificationResult] = []
 
+        # Empty checks are not evidence. A model's completion claim cannot stand
+        # in for execution or an independently checked artifact.
+        if not step.tool_results and not any(rule.rule_type != 'tool_execution_status' for rule in step.verification_rules):
+            return [VerificationResult(rule_type='execution_evidence', passed=False,
+                evidence='No tool execution evidence for this step. Call an available tool with its required JSON arguments and observe the result before claiming completion.')]
+
         # 1. Automatic base verification: check tool invocations
         if step.tool_results:
             invocations = {inv.id: inv for inv in step.tool_invocations}
@@ -126,6 +132,10 @@ class OutcomeVerifier:
                 continue
             action = step.get("action")
             tool_name = step.get("tool") or step.get("tool_name") or action
+            if tool_name == 'discover_tools':
+                # Loading a schema is preparation, not evidence that requested
+                # external work or an artifact has been completed.
+                continue
             params = step.get("args") or step.get("parameters") or {}
             output = step.get("output") if step.get("output") is not None else step.get("result")
             success = step.get("success")

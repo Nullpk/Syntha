@@ -224,7 +224,7 @@ class CheckpointManager:
                 approval.id, approval.task_id, approval.step_id,
                 approval.permission_tier, approval.description,
                 approval.status, approval.created_at, approval.resolved_at,
-                approval.resolver_note, json.dumps(approval.dict())
+                approval.resolver_note, json.dumps(approval.model_dump() if hasattr(approval, 'model_dump') else approval.dict())
             ))
             conn.commit()
 

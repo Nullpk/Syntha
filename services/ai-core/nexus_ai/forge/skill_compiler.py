@@ -64,7 +64,7 @@ class SkillRegistry:
                 try:
                     with open(fpath, "r", encoding="utf-8") as f:
                         data = json.load(f)
-                        skill = CompiledSkill.parse_obj(data)
+                        skill = CompiledSkill.model_validate(data) if hasattr(CompiledSkill, 'model_validate') else CompiledSkill.parse_obj(data)
                         self._skills[skill.id] = skill
                 except Exception as e:
                     logger.warning(f"Failed to load skill {fname}: {e}")
@@ -75,7 +75,7 @@ class SkillRegistry:
         fpath = os.path.join(self.skills_dir, f"{skill.id}.json")
         temp_path = fpath + '.tmp'
         with open(temp_path, "w", encoding="utf-8") as f:
-            json.dump(skill.dict(), f, indent=2)
+            json.dump(skill.model_dump() if hasattr(skill, 'model_dump') else skill.dict(), f, indent=2)
         os.replace(temp_path, fpath)
         self._skills[skill.id] = skill
 

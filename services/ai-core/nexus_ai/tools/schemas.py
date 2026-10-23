@@ -27,9 +27,13 @@ class ToolDefinition(BaseModel):
     permission_tier: str = "READ_ONLY" # READ_ONLY, LOW_RISK_WRITE, SENSITIVE, HIGH_RISK
     required_permissions: List[str] = Field(default_factory=list)
     idempotent: bool = False
+    input_schema: Optional[Dict[str, Any]] = None
 
     def to_openai_schema(self) -> Dict[str, Any]:
         """Convert tool definition to standard OpenAI function-calling format."""
+        if self.input_schema is not None:
+            return {"type": "function", "function": {"name": self.name,
+                "description": self.description, "parameters": self.input_schema}}
         properties: Dict[str, Any] = {}
         required: List[str] = []
         for p in self.parameters:

@@ -1,0 +1,23 @@
+{
+  "provenance": "authored synthetic protocol demonstrations; not verified task trajectories",
+  "authorization": "User requested training Nullpk weights on 2026-10-21",
+  "frozen_file_outcome_cases_used": false,
+  "splits": {
+    "train": {
+      "count": 112,
+      "sha256": "8f747450fa99fd514074358bb799408b14e1ef741ef2dc21eb5f5e9474e6e2b7"
+    },
+    "validation": {
+      "count": 24,
+      "sha256": "5a92723bec14e8c52b7c4f447a1ec0330e7ed645964e4c0fdf7fde52266e8eb0"
+    },
+    "test": {
+      "count": 12,
+      "sha256": "e738fdb8c478e9aeca7c69a07fc222d9df5ccbcad5f0e5010fb7e1186e491da2"
+    },
+    "supervised_pool": {
+      "count": 136,
+      "sha256": "d049b0da78825790603826d02edef60f64390021580bc153f602e06c1025284a"
+    }
+  }
+}

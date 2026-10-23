@@ -157,7 +157,36 @@ def test_step_10_and_11_atomic_promotion_and_restart_survival(temp_workspace):
     gguf_path = os.path.join(adapter_dir, "adapter.gguf")
     lora_converter.convert_peft_to_gguf(adapter_dir, gguf_path)
 
-    # Mock evaluation report with improvement
+    # Mock evaluation report with verified task outcomes matching the generated adapter
+    import hashlib
+    with open(gguf_path, "rb") as f:
+        adapter_hash = hashlib.sha256(f.read()).hexdigest()
+    base_hash = "cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046"
+
+    case_results = []
+    for i in range(10):
+        c_passed = i < 8
+        b_passed = i < 5
+        case_results.append({
+            "case_id": f"case_{i}",
+            "candidate_passed": c_passed,
+            "baseline_passed": b_passed,
+            "outcome_evidence": {
+                "candidate": {
+                    "runs": [
+                        {"passed": c_passed, "runtime_status": "COMPLETED", "contract": {"passed": c_passed}},
+                        {"passed": c_passed, "runtime_status": "COMPLETED", "contract": {"passed": c_passed}}
+                    ]
+                },
+                "baseline": {
+                    "runs": [
+                        {"passed": b_passed, "runtime_status": "COMPLETED", "contract": {"passed": b_passed}},
+                        {"passed": b_passed, "runtime_status": "COMPLETED", "contract": {"passed": b_passed}}
+                    ]
+                }
+            }
+        })
+
     report = EvaluationReport(
         id="eval_report_test_101",
         candidate_model="nullpk-1.5b-lora-v1",
@@ -170,7 +199,13 @@ def test_step_10_and_11_atomic_promotion_and_restart_survival(temp_workspace):
         candidate_avg_latency_ms=120.0,
         baseline_avg_latency_ms=130.0,
         summary="Improvement of +30% on held-out tasks.",
-        regression_detected=False
+        regression_detected=False,
+        evaluation_kind="task_outcomes",
+        repeatability_verified=True,
+        suite_sha256="e" * 64,
+        adapter_sha256=adapter_hash,
+        base_artifact_sha256=base_hash,
+        case_results=case_results
     )
 
     # Promote candidate

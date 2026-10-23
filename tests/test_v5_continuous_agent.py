@@ -135,7 +135,7 @@ async def test_continuous_multi_turn_tool_feedback_loop(temp_workspace):
     completed_task = await orchestrator.run_task(task.id)
 
     # Verify task completed
-    assert completed_task.status == TaskStatus.COMPLETED
+    assert completed_task.status == TaskStatus.COMPLETED, f"Task status was {completed_task.status}, error: {completed_task.error}, step errors: {[(s.name, s.status, s.error) for s in completed_task.steps]}"
     assert completed_task.final_result is not None
     assert "Evidence:" in completed_task.final_result
 

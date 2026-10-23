@@ -1,0 +1,23 @@
+# Nullpk 3B: first measured weight-training run
+
+2026-10-21. The user explicitly requested training Nullpk's weights. Job `train_1ee639b779` completed actual CUDA gradient optimization using QLoRA. This is a learned adapter for the frozen 3B foundation, not training a new foundation model from scratch.
+
+The training checkpoint is `unsloth/Qwen2.5-3B-Instruct-bnb-4bit`, pinned at revision `2672b588848527e456d320c11926c794539f47d5`. Its published safetensors SHA-256 was verified before loading: `f49f0825fce862ef2ee0d336751273b3c849b82a1854530c9399ff4e3df8abad`. Its config identifies the foundation as `Qwen/Qwen2.5-3B-Instruct`, matching the Nullpk 3B architecture. The slow full-precision download was abandoned in favor of this smaller prequantized checkpoint; incomplete prior download parts remain ignored and unused.
+
+Data: 112 authored synthetic protocol demonstrations for training, 24 separate validation examples, and 12 held-out test examples. Application/object families were assigned to splits and exact duplicates removed across splits. The data teaches chat/action classification, tool discovery, MCP argument wrapping, file calls, and completion decisions. These are explicitly synthetic demonstrations, not successful Rhino executions or approvals of historical failed trajectories. The run used the explicit manual-dataset route with byte hashes pinned. No historical trajectory was approved to make this run possible. Frozen file-outcome evaluation cases were excluded.
+
+Training: two epochs, 224 example passes, 56 optimizer updates, LoRA rank 8/alpha 16 on q_proj and v_proj, learning rate 0.0001, accumulation 4, seed 42. The actual tokenizer audit found a maximum of 184 tokens per example under the 512-token limit. Trainable parameters: 1,843,200. Peak allocated VRAM was approximately 3.1 GB.
+
+Measured results: mean training loss 0.5311 in epoch one and 0.1706 in epoch two; final validation loss 0.1714. Before/after trainable tensor fingerprints differ. All saved tensors were checked finite and all 72 LoRA-B tensors contain nonzero values. Artifacts were saved as PEFT safetensors and a 7,382,592-byte GGUF adapter at `services/ai-core/adapters/nullpk_protocol_v1/adapter_1792595327`.
+
+The GGUF adapter loads and runs through the native Nullpk provider. Held-out protocol score stayed 8/12 before and after training, although 10 responses changed. This demonstrates real parameter updates but no gain on the prespecified protocol pass metric. It does not establish broad intelligence, geometry correctness, printable shoe creation, or robust tool-use improvement. The candidate is not automatically activated.
+
+Training evidence: `baseline/nullpk-weight-training-2026-10-21.json` and `baseline/nullpk-training-integrity-2026-10-21.json`. Protocol evidence: `baseline/protocol-before-training-2026-10-21.json` and `baseline/protocol-after-training-2026-10-21.json`. Dataset and tokenizer audits: `services/ai-core/training_data/nullpk_protocol_v2`.
+
+The app venv now shadows incompatible inherited packages with accelerate 1.10.1, bitsandbytes 0.48.1, and safetensors 0.6.2. Reproducible training dependencies are listed in `services/ai-core/requirements-training.txt`. Training-path fixes preserve prior assistant history when masking prompts, reject fully truncated responses, pin separate validation bytes, seed and shuffle examples, account correctly for partial gradient accumulation windows, reject non-finite losses, and retain weight-change evidence on persisted jobs. Seventeen focused tests and a broader 47-test selection passed, followed by ten focused tests after the evidence changes.
+
+The backend was paused only after an idle check to reserve the GPU. Training and evaluation never change the active deployment manifest. Further improvement requires a better balanced set of correct, validated tool-use demonstrations and fresh held-out evaluation; a low training loss alone is insufficient.
+
+Independent file-outcome result: candidate 5/5, baseline 4/5, with no candidate per-case regression. However, repeated baseline outcomes were inconsistent, so repeatability_verified was false and the promotion gate rejected this evidence. This is not reliable proof of improvement. The candidate remains saved and inactive. See baseline/trained-candidate-outcomes-2026-10-21.json and baseline/nullpk-candidate-decision-2026-10-21.json.
+
+Final live verification: the backend is healthy again; Forge reports job train_1ee639b779 as COMPLETED with 56 optimizer steps, changed trainable tensor hashes, and a saved GGUF candidate. The existing active model was retained.

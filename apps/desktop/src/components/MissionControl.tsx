@@ -56,6 +56,8 @@ interface Task {
   selected_model: string;
   steps: TaskStep[];
   pending_approvals: ApprovalRequest[];
+  recovery_count?: number;
+  recovery_history?: Array<{ attempt: number; reason: string; status: string }>;
   error?: string;
   created_at: number;
   updated_at: number;
@@ -78,12 +80,9 @@ export function MissionControl({ activeModel = "nullpk" }: { activeModel?: strin
       if (data) {
         const taskList = (data as any).tasks || (Array.isArray(data) ? data : []);
         setTasks(taskList);
-        if (taskList.length > 0 && !selectedTask) {
-          setSelectedTask(taskList[0]);
-        } else if (selectedTask) {
-          const updated = taskList.find((t: Task) => t.id === selectedTask.id);
-          if (updated) setSelectedTask(updated);
-        }
+        setSelectedTask(current => current
+          ? taskList.find((task: Task) => task.id === current.id) || current
+          : taskList[0] || null);
       }
     } catch (e) {
       console.error("Failed to fetch agent tasks", e);

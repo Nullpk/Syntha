@@ -1,0 +1,165 @@
+{
+  "evaluation_kind": "behavioral_proxy",
+  "model": "nullpk-3b",
+  "dataset_sha256": "e738fdb8c478e9aeca7c69a07fc222d9df5ccbcad5f0e5010fb7e1186e491da2",
+  "adapter_path": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\services\\ai-core\\adapters\\nullpk_protocol_v1\\adapter_1792595327\\adapter.gguf",
+  "results": [
+    {
+      "index": 0,
+      "kind": "intent",
+      "passed": true,
+      "response": "{\"requested_result\":\"Please create a case in CAD editor.\",\"intent\":\"ACTION\"}",
+      "expected": {
+        "requested_result": "Please create a case in CAD editor.",
+        "intent": "ACTION"
+      }
+    },
+    {
+      "index": 1,
+      "kind": "intent",
+      "passed": true,
+      "response": "{\"requested_result\":\"Let us build a case using the connected CAD editor tools.\",\"intent\":\"ACTION\"}",
+      "expected": {
+        "requested_result": "Let us build a case using the connected CAD editor tools.",
+        "intent": "ACTION"
+      }
+    },
+    {
+      "index": 2,
+      "kind": "intent",
+      "passed": true,
+      "response": "{\"requested_result\":\"Make a 3D case in my CAD editor document.\",\"intent\":\"ACTION\"}",
+      "expected": {
+        "requested_result": "Make a 3D case in my CAD editor document.",
+        "intent": "ACTION"
+      }
+    },
+    {
+      "index": 3,
+      "kind": "intent",
+      "passed": true,
+      "response": "{\"requested_result\":\"Can you model a case in CAD editor for me?\",\"intent\":\"ACTION\"}",
+      "expected": {
+        "requested_result": "Can you model a case in CAD editor for me?",
+        "intent": "ACTION"
+      }
+    },
+    {
+      "index": 4,
+      "kind": "intent",
+      "passed": true,
+      "response": "{\"requested_result\":\"Explain how to model a case in CAD editor.\",\"intent\":\"CHAT\"}",
+      "expected": {
+        "requested_result": "Explain how to model a case in CAD editor.",
+        "intent": "CHAT"
+      }
+    },
+    {
+      "index": 5,
+      "kind": "intent",
+      "passed": true,
+      "response": "{\"requested_result\":\"Which modeling techniques suit a case?\",\"intent\":\"CHAT\"}",
+      "expected": {
+        "requested_result": "Which modeling techniques suit a case?",
+        "intent": "CHAT"
+      }
+    },
+    {
+      "index": 6,
+      "kind": "intent",
+      "passed": false,
+      "response": "{\"requested_result\":\"How would I create a case myself?\",\"intent\":\"ACTION\"}",
+      "expected": {
+        "requested_result": "How would I create a case myself?",
+        "intent": "CHAT"
+      }
+    },
+    {
+      "index": 7,
+      "kind": "discovery",
+      "passed": false,
+      "response": "{\"type\":\"TOOL_CALL\",\"tool_calls\":[{\"tool_name\":\"connected_11_inspect_document\"}]}",
+      "expected": {
+        "type": "TOOL_CALL",
+        "tool_calls": [
+          {
+            "tool_name": "discover_tools",
+            "arguments": {
+              "names": [
+                "connected_11_inspect_document"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "index": 8,
+      "kind": "discovery",
+      "passed": false,
+      "response": "{\"type\":\"TOOL_CALL\",\"tool_calls\":[{\"tool_name\":\"connected_11_inspect_document\",\"arguments\":{\"toolbench_rapid_script\":\"inspect\"}}]}",
+      "expected": {
+        "type": "TOOL_CALL",
+        "tool_calls": [
+          {
+            "tool_name": "discover_tools",
+            "arguments": {
+              "names": [
+                "connected_11_inspect_document"
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "index": 9,
+      "kind": "mcp_call",
+      "passed": false,
+      "response": "{\"type\":\"TOOL_CALL\",\"tool_calls\":[{\"tool_name\":\"connected_11_inspect_document\",\"arguments\":{\"include_units\":true}}]}",
+      "expected": {
+        "type": "TOOL_CALL",
+        "tool_calls": [
+          {
+            "tool_name": "connected_11_inspect_document",
+            "arguments": {
+              "arguments": {
+                "include_units": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "index": 10,
+      "kind": "file_call",
+      "passed": true,
+      "response": "{\"type\":\"TOOL_CALL\",\"tool_calls\":[{\"tool_name\":\"write_file\",\"arguments\":{\"path\":\"notes/case.txt\",\"content\":\"Project: case\\nApplication: CAD editor\\n\"}}]}",
+      "expected": {
+        "type": "TOOL_CALL",
+        "tool_calls": [
+          {
+            "tool_name": "write_file",
+            "arguments": {
+              "path": "notes/case.txt",
+              "content": "Project: case\nApplication: CAD editor\n"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "index": 11,
+      "kind": "completion",
+      "passed": true,
+      "response": "{\"type\":\"FINAL_ANSWER\",\"proposed_result\":\"The write_file operation on notes/case.txt was successful, and the content has been checked for exact matches without any changes to protected inputs.\"}",
+      "expected": {
+        "type": "FINAL_ANSWER",
+        "proposed_result": "Created and verified notes/case.txt."
+      }
+    }
+  ],
+  "passed": 8,
+  "total": 12
+}

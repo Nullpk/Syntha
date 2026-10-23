@@ -69,6 +69,8 @@ interface Task {
   id: string;
   objective: string;
   workspace_root?: string;
+  file_outcome_contract?: unknown;
+  file_outcome_result?: { passed: boolean; checks: unknown[]; error?: string };
   mode: string;
   status: string;
   current_step_index: number;
@@ -76,6 +78,8 @@ interface Task {
   selected_model: string;
   steps: TaskStep[];
   pending_approvals: ApprovalRequest[];
+  recovery_count?: number;
+  recovery_history?: Array<{ attempt: number; reason: string; status: string }>;
   error?: string;
   created_at: number;
   updated_at: number;
@@ -86,6 +90,11 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
   const [tasks, setTasks] = useState<Task[]>([]);
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
   const [newObjective, setNewObjective] = useState("");
+  const [newWorkspace, setNewWorkspace] = useState('');
+  const [useFileContract, setUseFileContract] = useState(false);
+  const [expectedPath, setExpectedPath] = useState('');
+  const [expectedContent, setExpectedContent] = useState('');
+  const [protectedPaths, setProtectedPaths] = useState('');
   const [newMode, setNewMode] = useState("SUPERVISED");
   const [isLoading, setIsLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -100,12 +109,9 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
       if (data) {
         const taskList = (data as any).tasks || (Array.isArray(data) ? data : []);
         setTasks(taskList);
-        if (taskList.length > 0 && !selectedTask) {
-          setSelectedTask(taskList[0]);
-        } else if (selectedTask) {
-          const updated = taskList.find((t: Task) => t.id === selectedTask.id);
-          if (updated) setSelectedTask(updated);
-        }
+        setSelectedTask(current => current
+          ? taskList.find((task: Task) => task.id === current.id) || current
+          : taskList[0] || null);
       }
     } catch (e) {
       console.error("Failed to fetch agent tasks", e);
@@ -123,13 +129,22 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
   const handleCreateTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newObjective.trim()) return;
+    setStatusMsg('');
     try {
-      await api.createTask(newObjective, newObjective, newMode);
+      await api.createTask(newObjective, newObjective, newMode, {
+        model: activeModel,
+        workspace_root: newWorkspace.trim() || undefined,
+        file_outcome_contract: useFileContract ? {
+          expected_outputs: { [expectedPath.trim()]: expectedContent },
+          protected_inputs: protectedPaths.split('\n').map(path => path.trim()).filter(Boolean),
+          reject_extra_files: true
+        } : undefined
+      });
       setNewObjective("");
       setIsModalOpen(false);
       fetchTasks();
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      setStatusMsg(`Mission creation failed: ${err.message || err}`);
     }
   };
 
@@ -331,6 +346,22 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
                   </div>
                 </div>
 
+                {selectedTask.file_outcome_contract != null && <details className="mt-4 text-[12px]">
+                  <summary>File outcome: {selectedTask.file_outcome_result ? (selectedTask.file_outcome_result.passed ? 'Passed' : 'Failed') : 'Awaiting verification'}</summary>
+                  <pre className="mt-2 whitespace-pre-wrap break-all">{JSON.stringify(selectedTask.file_outcome_result || selectedTask.file_outcome_contract, null, 2)}</pre>
+                </details>}
+
+                {!!selectedTask.recovery_count && (
+                  <details className="mt-3 rounded border border-slate-600 p-3 text-xs">
+                    <summary>Automatic recovery: {selectedTask.recovery_count} attempts</summary>
+                    {selectedTask.recovery_history?.map(attempt => (
+                      <p key={attempt.attempt} className="mt-2 whitespace-pre-wrap">
+                        Attempt {attempt.attempt}: {attempt.status}: {attempt.reason}
+                      </p>
+                    ))}
+                  </details>
+                )}
+
                 {/* Approvals Banner */}
                 {selectedTask.pending_approvals && selectedTask.pending_approvals.length > 0 && (
                   <div className="mt-4 p-3 bg-[var(--status-warning-bg)] border border-[var(--status-warning)] rounded-[var(--radius-md)] space-y-2">
@@ -446,6 +477,7 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
         description="Describe the goal for the autonomous agent runtime."
       >
         <form onSubmit={handleCreateTask} className="space-y-4">
+          {statusMsg && <p role="status" className="text-[12px]">{statusMsg}</p>}
           <div>
             <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1.5">
               Mission Objective
@@ -459,6 +491,32 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
               required
             />
           </div>
+
+          <label className="block text-[12px] space-y-1">
+            <span>Workspace folder {useFileContract ? '(required)' : '(optional)'}</span>
+            <input value={newWorkspace} onChange={e => setNewWorkspace(e.target.value)} required={useFileContract}
+              placeholder="C:\workspace\my-task" className="w-full p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
+          </label>
+          <label className="flex gap-2 items-center text-[12px]">
+            <input type="checkbox" checked={useFileContract} onChange={e => setUseFileContract(e.target.checked)} />
+            Verify an exact file outcome
+          </label>
+          {useFileContract && <div className="space-y-2 text-[12px]">
+            <p>Use a dedicated task folder. Exact contents are checked after execution; new files other than the expected output are rejected. Describe the same requirements in the mission objective.</p>
+            <label className="block">Output path relative to workspace
+              <input value={expectedPath} onChange={e => setExpectedPath(e.target.value)} required placeholder="result.txt"
+                className="w-full p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
+            </label>
+            <label className="block">Exact expected contents (including newlines)
+              <textarea value={expectedContent} onChange={e => setExpectedContent(e.target.value)} rows={3}
+                className="w-full p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
+            </label>
+            <label className="block">Existing input files to preserve (one relative path per line)
+              <textarea value={protectedPaths} onChange={e => setProtectedPaths(e.target.value)} rows={2}
+                className="w-full p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)]" />
+            </label>
+            <p>Successful checks provide review evidence in Forge. Training still requires separate consent and approval.</p>
+          </div>}
 
           <div className="grid grid-cols-2 gap-4">
             <div>

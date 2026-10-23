@@ -53,7 +53,7 @@ def promotion_evaluation_errors(report, adapter_sha256, minimum_improvement=0.0)
             if not math.isfinite(score) or abs(score - round(100 * passed / total, 1)) > 0.11:
                 errors.append('Summary accuracy does not match measured results.')
     if report.regression_detected or any(r.get('baseline_passed') is True and r.get('candidate_passed') is False for r in rows):
-        errors.append('A previously passing case regressed.')
+        errors.append('Performance regression detected: A previously passing case regressed.')
     improvement = report.candidate_accuracy_pct - report.baseline_accuracy_pct
     if not math.isfinite(improvement) or improvement <= 0 or improvement < minimum_improvement:
         errors.append('A positive measured improvement is required.')

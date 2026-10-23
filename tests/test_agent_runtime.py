@@ -43,7 +43,7 @@ class MockAgentLLM(LLMProvider):
         # Planner response
         if "Break down the user's objective" in request.messages[0].content:
             plan = [
-                {"step_name": "Create Output File", "description": "Write greetings to output.txt"}
+                {"step_name": "Create Output File", "description": "Write greetings to output.txt", "expected_artifacts": ["output.txt"]}
             ]
             return ChatResponse(content=json.dumps(plan), model=self.id)
 

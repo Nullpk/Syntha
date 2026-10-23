@@ -26,6 +26,8 @@ logs/
 *.onnx
 services/ai-core/models/*.gguf
 services/ai-core/models/*.bin
+services/ai-core/models/training-base/
+services/ai-core/adapters/nullpk_protocol_v1/
 
 # --- Node & Frontend ---
 node_modules/

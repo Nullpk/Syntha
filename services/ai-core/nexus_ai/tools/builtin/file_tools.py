@@ -85,6 +85,55 @@ def get_file_tools_definitions() -> List[ToolDefinition]:
                     required=True
                 )
             ]
+        ),
+        ToolDefinition(
+            name="patch_file",
+            description="Safely replace a target substring within an existing file in the workspace.",
+            permission_tier="LOW_RISK_WRITE",
+            required_permissions=["file.write"],
+            idempotent=False,
+            parameters=[
+                ToolParameter(
+                    name="path",
+                    type=ToolParameterType.STRING,
+                    description="Path to the file to modify.",
+                    required=True
+                ),
+                ToolParameter(
+                    name="target",
+                    type=ToolParameterType.STRING,
+                    description="The exact text substring to be replaced.",
+                    required=True
+                ),
+                ToolParameter(
+                    name="replacement",
+                    type=ToolParameterType.STRING,
+                    description="The new text content to replace the target substring with.",
+                    required=True
+                )
+            ]
+        ),
+        ToolDefinition(
+            name="execute_code",
+            description="Safely execute Python code in an isolated workspace sandbox with memory and execution boundaries.",
+            permission_tier="LOW_RISK_WRITE",
+            required_permissions=["code.execute"],
+            idempotent=False,
+            parameters=[
+                ToolParameter(
+                    name="code",
+                    type=ToolParameterType.STRING,
+                    description="Python code string to execute in the workspace.",
+                    required=True
+                ),
+                ToolParameter(
+                    name="timeout",
+                    type=ToolParameterType.INTEGER,
+                    description="Execution timeout in seconds (default 30).",
+                    required=False,
+                    default=30
+                )
+            ]
         )
     ]
 
@@ -124,7 +173,7 @@ async def execute_write_file(args: Dict[str, Any], workspace_root: str = None) -
         raise FileExistsError(f"File already exists and overwrite is False: {raw_path}")
     
     os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
-    with open(target_path, "w", encoding="utf-8") as f:
+    with open(target_path, "w", encoding="utf-8", newline="") as f:
         f.write(content)
         
     return {
@@ -170,3 +219,50 @@ async def execute_file_exists(args: Dict[str, Any], workspace_root: str = None) 
         }
     except Exception as e:
         return {"path": raw_path, "exists": False, "error": str(e)}
+
+async def execute_patch_file(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    raw_path = args.get("path") or args.get("file_path") or args.get("filepath") or args.get("target_file") or args.get("filename")
+    target = args.get("target") or args.get("old_str") or args.get("find") or ""
+    replacement = args.get("replacement") or args.get("new_str") or args.get("replace") or ""
+    
+    if not raw_path:
+        raise ValueError("Missing 'path' or 'file_path' parameter")
+    if not target:
+        raise ValueError("Missing 'target' parameter for patch_file")
+        
+    target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
+    if not os.path.isfile(target_path):
+        raise FileNotFoundError(f"File not found: {raw_path}")
+        
+    with open(target_path, "r", encoding="utf-8", errors="replace") as f:
+        content = f.read()
+        
+    count = content.count(target)
+    if count == 0:
+        raise ValueError(f"Target substring not found in file: {raw_path}")
+    if count > 1 and not args.get("allow_multiple", False):
+        raise ValueError(f"Target substring found {count} times in file: {raw_path}. Specify more context or set allow_multiple=True")
+        
+    new_content = content.replace(target, replacement, 1 if not args.get("allow_multiple", False) else -1)
+    with open(target_path, "w", encoding="utf-8", newline="") as f:
+        f.write(new_content)
+        
+    return {
+        "path": target_path,
+        "replaced_occurrences": 1 if not args.get("allow_multiple", False) else count,
+        "size_bytes": os.path.getsize(target_path)
+    }
+
+async def execute_execute_code(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    code = args.get("code") or args.get("script") or ""
+    timeout = float(args.get("timeout", 30.0))
+    if not code:
+        raise ValueError("Missing 'code' parameter")
+        
+    from nexus_ai.security.sandbox import PythonSandbox
+    sandbox = PythonSandbox(timeout_seconds=timeout)
+    res = await sandbox.execute(code, workspace_root=workspace_root)
+    if not res.get("success"):
+        raise RuntimeError(res.get("error") or res.get("stderr") or "Sandbox execution failed")
+    return res
+

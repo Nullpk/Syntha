@@ -1,0 +1,35 @@
+{
+  "candidate_trained": true,
+  "deployed": false,
+  "gate_errors": [
+    "Repeated outcome runs are missing or inconsistent.",
+    "Repeated case outcomes are inconsistent."
+  ],
+  "baseline_file_passed": 4,
+  "candidate_file_passed": 5,
+  "repeatability_verified": false,
+  "protocol_before": 8,
+  "protocol_after": 8,
+  "case_repeatability": [
+    {
+      "case_id": "literal_alpha",
+      "repeatability_verified": true
+    },
+    {
+      "case_id": "nested_beta",
+      "repeatability_verified": false
+    },
+    {
+      "case_id": "overwrite_gamma",
+      "repeatability_verified": true
+    },
+    {
+      "case_id": "preserve_delta",
+      "repeatability_verified": true
+    },
+    {
+      "case_id": "literal_json",
+      "repeatability_verified": true
+    }
+  ]
+}

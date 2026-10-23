@@ -59,7 +59,8 @@ class DatasetCurator:
         train_split_ratio: float = 0.8,
         seed: int = 42
     ) -> Optional[DatasetSnapshot]:
-        source = trajectories if trajectories is not None else trajectory_recorder.list_trajectories(status=TrajectoryStatus.VERIFIED_SUCCESS)
+        self._partition([], train_split_ratio, seed)
+        source = trajectories if trajectories is not None else trajectory_recorder.list_trajectories(status=TrajectoryStatus.VERIFIED_SUCCESS, limit=-1)
 
         # 1. Verification and Consent Filter
         eligible = [t for t in source if self.training_eligible(t)]
@@ -113,25 +114,8 @@ class DatasetCurator:
         if total_examples == 0:
             return None
 
-        # 3. Deterministic Cluster-Safe Split (Zero Train/Eval Duplication)
-        rng = random.Random(seed)
-        shuffled = list(curated_examples)
-        rng.shuffle(shuffled)
-
-        # For very small datasets (< 4 items), disable statistical eval and avoid duplicating examples
-        if total_examples < 4:
-            train_examples = shuffled
-            eval_examples = []
-            test_examples = []
-            stat_eval_enabled = False
-        else:
-            split_idx = int(total_examples * train_split_ratio)
-            train_examples = shuffled[:split_idx]
-            remaining = shuffled[split_idx:]
-            half_remaining = max(1, len(remaining) // 2)
-            eval_examples = remaining[:half_remaining]
-            test_examples = remaining[half_remaining:]
-            stat_eval_enabled = True
+        train_examples, eval_examples, test_examples = self._partition(curated_examples, train_split_ratio, seed)
+        stat_eval_enabled = bool(eval_examples and test_examples)
 
         # 4. Generate Snapshot Manifest and Disk Files
         timestamp = int(time.time())
@@ -163,10 +147,46 @@ class DatasetCurator:
 
         manifest_file = os.path.join(self.snapshots_dir, f"{snapshot_id}_manifest.json")
         with open(manifest_file, "w", encoding="utf-8") as f:
-            json.dump(snapshot.dict(), f, indent=2)
+            json.dump(snapshot.model_dump() if hasattr(snapshot, 'model_dump') else snapshot.dict(), f, indent=2)
 
         logger.info(f"Generated Dataset Snapshot {snapshot_id}: {snapshot.train_count} train, {snapshot.validation_count} eval.")
         return snapshot
+
+    @staticmethod
+    def _partition(examples, ratio, seed):
+        if not 0 < ratio < 1:
+            raise ValueError('Training split ratio must be between zero and one.')
+        shuffled = list(examples)
+        random.Random(seed).shuffle(shuffled)
+        if len(shuffled) < 4:
+            return shuffled, [], []
+        # Reserve at least one distinct example for each held-out split.
+        train_count = max(1, min(int(len(shuffled) * ratio), len(shuffled) - 2))
+        remaining = shuffled[train_count:]
+        midpoint = max(1, len(remaining) // 2)
+        return shuffled[:train_count], remaining[:midpoint], remaining[midpoint:]
+
+    def preview_dataset(self, trajectories=None, train_split_ratio=0.8):
+        source = list(trajectories) if trajectories is not None else trajectory_recorder.list_trajectories(limit=-1)
+        excluded = {}
+        eligible = []
+        for trajectory in source:
+            reasons = self.exclusion_reasons(trajectory)
+            if reasons:
+                for reason in reasons:
+                    excluded[reason] = excluded.get(reason, 0) + 1
+            else:
+                eligible.append(trajectory)
+        unique = {self._normalize_text(t.objective) for t in eligible}
+        train, validation, test = self._partition(sorted(unique), train_split_ratio, 42)
+        return {
+            'total_records': len(source), 'eligible_records': len(eligible),
+            'excluded_records': len(source) - len(eligible),
+            'unique_examples': len(unique), 'duplicates_removed': len(eligible) - len(unique),
+            'train_count': len(train), 'validation_count': len(validation), 'test_count': len(test),
+            'statistical_eval_enabled': bool(validation and test),
+            'can_curate': bool(train), 'exclusion_counts': excluded,
+        }
 
     @staticmethod
     def training_eligible(t):

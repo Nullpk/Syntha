@@ -1,0 +1,17 @@
+{
+  "job_id": "train_1ee639b779",
+  "status": "COMPLETED",
+  "optimizer_steps": 56,
+  "trainable_params": 1843200,
+  "weights_updated": true,
+  "all_tensors_finite": true,
+  "nonzero_lora_B_tensors": 72,
+  "epoch_mean_losses": [
+    0.5311,
+    0.1706
+  ],
+  "validation_loss": 0.1714,
+  "adapter_path": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\services\\ai-core\\adapters\\nullpk_protocol_v1\\adapter_1792595327",
+  "gguf_path": "C:\\Users\\naqas\\OneDrive\\Desktop\\Prog\\Nexus\\services\\ai-core\\adapters\\nullpk_protocol_v1\\adapter_1792595327\\adapter.gguf",
+  "active_deployment_changed": false
+}

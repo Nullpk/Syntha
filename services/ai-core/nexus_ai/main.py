@@ -457,6 +457,18 @@ async def get_memory(query: str = None):
 async def health_check():
     return {"status": "ok", "app": "Nexus AI Core", "version": "0.1.0"}
 
+@app.post("/agent/route/preview")
+async def preview_agent_route(request: AgentChatRequest):
+    from nexus_ai.agent.router import RoutingContext
+    provider = providers.get(request.provider_id)
+    if provider is None:
+        raise HTTPException(status_code=404, detail='Provider not found')
+    context = RoutingContext(provider, mode=request.mode or 'AUTO', workspace_root=request.workspace_root)
+    intent = await router.infer_intent(context, request.user_message, request.model, request.session_history)
+    return {'intent': intent.value, 'mode': context.mode,
+            'resolved_request': getattr(context, 'resolved_request', None),
+            'executes_tools': False}
+
 @app.post("/agent/chat")
 async def agent_chat(request: AgentChatRequest):
     print(f"[agent_chat] Received request: provider={request.provider_id}, model={request.model}")
@@ -851,7 +863,10 @@ from nexus_ai.agent.runtime import agent_runtime
 from nexus_ai.tools.registry import tool_registry
 agent_runtime.register_providers(providers)
 
+from nexus_ai.agent.file_contracts import FileOutcomeRequest
+
 class CreateTaskRequest(BaseModel):
+    file_outcome_contract: Optional[FileOutcomeRequest] = None
     objective: Optional[str] = None
     title: Optional[str] = None
     prompt: Optional[str] = None
@@ -873,16 +888,20 @@ async def create_agent_task(req: CreateTaskRequest):
     if not target_obj:
         raise HTTPException(status_code=400, detail="Task objective, prompt, or title is required.")
     target_mode = req.mode or req.policy or "SUPERVISED"
-    task = await agent_runtime.create_task(
-        objective=target_obj,
-        workspace_root=req.workspace_root,
-        model=req.model,
-        mode=target_mode,
-        provider=provider,
-        teacher_provider=providers.get(req.teacher_provider_id),
-        teacher_id=req.teacher_model,
-        training_mode=req.training_mode
-    )
+    try:
+        task = await agent_runtime.create_task(
+            objective=target_obj,
+            workspace_root=req.workspace_root,
+            model=req.model,
+            mode=target_mode,
+            provider=provider,
+            teacher_provider=providers.get(req.teacher_provider_id),
+            teacher_id=req.teacher_model,
+            training_mode=req.training_mode,
+            file_outcome_contract=req.file_outcome_contract
+        )
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
     # Automatically generate initial plan so steps are populated immediately
     try:
         task = await agent_runtime.plan_task(task.id)
@@ -1248,13 +1267,17 @@ async def execute_forge_skill(skill_id: str, req: SkillExecuteRequest):
     }
 
 class CurateDatasetRequest(BaseModel):
-    train_split_ratio: float = 0.8
+    train_split_ratio: float = Field(default=0.8, gt=0, lt=1)
     min_success_rate: float = 1.0
     min_score: Optional[float] = None
     max_examples: Optional[int] = None
 
     class Config:
         extra = "allow"
+
+@app.get("/forge/dataset/preview")
+async def preview_dataset_endpoint():
+    return dataset_curator.preview_dataset()
 
 @app.post("/forge/dataset/curate")
 async def curate_dataset_endpoint(req: Optional[CurateDatasetRequest] = None):

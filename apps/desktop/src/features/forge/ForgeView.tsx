@@ -42,6 +42,7 @@ export function ForgeView() {
     recent_activity: [] as any[]
   });
   const [trajectories, setTrajectories] = useState<any[]>([]);
+  const [datasetPreview, setDatasetPreview] = useState<any | null>(null);
   const [skills, setSkills] = useState<any[]>([]);
   const [trainingJobs, setTrainingJobs] = useState<any[]>([]);
   const [hypotheses, setHypotheses] = useState<any[]>([]);
@@ -84,7 +85,7 @@ export function ForgeView() {
   const handlePromoteAdapter = async (adapterPath: string, modelId: string = 'nullpk-fine-tuned') => {
     setIsPromoting(adapterPath);
     try {
-      const res = await api.promoteModel(adapterPath, modelId, 'nullpk');
+      const res = await api.promoteModel(adapterPath, modelId, 'nullpk-3b');
       if (res?.promotion?.status === 'PROMOTED') {
         alert('Model adapter promoted and loaded into active inference runtime!');
       } else {
@@ -152,9 +153,14 @@ export function ForgeView() {
     }
   };
 
+  const fetchDatasetPreview = async () => {
+    try { setDatasetPreview(await api.getDatasetPreview()); }
+    catch { setDatasetPreview(null); }
+  };
+
   const refreshAll = () => {
     setIsLoading(true);
-    Promise.all([fetchStats(), fetchTrajectories(), fetchSkills(), fetchJobs(), fetchResearchData()]).finally(() => {
+    Promise.all([fetchStats(), fetchTrajectories(), fetchSkills(), fetchJobs(), fetchResearchData(), fetchDatasetPreview()]).finally(() => {
       setIsLoading(false);
     });
   };
@@ -182,9 +188,10 @@ export function ForgeView() {
     setIsSubmitting(true);
     setActionFeedback(null);
     try {
-      const res = await api.curateDataset(0.85, 500);
-      const msg = res?.snapshot_id 
-        ? `Dataset curated successfully! Snapshot ${res.snapshot_id} created with ${res.train_count || 0} training examples.`
+      const res = await api.curateDataset();
+      const snapshot = res?.snapshot;
+      const msg = snapshot?.snapshot_id
+        ? `Dataset curated successfully! Snapshot ${snapshot.snapshot_id} created with ${snapshot.train_count || 0} training examples.`
         : (res?.message || 'Dataset curated successfully.');
       setActionFeedback({
         type: res?.status === 'empty' ? 'info' : 'success',
@@ -206,7 +213,7 @@ export function ForgeView() {
     setIsSubmitting(true);
     setActionFeedback(null);
     try {
-      const targetModel = modelOverride || selectedModel || 'nullpk-1.5b';
+      const targetModel = modelOverride || selectedModel || 'nullpk-3b';
       const res = await api.submitTraining({
         base_model: targetModel,
         epochs: 3,
@@ -376,7 +383,7 @@ export function ForgeView() {
                 Training Eligible Examples
               </span>
               <div className="text-2xl font-bold font-mono text-[var(--text-primary)]">
-                {stats.total_examples}
+                {datasetPreview?.eligible_records ?? stats.total_examples}
               </div>
               <span className="text-[11px] text-[var(--status-success)] flex items-center gap-1">
                 <ShieldCheck size={12} /> Redacted success traces
@@ -420,7 +427,7 @@ export function ForgeView() {
                       variant="secondary"
                       size="sm"
                       onClick={handleCurateDataset}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || !datasetPreview?.can_curate}
                     >
                       Curate Dataset
                     </Button>
@@ -454,6 +461,20 @@ export function ForgeView() {
                     <div className="font-mono font-medium text-[var(--status-success)]">Zero Regression Lineage</div>
                   </div>
                 </div>
+              </Card>
+
+              <Card className="p-4 space-y-2 text-[12px]">
+                <h4 className="font-semibold">Training dataset readiness</h4>
+                {datasetPreview ? <>
+                  <p>{datasetPreview.eligible_records} of {datasetPreview.total_records} records eligible; {datasetPreview.unique_examples} unique examples; {datasetPreview.duplicates_removed} duplicates removed</p>
+                  <p>Planned split: {datasetPreview.train_count} training / {datasetPreview.validation_count} validation / {datasetPreview.test_count} test</p>
+                  {!datasetPreview.can_curate && <p>Review successful runs in Trajectories and approve suitable examples for training.</p>}
+                  {datasetPreview.can_curate && !datasetPreview.statistical_eval_enabled && <p>Too few unique examples for held-out dataset evaluation. Candidate outcome evaluation is still required.</p>}
+                  <ul className="space-y-1 text-[var(--text-secondary)]">
+                    {Object.entries(datasetPreview.exclusion_counts).map(([reason, count]) => <li key={reason}>{String(count)} records: {reason}</li>)}
+                  </ul>
+                  <p className="text-[var(--text-muted)]">Exclusion reasons can overlap. Curation rechecks current approvals and creates a snapshot; it does not start training.</p>
+                </> : <p>Dataset readiness unavailable. Refresh to retry.</p>}
               </Card>
 
               {/* Pareto Frontier Summary */}
@@ -754,6 +775,7 @@ export function ForgeView() {
                 <TrajectoryReview key={t.id} trajectory={t} onReviewed={reviewed => {
                   setTrajectories(current => current.map(item => item.id === reviewed.id ? reviewed : item));
                   fetchStats();
+                  fetchDatasetPreview();
                 }} />
               ))}
             </div>
@@ -820,7 +842,7 @@ export function ForgeView() {
                       variant="secondary"
                       size="sm"
                       onClick={handleCurateDataset}
-                      disabled={isSubmitting}
+                      disabled={isSubmitting || !datasetPreview?.can_curate}
                     >
                       Curate Dataset
                     </Button>

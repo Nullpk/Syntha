@@ -5,7 +5,7 @@ from typing import Optional, Dict, Any, List
 
 from nexus_ai.agent.models import (
     Task, TaskStatus, TaskStep, TaskStepStatus,
-    Checkpoint, AgentEvent, VerificationRule
+    Checkpoint, AgentEvent, VerificationRule, Observation
 )
 from nexus_ai.agent.checkpoints import checkpoint_manager, CheckpointManager
 from nexus_ai.agent.planner import TaskPlanner
@@ -52,6 +52,29 @@ class AgentOrchestrator:
                 if rule.rule_type == 'file_content_equals' and rule not in task.final_verification_rules:
                     task.final_verification_rules.append(rule)
 
+    @staticmethod
+    def _retain_objective_step(task, steps):
+        if any(step.name == "Fulfill and inspect requested outcome" for step in steps):
+            return
+        # If any step has explicit non-tool-execution verification rules (like file_exists, etc.), it already has specific outcome verifications.
+        if any(rule.rule_type != "tool_execution_status" for step in steps for rule in step.verification_rules):
+            return
+        # If a step explicitly claims execution/implementation/testing of the objective, don't append a redundant synthetic step.
+        execution_verbs = ("implement", "execute", "create", "write", "build", "generate", "test")
+        has_execution_step = any(
+            any(verb in step.name.lower() or verb in step.description.lower() for verb in execution_verbs)
+            for step in steps
+        )
+        if has_execution_step:
+            return
+
+        steps.append(TaskStep(task_id=task.id, sequence_num=len(steps) + 1,
+            name='Fulfill and inspect requested outcome',
+            description=('Complete the original user request: ' + task.objective +
+                '. Inspect actual current state through connected tools, perform remaining work, and inspect the resulting artifact. '
+                'Setup alone does not fulfill the request. Ask for essential missing information or report a blocker; never substitute a tutorial.'),
+            success_criteria=task.objective))
+
     async def create_task(
         self,
         objective: str,
@@ -92,7 +115,7 @@ class AgentOrchestrator:
 
         # Generate plan steps
         from nexus_ai.tools.registry import tool_registry
-        tools_summary = ", ".join([t.name for t in tool_registry.list_tools()[:15]])
+        tools_summary = tool_registry.catalog(task.objective)
         raw_plan = await self.planner.create_plan(task.objective, tools_summary=tools_summary)
 
         steps = []
@@ -111,6 +134,17 @@ class AgentOrchestrator:
                     description=f"Verify {art} exists and has content"
                 ))
 
+            # Check for file extension tokens (.py, .json, .txt, .md, .stl, .step) in step description or objective
+            import re
+            filenames = re.findall(r'\b[\w-]+\.(?:py|json|txt|md|stl|step|csv|yaml|yml)\b', f"{desc} {step_name} {task.objective}")
+            for fname in set(filenames):
+                if not any(r.rule_type == "file_exists" and r.parameters.get("path") == fname for r in rules):
+                    rules.append(VerificationRule(
+                        rule_type="file_exists",
+                        parameters={"path": fname, "min_bytes": 1},
+                        description=f"Verify {fname} exists and has content"
+                    ))
+
             if "test" in desc_lower or "pytest" in desc_lower:
                 rules.append(VerificationRule(
                     rule_type="tool_execution_status",
@@ -127,11 +161,13 @@ class AgentOrchestrator:
                 sequence_num=idx + 1,
                 name=step_name,
                 description=desc,
+                success_criteria=item.get("success_criteria", ""),
                 status=TaskStepStatus.PENDING,
                 verification_rules=rules
             )
             steps.append(step)
 
+        self._retain_objective_step(task, steps)
         task.steps = steps
         self._retain_final_constraints(task)
         task.status = self._control_status or TaskStatus.READY
@@ -145,6 +181,16 @@ class AgentOrchestrator:
         return task
 
     async def run_task(self, task_id: str) -> Task:
+        started = time.time()
+        try:
+            return await self._run_task_pass(task_id)
+        finally:
+            task = self._get_task(task_id)
+            if task is not None:
+                task.execution_elapsed_seconds += time.time() - started
+                self.checkpoints.save_task(task)
+
+    async def _run_task_pass(self, task_id: str) -> Task:
         task = self._get_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
@@ -164,6 +210,9 @@ class AgentOrchestrator:
         self.checkpoints.save_task(task)
         await self._emit_event(task.id, "status_changed", {"status": task.status.value})
 
+        if task.execution_started_at is None:
+            task.execution_started_at = time.time()
+            self.checkpoints.save_task(task)
         start_wall_time = time.time()
 
         # Run step loop
@@ -173,7 +222,7 @@ class AgentOrchestrator:
                 break
 
             # Enforce wall clock time budget
-            elapsed = time.time() - start_wall_time
+            elapsed = task.execution_elapsed_seconds + time.time() - start_wall_time
             if elapsed > task.budget.max_time_seconds:
                 task.status = TaskStatus.FAILED
                 task.error = f"Task exceeded wall-clock limit ({task.budget.max_time_seconds}s)."
@@ -201,40 +250,19 @@ class AgentOrchestrator:
                 self.checkpoints.save_task(task)
                 self.checkpoints.create_checkpoint(task)
                 await self._emit_event(task.id, "approval_required", {
-                    "approvals": [a.dict() if hasattr(a, 'dict') else a.model_dump() for a in task.pending_approvals]
+                    "approvals": [a.model_dump() if hasattr(a, 'model_dump') else a.dict() for a in task.pending_approvals]
                 })
                 break
 
-            # 2. Dynamic Replanning requested
+            # Route model-requested replanning through the same persisted goal
+            # supervisor as verification failures. It must share the same limits.
             if getattr(executed_step, "_replan_requested", False):
-                replan_reason = getattr(executed_step, "_replan_reason", "Self-correction required")
-                task.status = TaskStatus.REPLANNING
+                executed_step.status = TaskStepStatus.FAILED
+                task.status = TaskStatus.FAILED
+                task.error = 'Agent requested a changed plan: ' + str(getattr(
+                    executed_step, '_replan_reason', 'Self-correction required'))
                 self.checkpoints.save_task(task)
-                await self._emit_event(task.id, "task_replanning", {"reason": replan_reason})
-
-                new_plan = await self.planner.replan(task, replan_reason, executed_step)
-                # Append or replace remaining steps from current index
-                updated_steps = list(task.steps[:task.current_step_index])
-                for idx, item in enumerate(new_plan):
-                    step_num = len(updated_steps) + 1
-                    s = TaskStep(
-                        task_id=task.id,
-                        sequence_num=step_num,
-                        name=item.get("step_name", f"Adjusted Step {step_num}"),
-                        description=item.get("description", ""),
-                        status=TaskStepStatus.PENDING,
-                        verification_rules=self._declared_rules(item)
-                    )
-                    updated_steps.append(s)
-                task.steps = updated_steps
-                if task.steps:
-                    for rule in task.final_verification_rules:
-                        if rule not in task.steps[-1].verification_rules:
-                            task.steps[-1].verification_rules.append(rule)
-                task.status = TaskStatus.RUNNING
-                self.checkpoints.save_task(task)
-                self.checkpoints.create_checkpoint(task)
-                continue
+                return task
 
             # 3. Step failure & recovery
             if executed_step.status == TaskStepStatus.FAILED:
@@ -304,6 +332,17 @@ class AgentOrchestrator:
             if final_failures:
                 v_report = {'verified': False, 'status': VerificationStatus.VERIFIED_FAILURE,
                             'evidence': '; '.join(final_failures)}
+
+            if task.file_outcome_contract is not None:
+                import json
+                from nexus_ai.agent.file_contracts import check_file_contract
+                task.file_outcome_result = check_file_contract(task.file_outcome_contract, task.workspace_root)
+                contract_evidence = json.dumps({'source': 'caller_file_contract', **task.file_outcome_result}, sort_keys=True)
+                if not task.file_outcome_result['passed']:
+                    v_report = {'verified': False, 'status': VerificationStatus.VERIFIED_FAILURE,
+                                'evidence': contract_evidence}
+                else:
+                    v_report['evidence'] = str(v_report.get('evidence', '')) + '\n' + contract_evidence
 
             v_status = v_report.get("status")
             v_evidence = v_report.get("evidence", "")
@@ -387,6 +426,7 @@ class AgentOrchestrator:
         task.pending_approvals = [a for a in task.pending_approvals if a.id != req.id]
 
         if not approved:
+            task.continuation_stop_reason = 'user_rejected_action'
             task.status = TaskStatus.FAILED
             task.error = f"Action '{req.tool_invocation.tool_name}' was rejected by user."
             self.checkpoints.save_task(task)
@@ -405,10 +445,14 @@ class AgentOrchestrator:
             current_step = task.steps[task.current_step_index]
             current_step.tool_results.append(tool_res)
 
+            task.observations.append(Observation(step_id=current_step.id, tool_name=tool_res.tool_name,
+                parameters=req.tool_invocation.arguments, success=tool_res.success,
+                output=tool_res.output, error=tool_res.error))
+            if req.tool_invocation.id not in {inv.id for inv in current_step.tool_invocations}:
+                current_step.tool_invocations.append(req.tool_invocation)
             if tool_res.success:
-                current_step.status = TaskStepStatus.COMPLETED
-                current_step.completed_at = time.time()
-                task.current_step_index += 1
+                # Approval authorizes one call, not completion of the entire step.
+                current_step.status = TaskStepStatus.PENDING
                 task.status = TaskStatus.RUNNING
             else:
                 current_step.status = TaskStepStatus.FAILED

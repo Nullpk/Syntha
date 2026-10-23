@@ -284,14 +284,15 @@ class ApiClient {
     return this.get('/agent/tasks');
   }
 
-  public async createTask(title: string, prompt?: string, policy: string = 'SUPERVISED'): Promise<any> {
+  public async createTask(title: string, prompt?: string, policy: string = 'SUPERVISED', options: { model?: string; workspace_root?: string; file_outcome_contract?: { expected_outputs: Record<string, string>; protected_inputs: string[]; reject_extra_files: boolean } } = {}): Promise<any> {
     const obj = prompt || title;
     return this.post('/agent/tasks/create', {
       objective: obj,
       title,
       prompt: obj,
       mode: policy,
-      policy
+      policy,
+      ...options
     });
   }
 
@@ -432,8 +433,12 @@ class ApiClient {
     return this.get('/forge/train/jobs');
   }
 
-  public async curateDataset(min_score: number = 0.85, max_examples: number = 500): Promise<any> {
-    return this.post('/forge/dataset/curate', { min_score, max_examples });
+  public async getDatasetPreview(): Promise<any> {
+    return this.get('/forge/dataset/preview');
+  }
+
+  public async curateDataset(): Promise<any> {
+    return this.post('/forge/dataset/curate', { train_split_ratio: 0.8 });
   }
 
   public async submitTraining(config: any): Promise<any> {

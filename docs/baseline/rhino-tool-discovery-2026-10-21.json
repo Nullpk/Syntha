@@ -1,0 +1,27 @@
+{
+  "model": "nullpk-3b",
+  "decision": {
+    "tool_name": "discover_tools",
+    "arguments": {
+      "names": [
+        "mcp_rhino_2d5d6e_get_context",
+        "mcp_rhino_2d5d6e_g1_list_objects"
+      ]
+    }
+  },
+  "selected_real_rhino_tools": false,
+  "executed_tools": false,
+  "geometry_modified": false,
+  "repair_attempt": {
+    "validation_error": "Tools unavailable: mcp_rhino_2d5d6e_g1_list_objects",
+    "decision": {
+      "tool_name": "discover_tools",
+      "arguments": {
+        "names": [
+          "mcp_rhino_2d5d6e_get_context"
+        ]
+      }
+    },
+    "selected_real_rhino_tools": true
+  }
+}
