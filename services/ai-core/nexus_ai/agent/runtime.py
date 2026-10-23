@@ -72,7 +72,7 @@ class AgentRuntime:
                 provider_id = task.selected_provider
             elif task.selected_model.startswith('nullpk'):
                 provider_id = 'nullpk'
-            elif task.selected_model.startswith('opencode') or 'coder' in task.selected_model:
+            elif task.selected_model.startswith('opencode'):
                 provider_id = 'opencode' if 'opencode' in self.providers else task.selected_model
             else:
                 provider_id = task.selected_model

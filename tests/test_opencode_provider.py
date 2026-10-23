@@ -17,12 +17,11 @@ async def test_opencode_provider_list_models():
     assert any("coder" in m["id"] for m in models)
 
 @pytest.mark.asyncio
-async def test_opencode_provider_offline_resilience():
+async def test_opencode_provider_offline_fail_closed():
     provider = OpenCodeProvider(base_url="http://127.0.0.1:40999/v1")
     req = ChatRequest(
-        model="opencode/coder-7b",
+        model="qwen2.5-coder:latest",
         messages=[ChatMessage(role="user", content="def test(): pass")]
     )
-    res = await provider.chat(req)
-    assert res.model == "opencode/coder-7b"
-    assert "notice" in res.content.lower()
+    with pytest.raises(RuntimeError, match="OpenCode provider unreachable or execution failed"):
+        await provider.chat(req)

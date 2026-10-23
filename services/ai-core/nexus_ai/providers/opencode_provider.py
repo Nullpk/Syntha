@@ -1,8 +1,11 @@
 from typing import List, Dict, Any, AsyncIterable, Optional
 import os
+import logging
 import httpx
 from openai import AsyncOpenAI
 from .base import LLMProvider, ChatRequest, ChatResponse
+
+logger = logging.getLogger("nexus.providers.opencode")
 
 class OpenCodeProvider(LLMProvider):
     """
@@ -51,11 +54,9 @@ class OpenCodeProvider(LLMProvider):
                 usage=response.usage.model_dump() if response.usage and hasattr(response.usage, 'model_dump') else None
             )
         except Exception as e:
-            return ChatResponse(
-                content=f"OpenCode Engine invocation notice: {str(e)}",
-                model=request.model,
-                usage={"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0, "estimated": True}
-            )
+            # Raise structured infrastructure exception so orchestrator can handle or mark task as BLOCKED/FAILED
+            logger.error(f"OpenCode infrastructure failure: {e}")
+            raise RuntimeError(f"OpenCode provider unreachable or execution failed: {e}") from e
 
     async def stream_chat(self, request: ChatRequest) -> AsyncIterable[str]:
         try:
@@ -70,6 +71,8 @@ class OpenCodeProvider(LLMProvider):
                 if chunk.choices and chunk.choices[0].delta.content:
                     yield chunk.choices[0].delta.content
         except Exception as e:
-            yield f"[OpenCode Stream Notice: {str(e)}]"
+            logger.error(f"OpenCode stream failure: {e}")
+            raise RuntimeError(f"OpenCode stream failed: {e}") from e
+
     def supports_tools(self) -> bool:
         return True
