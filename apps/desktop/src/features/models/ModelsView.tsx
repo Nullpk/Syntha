@@ -20,7 +20,7 @@ import { api } from '../../services/api';
 interface ModelItem {
   id: string;
   name: string;
-  provider: 'nullpk' | 'ollama' | 'openai' | 'claude' | 'gemini' | 'artbloom';
+  provider: 'nullpk' | 'ollama' | 'openai' | 'claude' | 'gemini' | 'artbloom' | 'opencode';
   type: 'local' | 'cloud';
   size?: string;
   ramRequired?: string;
@@ -131,6 +131,28 @@ export function ModelsView({
       isLoaded: false,
       isDefault: false,
       description: 'Google frontier multimodal agent model for advanced coding and reasoning.'
+    },
+    {
+      id: 'opencode/coder-32b',
+      name: 'OpenCode Coder 32B',
+      provider: 'opencode',
+      type: 'local',
+      size: '18.4 GB',
+      ramRequired: '24.0 GB RAM',
+      isLoaded: false,
+      isDefault: false,
+      description: 'OpenCode engine flagship local coding agent for multi-file refactoring.'
+    },
+    {
+      id: 'opencode/coder-7b',
+      name: 'OpenCode Coder 7B',
+      provider: 'opencode',
+      type: 'local',
+      size: '4.8 GB',
+      ramRequired: '8.0 GB RAM',
+      isLoaded: false,
+      isDefault: false,
+      description: 'Lightweight high-speed local coding model with native tool execution.'
     }
   ];
 
