@@ -879,6 +879,7 @@ class CreateTaskRequest(BaseModel):
     training_mode: bool = False
     teacher_provider_id: str = "gemini"
     teacher_model: Optional[str] = None
+    agent_engine: Optional[str] = None
 
 class TaskApprovalResponse(BaseModel):
     approved: bool
@@ -900,7 +901,8 @@ async def create_agent_task(req: CreateTaskRequest):
             teacher_provider=providers.get(req.teacher_provider_id),
             teacher_id=req.teacher_model,
             training_mode=req.training_mode,
-            file_outcome_contract=req.file_outcome_contract
+            file_outcome_contract=req.file_outcome_contract,
+            agent_engine=req.agent_engine
         )
     except (ValueError, OSError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
@@ -986,6 +988,41 @@ async def stream_task_events(task_id: str, since_seq: int = 0):
             event_bus.unsubscribe_task_queue(task_id, q)
 
     return StreamingResponse(event_generator(), media_type="text/event-stream")
+
+@app.get("/agent/engine/opencode/status")
+async def get_opencode_engine_status(workspace: Optional[str] = None):
+    from nexus_ai.agent.opencode_engine import OpenCodeEngineClient
+    client = OpenCodeEngineClient()
+    return await client.detect_capability(workspace_root=workspace)
+
+@app.get("/agent/models/dynamic")
+async def get_dynamic_models():
+    """
+    Returns dynamically detected local Ollama models along with installed/registered providers.
+    """
+    models_list = []
+    # Check Ollama if reachable
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=2.0) as client:
+            res = await client.get("http://127.0.0.1:11434/api/tags")
+            if res.status_code == 200:
+                data = res.json()
+                for m in data.get("models", []):
+                    name = m.get("name", "")
+                    size_gb = round(m.get("size", 0) / (1024**3), 2)
+                    models_list.append({
+                        "id": name,
+                        "name": f"{name} (Local Ollama)",
+                        "provider": "ollama",
+                        "type": "local",
+                        "size": f"{size_gb} GB",
+                        "isLoaded": True,
+                        "description": f"Installed Ollama model {name}"
+                    })
+    except Exception:
+        pass
+    return {"models": models_list}
 
 @app.get("/agent/tasks")
 async def list_agent_tasks(limit: int = 50):

@@ -284,7 +284,7 @@ class ApiClient {
     return this.get('/agent/tasks');
   }
 
-  public async createTask(title: string, prompt?: string, policy: string = 'SUPERVISED', options: { model?: string; workspace_root?: string; file_outcome_contract?: { expected_outputs: Record<string, string>; protected_inputs: string[]; reject_extra_files: boolean } } = {}): Promise<any> {
+  public async createTask(title: string, prompt?: string, policy: string = 'SUPERVISED', options: { model?: string; workspace_root?: string; agent_engine?: string; file_outcome_contract?: { expected_outputs: Record<string, string>; protected_inputs: string[]; reject_extra_files: boolean } } = {}): Promise<any> {
     const obj = prompt || title;
     return this.post('/agent/tasks/create', {
       objective: obj,
@@ -294,6 +294,14 @@ class ApiClient {
       policy,
       ...options
     });
+  }
+
+  public async getOpenCodeStatus(workspace?: string): Promise<any> {
+    return this.get(workspace ? `/agent/engine/opencode/status?workspace=${encodeURIComponent(workspace)}` : '/agent/engine/opencode/status');
+  }
+
+  public async getDynamicModels(): Promise<any> {
+    return this.get('/agent/models/dynamic');
   }
 
   public async getTask(taskId: string): Promise<any> {

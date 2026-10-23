@@ -10,6 +10,10 @@ from nexus_ai.security.policy import ExecutionPolicy, AgentExecutionMode
 
 TaskExecutionMode = AgentExecutionMode
 
+class AgentEngine(str, Enum):
+    NATIVE = "native"
+    OPENCODE = "opencode"
+
 class TaskStatus(str, Enum):
     CREATED = "CREATED"
     CLASSIFYING = "CLASSIFYING"
@@ -175,6 +179,8 @@ class Task(BaseModel):
     steps: List[TaskStep] = Field(default_factory=list)
     current_step_index: int = 0
     active_specialist: str = "general"
+    agent_engine: AgentEngine = AgentEngine.NATIVE
+    engine_session_id: Optional[str] = None
     selected_model: str = "nullpk-3b"
     selected_provider: Optional[str] = None
     discovered_tool_names: List[str] = Field(default_factory=list)

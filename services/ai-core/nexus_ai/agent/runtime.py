@@ -85,13 +85,14 @@ class AgentRuntime:
 
     async def create_task(self, objective, workspace_root=None, model='nullpk-3b',
                           mode='SUPERVISED', provider=None, conversation_id=None,
-                          teacher_provider=None, teacher_id=None, training_mode=False, file_outcome_contract=None):
+                          teacher_provider=None, teacher_id=None, training_mode=False, file_outcome_contract=None,
+                          agent_engine=None):
         from nexus_ai.agent.file_contracts import prepare_file_contract
         contract = prepare_file_contract(workspace_root, file_outcome_contract) if file_outcome_contract is not None else None
         selected = provider or self.provider
         self.providers[selected.id] = selected
         context = AgentOrchestrator(TaskProvider(selected, model), self.checkpoints)
-        task = await context.create_task(objective, workspace_root, model, mode, conversation_id)
+        task = await context.create_task(objective, workspace_root, model, mode, conversation_id, agent_engine=agent_engine)
         context.executor.teacher_assistance = TeacherAssistance(self.providers, self.checkpoints)
         if teacher_provider is not None and training_mode:
             self.providers[teacher_provider.id] = teacher_provider
@@ -186,8 +187,18 @@ class AgentRuntime:
     async def respond_approval(self, task_id, approval_id, approved):
         return await self.approve_step(task_id, approval_id, approved)
 
-    def recover_interrupted_tasks(self):
-        return self.checkpoints.recover_interrupted_tasks()
+    async def recover_interrupted_tasks(self):
+        interrupted = self.checkpoints.recover_interrupted_tasks()
+        from nexus_ai.agent.models import AgentEngine
+        from nexus_ai.agent.opencode_adapter import OpenCodeAdapter
+        adapter = OpenCodeAdapter()
+        for task in interrupted:
+            if getattr(task, "agent_engine", AgentEngine.NATIVE) == AgentEngine.OPENCODE and task.engine_session_id:
+                reconciliation = await adapter.reconcile_session(task)
+                if reconciliation.get("status") == "LOST":
+                    task.error = f"OpenCode session {task.engine_session_id} was lost during interruption."
+                    self.checkpoints.save_task(task)
+        return interrupted
 
     async def shutdown(self):
         self._accepting = False

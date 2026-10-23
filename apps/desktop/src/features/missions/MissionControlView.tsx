@@ -96,6 +96,8 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
   const [expectedContent, setExpectedContent] = useState('');
   const [protectedPaths, setProtectedPaths] = useState('');
   const [newMode, setNewMode] = useState("SUPERVISED");
+  const [newEngine, setNewEngine] = useState<"native" | "opencode">("native");
+  const [openCodeStatus, setOpenCodeStatus] = useState<any>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [statusMsg, setStatusMsg] = useState("");
@@ -133,6 +135,7 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
     try {
       await api.createTask(newObjective, newObjective, newMode, {
         model: activeModel,
+        agent_engine: newEngine,
         workspace_root: newWorkspace.trim() || undefined,
         file_outcome_contract: useFileContract ? {
           expected_outputs: { [expectedPath.trim()]: expectedContent },
@@ -521,6 +524,32 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1.5">
+                Agent Engine
+              </label>
+              <select
+                value={newEngine}
+                onChange={(e) => {
+                  const eng = e.target.value as "native" | "opencode";
+                  setNewEngine(eng);
+                  if (eng === "opencode") {
+                    api.getOpenCodeStatus(newWorkspace.trim() || undefined).then(setOpenCodeStatus).catch(() => {});
+                  }
+                }}
+                className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none"
+              >
+                <option value="native">Nexus Native Agent</option>
+                <option value="opencode">OpenCode Coding Agent</option>
+              </select>
+              {newEngine === "opencode" && (
+                <div className="mt-1.5 text-[11px] text-[var(--text-muted)] flex items-center gap-1.5">
+                  <span className={`w-2 h-2 rounded-full ${openCodeStatus?.reachable ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                  <span>{openCodeStatus?.state || "Probing OpenCode server..."}</span>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1.5">
                 Execution Mode
               </label>
               <select
@@ -533,18 +562,18 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
                 <option value="VERIFY_FIRST">Verify First (Dry Run)</option>
               </select>
             </div>
+          </div>
 
-            <div>
-              <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1.5">
-                Target Model
-              </label>
-              <input
-                type="text"
-                disabled
-                value={activeModel}
-                className="w-full bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-muted)] rounded-[var(--radius-sm)] p-2 font-mono"
-              />
-            </div>
+          <div>
+            <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1.5">
+              Target Model
+            </label>
+            <input
+              type="text"
+              disabled
+              value={activeModel}
+              className="w-full bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-muted)] rounded-[var(--radius-sm)] p-2 font-mono"
+            />
           </div>
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">

@@ -28,6 +28,8 @@ class AgentOrchestrator:
         self.checkpoints = checkpoints
         self.planner = TaskPlanner(provider)
         self.executor = StepExecutor(provider)
+        from nexus_ai.agent.opencode_adapter import OpenCodeAdapter
+        self.opencode_adapter = OpenCodeAdapter()
         self._running_tasks: Dict[str, asyncio.Task] = {}
         self._live_task: Optional[Task] = None
         self._control_status: Optional[TaskStatus] = None
@@ -81,18 +83,22 @@ class AgentOrchestrator:
         workspace_root: Optional[str] = None,
         model: str = "nullpk-3b",
         mode: str = "SUPERVISED",
-        conversation_id: Optional[str] = None
+        conversation_id: Optional[str] = None,
+        agent_engine: Optional[str] = None
     ) -> Task:
         from nexus_ai.security.policy import AgentExecutionMode
+        from nexus_ai.agent.models import AgentEngine
         exec_mode = AgentExecutionMode(mode) if mode in AgentExecutionMode._value2member_map_ else AgentExecutionMode.SUPERVISED
         
+        parsed_engine = AgentEngine.OPENCODE if (agent_engine or "").lower() == "opencode" else AgentEngine.NATIVE
         task = Task(
             objective=objective,
             workspace_root=workspace_root,
             selected_model=model,
             mode=exec_mode,
             status=TaskStatus.CREATED,
-            conversation_id=conversation_id
+            conversation_id=conversation_id,
+            agent_engine=parsed_engine
         )
         self.checkpoints.save_task(task)
         await self._emit_event(task.id, "task_created", {
@@ -237,8 +243,12 @@ class AgentOrchestrator:
                 "sequence_num": current_step.sequence_num
             })
 
-            # Execute step through continuous observation-action engine
-            executed_step = await self.executor.execute_step(current_step, task)
+            # Execute step through continuous observation-action engine or OpenCode coding engine
+            from nexus_ai.agent.models import AgentEngine
+            if getattr(task, "agent_engine", AgentEngine.NATIVE) == AgentEngine.OPENCODE:
+                executed_step = await self.opencode_adapter.execute_step(task, current_step)
+            else:
+                executed_step = await self.executor.execute_step(current_step, task)
             task.steps[task.current_step_index] = executed_step
             if task.status in (TaskStatus.PAUSED, TaskStatus.CANCELLED):
                 self.checkpoints.save_task(task)
@@ -502,6 +512,12 @@ class AgentOrchestrator:
             return task
         self._control_status = task.status = TaskStatus.CANCELLED
         task.updated_at = time.time()
+        from nexus_ai.agent.models import AgentEngine
+        if getattr(task, "agent_engine", AgentEngine.NATIVE) == AgentEngine.OPENCODE and task.engine_session_id:
+            try:
+                await self.opencode_adapter.cancel(task.engine_session_id)
+            except Exception as e:
+                logger.warning(f"Notice: Failed to abort OpenCode session {task.engine_session_id}: {e}")
         self.checkpoints.save_task(task)
         await self._emit_event(task.id, "task_cancelled", {"task_id": task_id})
         return task

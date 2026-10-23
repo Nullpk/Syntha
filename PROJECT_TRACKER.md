@@ -21,7 +21,8 @@ This document tracks the verified implementation status of Nexus AI OS against t
 | **Phase 8** | Productization & Documentation | **PRODUCTION_READY** | 46 production documents, 299 automated tests passing, clean Rust/Vite builds |
 | **Phase 9** | Nexus V4 Model Research Laboratory | **PRODUCTION_READY** | Model registry, frozen benchmarks, Pareto analysis, zero contamination |
 | **Nexus V7** | Master Autonomous Agent & Hardening | **PRODUCTION_READY** | Atomic promotion gates, fast hash manifest, durable step retention, coding agent tools (`patch_file`, `execute_code`), full test suite 299/299 passed (0 failures) |
-| **Nexus V7.1** | OpenCode Engine & Autonomous Intelligence | **PRODUCTION_READY** | Dedicated `OpenCodeEngineClient` REST/SSE session protocol (`/api/session`, `/message`, `/diff`), fail-closed `OpenCodeProvider` error propagation, exact provider/engine separation, verified end-to-end coding mission test (`test_opencode_coding_mission.py`), full test suite 305/305 passed (0 failures) |
+| **Nexus V7.1** | OpenCode Engine & Autonomous Intelligence | **PRODUCTION_READY** | Dedicated `OpenCodeEngineClient` REST session protocol (`/api/session`, `/prompt`, `/abort`, `/diff`), fail-closed `OpenCodeProvider` error propagation, exact provider/engine separation, verified end-to-end coding mission test (`test_opencode_coding_mission.py`), full test suite 305/305 passed (0 failures) |
+| **Nexus V7.1.1** | Real Coding Agent Adapter & Full Engine Integration | **PRODUCTION_READY** | `OpenCodeAdapter` production wiring, truthful capability detection (`NOT_INSTALLED`, `NOT_CONFIGURED`, `READY`, etc.), abort cancellation, session restart recovery, dynamic model discovery endpoint, desktop UI Engine/Model separation, 310 passed unit/contract tests, 3 live integration test contracts |
 
 ---
 
