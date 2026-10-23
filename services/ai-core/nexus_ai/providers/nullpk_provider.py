@@ -8,6 +8,19 @@ import threading
 from .inference_queue import local_inference_queue
 from typing import List, Dict, Any, AsyncIterable, Optional
 from .base import LLMProvider, ChatRequest, ChatResponse, ChatMessage
+from nexus_ai.providers.exceptions import (
+    ModelInferenceError,
+    ModelNotFoundError,
+    ModelLoadFailedError,
+    ModelUnavailableError,
+    InferenceFailedError,
+    InferenceTimeoutError,
+    ContextLimitExceededError,
+    InvalidGenerationError,
+    UnsupportedCapabilityError,
+    GpuOutOfMemoryError,
+    RequestCancelledError,
+)
 
 logger = logging.getLogger("nexus_ai.nullpk")
 
@@ -88,8 +101,7 @@ class NullpkProvider(LLMProvider):
         clean_model = (model_name or "").strip()
         if clean_model and clean_model not in ("default", "local", "nullpk"):
             cand = os.path.join(self.models_dir, clean_model if clean_model.endswith(".gguf") else f"{clean_model}.gguf")
-            if os.path.exists(cand) or clean_model.startswith("nullpk-"):
-                return cand
+            return cand
         return self.gguf_path
 
     def _resolve_active_adapter(self, target_path: str) -> Optional[str]:
@@ -115,7 +127,8 @@ class NullpkProvider(LLMProvider):
 
     def _ensure_engine(self, target_path: str, custom_lora: Optional[str] = None):
         """Initializes or reuses the embedded GPU Llama engine with verified LoRA adapter if active."""
-        target_ctx = int(os.environ.get("NEXUS_CONTEXT_WINDOW", "8192"))
+        target_ctx = int(os.environ.get("NEXUS_CONTEXT_WINDOW", "4096"))
+        batch_size = int(os.environ.get("NEXUS_INFERENCE_BATCH_SIZE", "128"))
         if self._reload_requested.is_set():
             self._reload_requested.clear()
             self._release_engine()
@@ -161,12 +174,13 @@ class NullpkProvider(LLMProvider):
         cpu_threads = max(1, min(8, (os.cpu_count() or 4) - 1))
         logger.info(
             f"[Nullpk] Initializing engine for {target_path} "
-            f"(LoRA: {active_lora}, GPU Offload: {gpu_supported}, target_n_ctx={target_ctx}, threads: {cpu_threads})..."
+            f"(LoRA: {active_lora}, GPU Offload: {gpu_supported}, target_n_ctx={target_ctx}, n_batch={batch_size}, threads: {cpu_threads})..."
         )
 
         init_kwargs = {
             "model_path": target_path,
             "n_ctx": target_ctx,
+            "n_batch": batch_size,
             "n_threads": cpu_threads,
             "n_gpu_layers": -1 if gpu_supported else 0,
             "chat_format": "chatml",
@@ -182,8 +196,9 @@ class NullpkProvider(LLMProvider):
         except Exception as gpu_err:
             logger.warning(f"[Nullpk] GPU engine load encountered issue ({gpu_err}). Attempting safe fallback...")
             try:
-                fallback_ctx = min(target_ctx, 4096)
+                fallback_ctx = min(target_ctx, 2048)
                 init_kwargs["n_ctx"] = fallback_ctx
+                init_kwargs["n_batch"] = min(batch_size, 128)
                 init_kwargs["n_gpu_layers"] = 0
                 self.llama_engine = Llama(**init_kwargs)
                 logger.info(f"[Nullpk] Loaded engine in safe fallback mode (n_ctx={fallback_ctx}, CPU).")
@@ -191,7 +206,11 @@ class NullpkProvider(LLMProvider):
                 logger.error(f"[Nullpk] Failed to load engine in fallback mode: {final_err}")
                 self._loaded_path = None
                 self._loaded_adapter_path = None
-                raise final_err
+                err_msg = str(final_err).lower()
+                m_name = os.path.basename(target_path)
+                if "out of memory" in err_msg or "cuda" in err_msg or isinstance(final_err, MemoryError):
+                    raise GpuOutOfMemoryError(f"Engine out of memory for '{m_name}': {final_err}", model=m_name) from final_err
+                raise ModelLoadFailedError(f"Failed to initialize engine for '{m_name}': {final_err}", model=m_name) from final_err
 
         self._loaded_path = target_path
         self._loaded_adapter_path = active_lora
@@ -256,83 +275,78 @@ class NullpkProvider(LLMProvider):
         metadata = request.metadata or {}
         custom_lora = metadata.get("lora_path", metadata.get("custom_lora"))
 
-        if os.path.exists(target_path):
-            try:
-                engine = self._ensure_engine(target_path, custom_lora)
-                cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
-                max_gen = min(request.max_tokens or 1024, 2048)
-                raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
+        if not os.path.exists(target_path):
+            raise ModelNotFoundError(
+                f"Model file not found for requested model '{req_model}': {target_path}. "
+                f"Please ensure model files exist in '{self.models_dir}'.",
+                model=req_model
+            )
 
-                from nexus_ai.agent.context_manager import context_manager
-                messages, budget_stats = context_manager.budget_messages(
-                    engine=engine,
-                    messages=raw_msgs,
-                    max_output_tokens=max_gen,
-                    actual_n_ctx=cur_ctx
-                )
+        try:
+            engine = self._ensure_engine(target_path, custom_lora)
+            cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
+            max_gen = min(request.max_tokens or 1024, 2048)
+            raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
 
-                output = engine.create_chat_completion(
-                    messages=messages,
-                    temperature=request.temperature,
-                    max_tokens=max_gen,
-                    **({"response_format": metadata["response_format"]} if metadata.get("response_format") else {})
-                )
-                content = ""
-                if output and "choices" in output and len(output["choices"]) > 0:
-                    content = output["choices"][0].get("message", {}).get("content", "") or ""
+            from nexus_ai.agent.context_manager import context_manager
+            messages, budget_stats = context_manager.budget_messages(
+                engine=engine,
+                messages=raw_msgs,
+                max_output_tokens=max_gen,
+                actual_n_ctx=cur_ctx
+            )
 
-                try:
-                    from llama_cpp import llama_supports_gpu_offload
-                    gpu_active = llama_supports_gpu_offload()
-                except Exception:
-                    gpu_active = False
-
-                accel_tag = "Native GPU Accelerated" if gpu_active else "Native CPU"
-                display_name = f"nullpk ({os.path.basename(target_path)} - {accel_tag})"
-                if self._loaded_adapter_path:
-                    adapter_lbl = os.path.basename(os.path.dirname(self._loaded_adapter_path)) or os.path.basename(self._loaded_adapter_path)
-                    display_name += f" + Fine-Tuned (Adapter: {adapter_lbl})"
-
-                usage_data = dict(output.get("usage") or {})
-                usage_data.update({
-                    "context_limit": cur_ctx,
-                    "pruned_turns": budget_stats.get("pruned_turns", 0),
-                    "truncated": budget_stats.get("system_truncated", False) or budget_stats.get("user_truncated", False),
-                    "estimated": False
-                })
-
-                return ChatResponse(
-                    content=content,
-                    model=display_name,
-                    usage=usage_data
-                )
-            except Exception as e:
-                self._last_local_error = f"Native GPU GGUF error: {str(e)}"
-                logger.error(f"[Nullpk] Native GPU GGUF execution failed: {e}")
-
-        # If model file was not found or failed
-        err_detail = self._last_local_error or f"Model file not found: {target_path}"
-        raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
-        est_tokens = sum(len(m.get("content", "").split()) for m in raw_msgs) * 2
-        notice_content = (
-            f"⚠️ **[Nullpk Native Engine Notice]**:\n\n"
-            f"The native GPU engine encountered an issue: {err_detail}\n\n"
-            f"Please ensure model files exist in `{self.models_dir}`."
-        )
-        notice_comp_tokens = max(1, len(notice_content.split()))
-        return ChatResponse(
-            content=notice_content,
-            model="nullpk-local-notice",
-            usage={
-                "prompt_tokens": min(est_tokens, 8192),
-                "completion_tokens": notice_comp_tokens,
-                "total_tokens": min(est_tokens, 8192) + notice_comp_tokens,
-                "context_limit": 8192,
-                "pruned_turns": max(0, len(request.messages) - 10) if len(request.messages) > 10 else 0,
-                "truncated": est_tokens > 4000,
-                "estimated": True
+            kwargs = {
+                "messages": messages,
+                "temperature": request.temperature,
+                "max_tokens": max_gen,
             }
-        )
+            if metadata.get("response_format"):
+                kwargs["response_format"] = metadata["response_format"]
+            if metadata.get("stop"):
+                kwargs["stop"] = metadata["stop"]
+
+            output = engine.create_chat_completion(**kwargs)
+            content = ""
+            if output and "choices" in output and len(output["choices"]) > 0:
+                content = output["choices"][0].get("message", {}).get("content", "") or ""
+
+            try:
+                from llama_cpp import llama_supports_gpu_offload
+                gpu_active = llama_supports_gpu_offload()
+            except Exception:
+                gpu_active = False
+
+            accel_tag = "Native GPU Accelerated" if gpu_active else "Native CPU"
+            display_name = f"nullpk ({os.path.basename(target_path)} - {accel_tag})"
+            if self._loaded_adapter_path:
+                adapter_lbl = os.path.basename(os.path.dirname(self._loaded_adapter_path)) or os.path.basename(self._loaded_adapter_path)
+                display_name += f" + Fine-Tuned (Adapter: {adapter_lbl})"
+
+            usage_data = dict(output.get("usage") or {})
+            usage_data.update({
+                "context_limit": cur_ctx,
+                "pruned_turns": budget_stats.get("pruned_turns", 0),
+                "truncated": budget_stats.get("system_truncated", False) or budget_stats.get("user_truncated", False),
+                "estimated": False
+            })
+
+            return ChatResponse(
+                content=content,
+                model=display_name,
+                usage=usage_data
+            )
+        except ModelInferenceError:
+            raise
+        except Exception as e:
+            self._last_local_error = f"Native GPU GGUF error: {str(e)}"
+            logger.error(f"[Nullpk] Native GPU GGUF execution failed: {e}")
+            err_msg = str(e).lower()
+            if "out of memory" in err_msg or "cuda" in err_msg or isinstance(e, MemoryError):
+                raise GpuOutOfMemoryError(f"GPU out of memory during Nullpk inference on '{req_model}': {e}", model=req_model) from e
+            if "context" in err_msg or "exceeded" in err_msg:
+                raise ContextLimitExceededError(f"Context limit exceeded for '{req_model}': {e}", model=req_model) from e
+            raise InferenceFailedError(f"Inference failed on model '{req_model}': {e}", model=req_model) from e
 
     async def stream_chat(self, request: ChatRequest) -> AsyncIterable[str]:
         loop = asyncio.get_running_loop()
@@ -364,43 +378,54 @@ class NullpkProvider(LLMProvider):
         metadata = request.metadata or {}
         custom_lora = metadata.get("lora_path", metadata.get("custom_lora"))
 
-        if os.path.exists(target_path):
-            try:
-                if stop.is_set():
-                    return
-                engine = self._ensure_engine(target_path, custom_lora)
-                cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
-                max_gen = min(request.max_tokens or 2048, 2048)
-                raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
+        if not os.path.exists(target_path):
+            raise ModelNotFoundError(
+                f"Model file not found for requested model '{req_model}': {target_path}",
+                model=req_model
+            )
 
-                from nexus_ai.agent.context_manager import context_manager
-                messages, _ = context_manager.budget_messages(
-                    engine=engine,
-                    messages=raw_msgs,
-                    max_output_tokens=max_gen,
-                    actual_n_ctx=cur_ctx
-                )
-
-                output = engine.create_chat_completion(
-                    messages=messages,
-                    temperature=request.temperature,
-                    max_tokens=max_gen,
-                    stream=True
-                )
-                for chunk in output:
-                    if stop.is_set():
-                        output.close()
-                        return
-                    delta = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
-                    if delta:
-                        emit(delta)
+        try:
+            if stop.is_set():
                 return
-            except Exception as e:
-                logger.error(f"[Nullpk stream] Native GPU stream error: {e}")
+            engine = self._ensure_engine(target_path, custom_lora)
+            cur_ctx = engine.n_ctx() if hasattr(engine, "n_ctx") else 8192
+            max_gen = min(request.max_tokens or 2048, 2048)
+            raw_msgs = [{"role": m.role, "content": m.content} for m in request.messages]
 
-        if not stop.is_set():
-            resp = self._chat_sync(request)
-            emit(resp.content)
+            from nexus_ai.agent.context_manager import context_manager
+            messages, _ = context_manager.budget_messages(
+                engine=engine,
+                messages=raw_msgs,
+                max_output_tokens=max_gen,
+                actual_n_ctx=cur_ctx
+            )
+
+            kwargs = {
+                "messages": messages,
+                "temperature": request.temperature,
+                "max_tokens": max_gen,
+                "stream": True
+            }
+            if metadata.get("stop"):
+                kwargs["stop"] = metadata["stop"]
+
+            output = engine.create_chat_completion(**kwargs)
+            for chunk in output:
+                if stop.is_set():
+                    output.close()
+                    return
+                delta = chunk.get("choices", [{}])[0].get("delta", {}).get("content", "")
+                if delta:
+                    emit(delta)
+            return
+        except ModelInferenceError:
+            raise
+        except Exception as e:
+            logger.error(f"[Nullpk stream] Native GPU stream error: {e}")
+            err_msg = str(e).lower()
+            if "out of memory" in err_msg or "cuda" in err_msg or isinstance(e, MemoryError):
+                raise GpuOutOfMemoryError(f"GPU out of memory during Nullpk streaming on '{req_model}': {e}", model=req_model) from e
+            raise InferenceFailedError(f"Streaming failed on model '{req_model}': {e}", model=req_model) from e
 
     def supports_tools(self) -> bool:
         return True

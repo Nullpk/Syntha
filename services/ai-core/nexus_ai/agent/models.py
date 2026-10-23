@@ -16,21 +16,27 @@ class AgentEngine(str, Enum):
 
 class TaskStatus(str, Enum):
     CREATED = "CREATED"
+    SUBMITTED = "SUBMITTED"
     CLASSIFYING = "CLASSIFYING"
     PLANNING = "PLANNING"
     READY = "READY"
     RUNNING = "RUNNING"
+    EXECUTING = "RUNNING"
     EXECUTING_TOOL = "EXECUTING_TOOL"
     WAITING_FOR_APPROVAL = "WAITING_FOR_APPROVAL"
+    WAITING_APPROVAL = "WAITING_FOR_APPROVAL"
     WAITING_FOR_RESOURCE = "WAITING_FOR_RESOURCE"
     WAITING_USER_INPUT = "WAITING_USER_INPUT"
     WAITING_TEACHER = "WAITING_TEACHER"
+    EXECUTION_SETTLED = "EXECUTION_SETTLED"
     RETRYING = "RETRYING"
     RECOVERING = "RECOVERING"
     REPLANNING = "REPLANNING"
     PAUSED = "PAUSED"
     BLOCKED = "BLOCKED"
     VERIFYING = "VERIFYING"
+    VERIFIED_SUCCESS = "VERIFIED_SUCCESS"
+    VERIFICATION_FAILED = "VERIFICATION_FAILED"
     COMPLETED = "COMPLETED"
     FAILED = "FAILED"
     CANCELLED = "CANCELLED"
@@ -204,6 +210,8 @@ class Task(BaseModel):
     continuation_stop_reason: Optional[str] = None
     recovery_count: int = 0
     recovery_history: List[Dict[str, Any]] = Field(default_factory=list)
+    repair_attempts: int = 0
+    max_repair_attempts: int = 2
     iteration_count: int = 0
     tool_call_count: int = 0
     repeated_action_count: int = 0

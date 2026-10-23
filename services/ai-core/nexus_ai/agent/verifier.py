@@ -362,6 +362,103 @@ class OutcomeVerifier:
                 evidence=f"Exit code {actual_code} matches expected {expected_code}"
             )
 
+        elif rtype in ("pytest", "pytest_execution", "test_suite_passed", "tests_pass"):
+            test_file = params.get("test_file") or params.get("path")
+            test_res = self.execute_workspace_tests(workspace_root, test_file=test_file)
+            passed = test_res["passed"]
+            ev = f"Test command '{test_res['command']}' exited with code {test_res['exit_code']}."
+            if passed:
+                ev += f"\nStdout: {test_res['stdout'][:200]}"
+            else:
+                ev += f"\nFailures: {test_res['stdout']}\nErrors: {test_res['stderr']}"
+            return VerificationResult(
+                rule_type=rtype,
+                passed=passed,
+                evidence=ev
+            )
+
+        elif rtype in ("file_diff_non_empty", "diff_present"):
+            file_path = params.get("path")
+            if not file_path:
+                return VerificationResult(rule_type=rtype, passed=False, evidence="Missing 'path' parameter")
+            try:
+                real_path = PermissionEngine.validate_path_within_workspace(file_path, workspace_root)
+                exists = os.path.isfile(real_path)
+                size = os.path.getsize(real_path) if exists else 0
+                return VerificationResult(
+                    rule_type=rtype,
+                    passed=exists and size > 0,
+                    evidence=f"File {real_path} exists with non-empty size ({size} bytes)"
+                )
+            except Exception as e:
+                return VerificationResult(rule_type=rtype, passed=False, evidence=str(e))
+
+    @staticmethod
+    def execute_workspace_tests(workspace_root: str, test_file: Optional[str] = None) -> Dict[str, Any]:
+        """
+        Executes real test runner (pytest / unittest) in the workspace.
+        Captures actual exit code, stdout, and stderr without mocking.
+        """
+        import subprocess
+        import sys
+
+        python_exe = sys.executable
+        cmd = [python_exe, "-m", "pytest", "-q"]
+        if test_file:
+            cmd.append(test_file)
+
+        try:
+            res = subprocess.run(
+                cmd,
+                cwd=workspace_root,
+                capture_output=True,
+                text=True,
+                timeout=30.0
+            )
+            return {
+                "runner": "pytest",
+                "exit_code": res.returncode,
+                "passed": res.returncode == 0,
+                "stdout": res.stdout,
+                "stderr": res.stderr,
+                "command": " ".join(cmd)
+            }
+        except subprocess.TimeoutExpired:
+            return {
+                "runner": "pytest",
+                "exit_code": -1,
+                "passed": False,
+                "stdout": "",
+                "stderr": "Test execution timed out after 30 seconds",
+                "command": " ".join(cmd)
+            }
+        except Exception as e:
+            try:
+                res = subprocess.run(
+                    [python_exe, "-m", "unittest", "discover"],
+                    cwd=workspace_root,
+                    capture_output=True,
+                    text=True,
+                    timeout=30.0
+                )
+                return {
+                    "runner": "unittest",
+                    "exit_code": res.returncode,
+                    "passed": res.returncode == 0,
+                    "stdout": res.stdout,
+                    "stderr": res.stderr,
+                    "command": f"{python_exe} -m unittest discover"
+                }
+            except Exception as final_e:
+                return {
+                    "runner": "none",
+                    "exit_code": -1,
+                    "passed": False,
+                    "stdout": "",
+                    "stderr": f"Failed to execute tests: {final_e}",
+                    "command": "none"
+                }
+
         # Truthful handling of unknown verification rules: NEVER return passed=True by default!
         return VerificationResult(
             rule_type=rtype,

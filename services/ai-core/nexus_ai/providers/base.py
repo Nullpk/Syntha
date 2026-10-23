@@ -1,6 +1,20 @@
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any, AsyncIterable, Optional
 from pydantic import BaseModel, ConfigDict
+from nexus_ai.providers.exceptions import (
+    ModelErrorCode,
+    ModelInferenceError,
+    ModelNotFoundError,
+    ModelLoadFailedError,
+    ModelUnavailableError,
+    InferenceFailedError,
+    InferenceTimeoutError,
+    ContextLimitExceededError,
+    InvalidGenerationError,
+    UnsupportedCapabilityError,
+    GpuOutOfMemoryError,
+    RequestCancelledError,
+)
 
 class ChatMessage(BaseModel):
     role: str

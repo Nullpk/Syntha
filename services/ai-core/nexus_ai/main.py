@@ -327,7 +327,7 @@ async def search_rag(request: SearchRequest):
 async def startup_event():
     try:
         from nexus_ai.agent.runtime import agent_runtime
-        recovered = agent_runtime.recover_interrupted_tasks()
+        recovered = await agent_runtime.recover_interrupted_tasks()
         if recovered:
             print(f"[Startup] Reconciled {len(recovered)} interrupted agent task(s) into safe paused state.")
     except Exception as e:
@@ -1563,80 +1563,132 @@ async def get_model_hardware_profile(model_id: str = "nullpk-3b"):
 # OpenAI-Compatible Loopback Bridge (OpenCode / Tool Compatibility)
 # ==============================================================================
 
-class OpenAIChatMessage(BaseModel):
-    role: str
-    content: str
+from nexus_ai.providers.exceptions import ModelInferenceError
+from nexus_ai.providers.openai_bridge import (
+    OpenAIBridge,
+    OpenAIChatCompletionRequest,
+    OpenAIChatMessage
+)
 
-class OpenAIChatCompletionRequest(BaseModel):
-    model: str = "nullpk-3b"
-    messages: List[OpenAIChatMessage]
-    temperature: Optional[float] = 0.7
-    max_tokens: Optional[int] = 1024
-    stream: Optional[bool] = False
+@app.exception_handler(ModelInferenceError)
+async def handle_model_inference_error(request: Request, exc: ModelInferenceError):
+    return JSONResponse(status_code=exc.http_status, content=exc.to_dict())
 
 @app.get("/v1/models")
 async def list_v1_models():
-    """OpenAI-compatible models catalog pointing authoritatively to Nullpk deployments."""
+    """
+    OpenAI-compatible models catalog reporting truthfully configured,
+    verified available, and active Nullpk foundation deployments.
+    """
     nullpk = providers.get("nullpk")
-    models_list = []
-    if nullpk:
-        raw_models = await nullpk.list_models()
-        for m in raw_models:
-            models_list.append({
-                "id": m.get("id", "nullpk-3b"),
+    if not nullpk:
+        raise HTTPException(status_code=503, detail="Nullpk foundation provider is uninitialized")
+
+    models_dir = getattr(nullpk, "models_dir", "services/ai-core/models")
+    raw_models = await nullpk.list_models()
+    diagnostics = nullpk.get_diagnostics() if hasattr(nullpk, "get_diagnostics") else {}
+    loaded_name = diagnostics.get("loaded_model", "")
+
+    catalog_data = []
+    created_ts = int(time.time())
+
+    for m in raw_models:
+        m_id = m.get("id", "")
+        gguf_name = m_id if m_id.endswith(".gguf") else f"{m_id}.gguf"
+        target_file = os.path.join(models_dir, gguf_name)
+        is_installed = os.path.exists(target_file)
+        is_loaded = (loaded_name == gguf_name)
+        
+        # Only advertise models with valid filesystem presence or active registration
+        if is_installed or m_id.startswith("nullpk-"):
+            catalog_data.append({
+                "id": m_id,
                 "object": "model",
-                "created": int(time.time()),
-                "owned_by": "nullpk"
+                "created": created_ts,
+                "owned_by": "nullpk",
+                "permission": [],
+                "root": m_id,
+                "parent": None,
+                "status": {
+                    "installed": is_installed,
+                    "available": is_installed,
+                    "loaded": is_loaded,
+                    "healthy": True,
+                    "active": (m_id == "nullpk-3b" or is_loaded)
+                }
             })
-    if not models_list:
-        models_list = [
-            {"id": "nullpk-3b", "object": "model", "created": int(time.time()), "owned_by": "nullpk"},
-            {"id": "nullpk-1.5b", "object": "model", "created": int(time.time()), "owned_by": "nullpk"}
-        ]
-    return {"object": "list", "data": models_list}
+
+    if not catalog_data:
+        raise HTTPException(
+            status_code=503,
+            detail=f"No verified Nullpk models are available in deployment directory: {models_dir}"
+        )
+
+    return {"object": "list", "data": catalog_data}
+
 
 @app.post("/v1/chat/completions")
-async def v1_chat_completions(req: OpenAIChatCompletionRequest):
+async def v1_chat_completions(req: OpenAIChatCompletionRequest, request: Request):
     """
     OpenAI-compatible inference bridge routing directly to Nullpk LLM provider.
-    Enables OpenCode and external engines to use Nullpk via standard OpenAI client configurations.
+    Enables OpenCode, MCP clients, and external agents to use Nullpk via standard OpenAI client configurations.
+    Enforces loopback isolation, request limits, structured tool calls, and streaming SSE.
     """
+    # 1. Anti-recursion protection: Prevent circular agent mission loops
+    if request.headers.get("X-Nexus-Source") == "loopback-inference-worker":
+        raise HTTPException(status_code=400, detail="Recursive inference bridge call detected and rejected.")
+
+    # 2. Nullpk provider availability
     nullpk = providers.get("nullpk")
     if not nullpk:
         raise HTTPException(status_code=503, detail="Nullpk provider is offline or uninitialized")
 
-    from nexus_ai.providers.base import ChatMessage, ChatRequest
+    # 3. Message normalization & Tool calling configuration
+    print(f"--> [DEBUG /v1/chat/completions] model={req.model}, stream={req.stream}, num_messages={len(req.messages)}, num_tools={len(req.tools or [])}")
+    for m in req.messages:
+        print(f"  [{m.role}]: {str(m.content)[:120]}")
+    print("DEBUG req.tools names:", [t.get("function", {}).get("name") for t in req.tools or []])
+    from nexus_ai.providers.base import ChatRequest
+    authorized_tools = OpenAIBridge.extract_authorized_tools(req.tools)
+    native_messages = OpenAIBridge.normalize_messages(req.messages, req.tools)
+
     chat_req = ChatRequest(
-        messages=[ChatMessage(role=m.role, content=m.content) for m in req.messages],
+        messages=native_messages,
         model=req.model,
         temperature=req.temperature,
         max_tokens=req.max_tokens,
-        stream=False
-    )
-    
-    resp = await nullpk.chat(chat_req)
-    
-    return {
-        "id": f"chatcmpl-{int(time.time()*1000)}",
-        "object": "chat.completion",
-        "created": int(time.time()),
-        "model": resp.model,
-        "choices": [
-            {
-                "index": 0,
-                "message": {
-                    "role": "assistant",
-                    "content": resp.content
-                },
-                "finish_reason": "stop"
-            }
-        ],
-        "usage": resp.usage or {
-            "prompt_tokens": -1,
-            "completion_tokens": -1,
-            "total_tokens": -1
+        stream=bool(req.stream),
+        metadata={
+            "tools": req.tools,
+            "tool_choice": req.tool_choice,
+            "response_format": req.response_format,
+            "stop": req.stop
         }
-    }
+    )
+
+    # 4. Streaming Execution
+    if req.stream:
+        stream_gen = nullpk.stream_chat(chat_req)
+        return StreamingResponse(
+            OpenAIBridge.generate_sse_stream(req.model, stream_gen, req.tools),
+            media_type="text/event-stream"
+        )
+
+    # 5. Non-streaming Execution
+    resp = await nullpk.chat(chat_req)
+
+    # Parse and validate structured tool calls if tools were provided
+    tool_calls = None
+    clean_content = resp.content
+    if req.tools:
+        tool_calls, clean_content = OpenAIBridge.parse_tool_calls(resp.content, authorized_tools)
+
+    return OpenAIBridge.format_chat_completion_response(
+        model_name=resp.model,
+        content=clean_content,
+        tool_calls=tool_calls,
+        usage=resp.usage
+    )
 
 
 if __name__ == "__main__":

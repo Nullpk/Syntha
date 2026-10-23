@@ -402,10 +402,34 @@ class AgentOrchestrator:
                 task.completed_at = time.time()
                 await self._emit_event(task.id, "task_awaiting_review", {"evidence": v_evidence})
             else:
-                task.status = TaskStatus.FAILED
-                task.error = f"Final outcome verification failed: {v_evidence}"
-                task.completed_at = time.time()
-                await self._emit_event(task.id, "task_failed", {"error": task.error})
+                if task.repair_attempts < task.max_repair_attempts:
+                    task.repair_attempts += 1
+                    logger.info(f"Task {task.id} failed verification ({v_evidence}). Triggering self-repair attempt {task.repair_attempts}/{task.max_repair_attempts}...")
+                    repair_step = TaskStep(
+                        task_id=task.id,
+                        sequence_num=len(task.steps) + 1,
+                        name=f"Self-Repair: Fix verification failure (Attempt {task.repair_attempts})",
+                        description=f"Automated verification failed:\n{v_evidence}\n\nPlease inspect the code or test failures, resolve the defects, and ensure all tests and criteria pass.",
+                        success_criteria="Verification tests and rules pass.",
+                        status=TaskStepStatus.PENDING,
+                        verification_rules=task.final_verification_rules.copy()
+                    )
+                    task.steps.append(repair_step)
+                    task.status = TaskStatus.RUNNING
+                    task.updated_at = time.time()
+                    self.checkpoints.save_task(task)
+                    self.checkpoints.create_checkpoint(task)
+                    await self._emit_event(task.id, "self_repair_triggered", {
+                        "attempt": task.repair_attempts,
+                        "max_attempts": task.max_repair_attempts,
+                        "evidence": v_evidence
+                    })
+                    return await self._run_task_pass(task_id)
+                else:
+                    task.status = TaskStatus.FAILED
+                    task.error = f"Final outcome verification failed after {task.repair_attempts} self-repair attempts: {v_evidence}"
+                    task.completed_at = time.time()
+                    await self._emit_event(task.id, "task_failed", {"error": task.error})
 
             task.updated_at = time.time()
             self.checkpoints.save_task(task)

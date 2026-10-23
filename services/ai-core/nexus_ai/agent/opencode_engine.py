@@ -196,19 +196,24 @@ class OpenCodeEngineClient:
     async def create_session(self, workspace_root: str, title: Optional[str] = None) -> Dict[str, Any]:
         """
         Creates an OpenCode session bound to the authorized workspace folder.
-        Uses POST /api/session with {"location": {"directory": ...}} or fallback {"directory": ...}.
+        Uses POST /session?directory={workspace_root} with JSON body, falling back to /api/session.
         """
         if not os.path.isabs(workspace_root):
             workspace_root = os.path.abspath(workspace_root)
 
         async with httpx.AsyncClient(timeout=self.timeout, auth=self._get_auth()) as client:
+            session_title = title or f"Nexus Mission: {os.path.basename(workspace_root)}"
             payload = {
-                "location": {"directory": workspace_root},
-                "directory": workspace_root,
-                "title": title or f"Nexus Mission: {os.path.basename(workspace_root)}"
+                "title": session_title,
+                "agent": "coder"
             }
             try:
-                res = await client.post(f"{self.base_url}/api/session", json=payload)
+                res = await client.post(f"{self.base_url}/session", params={"directory": workspace_root}, json=payload)
+                if res.status_code not in (200, 201):
+                    v2_payload = {
+                        "location": {"directory": workspace_root}
+                    }
+                    res = await client.post(f"{self.base_url}/api/session", json=v2_payload)
             except Exception as e:
                 raise OpenCodeEngineError(
                     f"OpenCode server unreachable during session creation: {e}",
@@ -218,7 +223,8 @@ class OpenCodeEngineClient:
 
             if res.status_code in (200, 201):
                 data = res.json()
-                # Ensure returned dict has id and directory
+                if "data" in data and isinstance(data["data"], dict):
+                    data = data["data"]
                 if "id" not in data and "sessionID" in data:
                     data["id"] = data["sessionID"]
                 if "directory" not in data:
@@ -234,14 +240,17 @@ class OpenCodeEngineClient:
     async def get_session(self, session_id: str) -> Dict[str, Any]:
         async with httpx.AsyncClient(timeout=self.timeout, auth=self._get_auth()) as client:
             try:
-                res = await client.get(f"{self.base_url}/api/session/{session_id}")
+                res = await client.get(f"{self.base_url}/session/{session_id}")
+                if res.status_code == 404:
+                    res = await client.get(f"{self.base_url}/api/session/{session_id}")
             except Exception as e:
                 raise OpenCodeEngineError(
                     f"OpenCode server unreachable: {e}",
                     error_code=OpenCodeErrorCode.ENGINE_UNAVAILABLE
                 ) from e
-            if res.status_code == 200:
-                return res.json()
+            if res.status_code in (200, 201):
+                data = res.json()
+                return data.get("data", data)
             if res.status_code == 404:
                 raise OpenCodeEngineError(
                     f"OpenCode session {session_id} not found.",
@@ -263,21 +272,28 @@ class OpenCodeEngineClient:
     ) -> Dict[str, Any]:
         """
         Dispatches prompt execution to the active OpenCode session.
-        Uses POST /api/session/{id}/prompt or fallback /message.
+        Uses POST /session/{sessionID}/message or fallback /api/session/{sessionID}/prompt.
         """
         async with httpx.AsyncClient(timeout=self.timeout, auth=self._get_auth()) as client:
+            engine_provider = "openai" if model_provider in ("nullpk", "default", "local") else model_provider
+            clean_model = model_id if model_id.startswith("nullpk-") else "nullpk-3b"
+
             payload = {
-                "prompt": instruction,
-                "text": instruction,
-                "agent": agent,
-                "model": f"{model_provider}/{model_id}" if "/" not in model_id else model_id
+                "parts": [{"type": "text", "text": instruction}],
+                "model": {
+                    "providerID": engine_provider,
+                    "modelID": clean_model
+                },
+                "agent": agent
             }
-            # Attempt primary endpoint /api/session/{id}/prompt
+
             try:
-                res = await client.post(f"{self.base_url}/api/session/{session_id}/prompt", json=payload)
+                res = await client.post(f"{self.base_url}/session/{session_id}/message", json=payload)
                 if res.status_code == 404:
-                    # Fallback to /api/session/{id}/message
-                    res = await client.post(f"{self.base_url}/api/session/{session_id}/message", json=payload)
+                    v2_payload = {
+                        "prompt": {"text": instruction}
+                    }
+                    res = await client.post(f"{self.base_url}/api/session/{session_id}/prompt", json=v2_payload)
             except Exception as e:
                 raise OpenCodeEngineError(
                     f"Failed to dispatch instruction to OpenCode session {session_id}: {e}",
@@ -297,7 +313,9 @@ class OpenCodeEngineClient:
     async def get_session_diff(self, session_id: str) -> List[Dict[str, Any]]:
         async with httpx.AsyncClient(timeout=self.timeout, auth=self._get_auth()) as client:
             try:
-                res = await client.get(f"{self.base_url}/api/session/{session_id}/diff")
+                res = await client.get(f"{self.base_url}/session/{session_id}/diff")
+                if res.status_code == 404:
+                    res = await client.get(f"{self.base_url}/api/session/{session_id}/diff")
             except Exception as e:
                 raise OpenCodeEngineError(
                     f"OpenCode server unreachable: {e}",
@@ -306,7 +324,9 @@ class OpenCodeEngineClient:
                 ) from e
             if res.status_code == 200:
                 data = res.json()
-                return data if isinstance(data, list) else data.get("diffs", [])
+                if isinstance(data, dict):
+                    return data.get("diffs", data.get("data", []))
+                return data if isinstance(data, list) else []
             raise OpenCodeEngineError(
                 f"OpenCode failed to get session diff: {res.status_code} {res.text}",
                 error_code=OpenCodeErrorCode.INCOMPATIBLE_API,
@@ -315,11 +335,13 @@ class OpenCodeEngineClient:
 
     async def abort_session(self, session_id: str) -> bool:
         """
-        Sends abort request to cancel running turn in session (POST /api/session/{id}/abort).
+        Sends abort request to cancel running turn in session (POST /session/{id}/abort).
         """
         async with httpx.AsyncClient(timeout=5.0, auth=self._get_auth()) as client:
             try:
-                res = await client.post(f"{self.base_url}/api/session/{session_id}/abort")
+                res = await client.post(f"{self.base_url}/session/{session_id}/abort")
+                if res.status_code == 404:
+                    res = await client.post(f"{self.base_url}/api/session/{session_id}/abort")
                 return res.status_code in (200, 204)
             except Exception as e:
                 logger.warning(f"Notice: Failed to abort OpenCode session {session_id}: {e}")
