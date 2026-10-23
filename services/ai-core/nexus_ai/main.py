@@ -99,13 +99,15 @@ app.add_middleware(
 
 # Provider registry initialized with secure credential manager
 from nexus_ai.security.credentials import credential_manager
+from nexus_ai.providers.opencode_provider import OpenCodeProvider
 providers = {
     "openai": OpenAIProvider(api_key=credential_manager.get_credential("openai")),
     "claude": ClaudeProvider(api_key=credential_manager.get_credential("claude")),
     "ollama": OllamaProvider(),
     "artbloom": ArtbloomProvider(api_key=credential_manager.get_credential("artbloom")),
     "gemini": GeminiProvider(api_key=credential_manager.get_credential("gemini")),
-    "nullpk": NullpkProvider()
+    "nullpk": NullpkProvider(),
+    "opencode": OpenCodeProvider()
 }
 
 
