@@ -78,8 +78,8 @@ class OpenCodeAdapter:
             task.engine_session_id = await self.create_session(task)
 
         prompt_text = instruction or f"Task Step: {step.name}. {step.description}"
-        model_provider = task.selected_provider or "ollama"
-        model_id = task.selected_model or "qwen2.5-coder:latest"
+        model_provider = task.selected_provider or "nullpk"
+        model_id = task.selected_model or "nullpk-3b"
 
         step.status = TaskStepStatus.RUNNING
         step.started_at = time.time()

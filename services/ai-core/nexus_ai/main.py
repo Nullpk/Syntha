@@ -116,8 +116,8 @@ mcp_manager = MCPManager()
 memory_manager = MemoryManager()
 from nexus_ai.agent.pending_search import PendingSearchStore
 pending_search_store = PendingSearchStore(os.path.join(os.path.dirname(conversation_store.db_path), 'nexus_ai_pending_search.db'))
-router = IntelligenceRouter(providers["openai"], vector_store, mcp_manager, memory_manager, teacher_provider=providers["claude"], pending_search_store=pending_search_store)
-planner = TaskPlanner(providers["openai"])
+router = IntelligenceRouter(providers["nullpk"], vector_store, mcp_manager, memory_manager, teacher_provider=providers["claude"], pending_search_store=pending_search_store)
+planner = TaskPlanner(providers["nullpk"])
 browser = BrowserAutomation()
 
 computer = ComputerControl()
@@ -266,7 +266,7 @@ async def update_config(request: ConfigRequest):
 
 
 @app.post("/chat")
-async def chat(request: ChatRequest, provider_id: str = "openai"):
+async def chat(request: ChatRequest, provider_id: str = "nullpk"):
     provider = providers.get(provider_id)
     if not provider:
         raise HTTPException(status_code=404, detail="Provider not found")
@@ -886,7 +886,21 @@ class TaskApprovalResponse(BaseModel):
 
 @app.post("/agent/tasks/create")
 async def create_agent_task(req: CreateTaskRequest):
-    provider = providers.get(req.model, providers.get("nullpk", providers.get("openai")))
+    # Nullpk is the primary model for all Nexus tasks unless another provider is explicitly mapped
+    if req.model in providers:
+        provider = providers[req.model]
+    elif req.model.startswith("nullpk"):
+        provider = providers.get("nullpk")
+    elif req.model.startswith("opencode"):
+        provider = providers.get("opencode", providers.get("nullpk"))
+    elif req.model.startswith("gpt-") or "openai" in req.model:
+        provider = providers.get("openai", providers.get("nullpk"))
+    elif req.model.startswith("claude"):
+        provider = providers.get("claude", providers.get("nullpk"))
+    elif req.model.startswith("gemini"):
+        provider = providers.get("gemini", providers.get("nullpk"))
+    else:
+        provider = providers.get("nullpk")
     target_obj = (req.objective or req.prompt or req.title or "").strip()
     if not target_obj:
         raise HTTPException(status_code=400, detail="Task objective, prompt, or title is required.")
@@ -1544,6 +1558,85 @@ async def get_research_report():
 @app.get("/research/hardware/profile")
 async def get_model_hardware_profile(model_id: str = "nullpk-3b"):
     return model_profiler.profile_inference(model_id).model_dump()
+
+# ==============================================================================
+# OpenAI-Compatible Loopback Bridge (OpenCode / Tool Compatibility)
+# ==============================================================================
+
+class OpenAIChatMessage(BaseModel):
+    role: str
+    content: str
+
+class OpenAIChatCompletionRequest(BaseModel):
+    model: str = "nullpk-3b"
+    messages: List[OpenAIChatMessage]
+    temperature: Optional[float] = 0.7
+    max_tokens: Optional[int] = 1024
+    stream: Optional[bool] = False
+
+@app.get("/v1/models")
+async def list_v1_models():
+    """OpenAI-compatible models catalog pointing authoritatively to Nullpk deployments."""
+    nullpk = providers.get("nullpk")
+    models_list = []
+    if nullpk:
+        raw_models = await nullpk.list_models()
+        for m in raw_models:
+            models_list.append({
+                "id": m.get("id", "nullpk-3b"),
+                "object": "model",
+                "created": int(time.time()),
+                "owned_by": "nullpk"
+            })
+    if not models_list:
+        models_list = [
+            {"id": "nullpk-3b", "object": "model", "created": int(time.time()), "owned_by": "nullpk"},
+            {"id": "nullpk-1.5b", "object": "model", "created": int(time.time()), "owned_by": "nullpk"}
+        ]
+    return {"object": "list", "data": models_list}
+
+@app.post("/v1/chat/completions")
+async def v1_chat_completions(req: OpenAIChatCompletionRequest):
+    """
+    OpenAI-compatible inference bridge routing directly to Nullpk LLM provider.
+    Enables OpenCode and external engines to use Nullpk via standard OpenAI client configurations.
+    """
+    nullpk = providers.get("nullpk")
+    if not nullpk:
+        raise HTTPException(status_code=503, detail="Nullpk provider is offline or uninitialized")
+
+    from nexus_ai.providers.base import ChatMessage, ChatRequest
+    chat_req = ChatRequest(
+        messages=[ChatMessage(role=m.role, content=m.content) for m in req.messages],
+        model=req.model,
+        temperature=req.temperature,
+        max_tokens=req.max_tokens,
+        stream=False
+    )
+    
+    resp = await nullpk.chat(chat_req)
+    
+    return {
+        "id": f"chatcmpl-{int(time.time()*1000)}",
+        "object": "chat.completion",
+        "created": int(time.time()),
+        "model": resp.model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {
+                    "role": "assistant",
+                    "content": resp.content
+                },
+                "finish_reason": "stop"
+            }
+        ],
+        "usage": resp.usage or {
+            "prompt_tokens": -1,
+            "completion_tokens": -1,
+            "total_tokens": -1
+        }
+    }
 
 
 if __name__ == "__main__":

@@ -217,9 +217,30 @@ class OutcomeVerifier:
             elif tool_name in ("run_command", "execute_command"):
                 evidence_items.append(f"Command step {tool_name} completed.")
 
-            # Check browser operations
-            elif tool_name and ("browser" in str(tool_name) or str(tool_name) in ("open_browser", "browser_search", "browse_page")):
-                evidence_items.append(f"Browser action '{tool_name}' verified with observable state.")
+            # Check OpenCode execution operations
+            elif tool_name == "opencode_execute":
+                diffs = output.get("diffs", []) if isinstance(output, dict) else []
+                reply_text = output.get("reply", "") if isinstance(output, dict) else str(output)
+                if diffs:
+                    for d in diffs:
+                        fpath = d.get("file") or d.get("path")
+                        if fpath:
+                            try:
+                                resolved = PermissionEngine.validate_path_within_workspace(fpath, workspace_root)
+                                if os.path.exists(resolved):
+                                    evidence_items.append(f"OpenCode modified file: {resolved} ({os.path.getsize(resolved)} bytes)")
+                                    if resolved.endswith(".py"):
+                                        with open(resolved, "r", encoding="utf-8", errors="replace") as pf:
+                                            ast.parse(pf.read())
+                                        evidence_items.append(f"Verified valid Python AST for {resolved}")
+                            except Exception as ast_err:
+                                return {
+                                    "verified": False,
+                                    "status": VerificationStatus.VERIFIED_FAILURE,
+                                    "evidence": f"OpenCode modified invalid file {fpath}: {ast_err}"
+                                }
+                else:
+                    evidence_items.append(f"OpenCode executed turn: {reply_text[:120]}")
 
             elif success is True and output:
                 evidence_items.append(f"Tool {tool_name} produced valid output.")

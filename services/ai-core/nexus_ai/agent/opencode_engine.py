@@ -71,8 +71,8 @@ class OpenCodeSession(BaseModel):
     id: str
     workspace_root: str
     status: str = "active"
-    model_provider: str = "ollama"
-    model_id: str = "qwen2.5-coder"
+    model_provider: str = "nullpk"
+    model_id: str = "nullpk-3b"
     created_at: float = Field(default_factory=lambda: 0.0)
 
 class OpenCodeEngineClient:
@@ -257,8 +257,8 @@ class OpenCodeEngineClient:
         self,
         session_id: str,
         instruction: str,
-        model_provider: str = "ollama",
-        model_id: str = "qwen2.5-coder",
+        model_provider: str = "nullpk",
+        model_id: str = "nullpk-3b",
         agent: str = "coder"
     ) -> Dict[str, Any]:
         """
