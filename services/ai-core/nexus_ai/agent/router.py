@@ -544,7 +544,7 @@ A date written after 'on' is the departure date. Do not list details already pre
 
         # 3. Intent Gate: Explicit Skill Activation / Selection
         skill_activate_match = re.match(
-            r'^(?:use\s+skill:\s*|\[skill:\s*|/skill:\s*|select\s+skill\s*)([A-Za-z0-9_-]+)\s*(?:-\s*)?$',
+            r'^(?:use\s+skill:\s*|\[skill:\s*|/skill:\s*|select\s+skill\s*|skill:\s*|/)([A-Za-z0-9_-]+)\]?\s*(?:-\s*)?$',
             user_message.strip(),
             re.I
         )
@@ -581,7 +581,7 @@ A date written after 'on' is the departure date. Do not list details already pre
                 )
 
         # Strip skill prefix for clean intent classification if task is attached
-        clean_user_message = re.sub(r'^(?:use\s+skill:\s*|\[skill:\s*|/skill:\s*)([A-Za-z0-9_-]+)\s*-\s*', '', user_message, flags=re.I).strip()
+        clean_user_message = re.sub(r'^(?:use\s+skill:\s*|\[skill:\s*|/skill:\s*|select\s+skill\s*|skill:\s*|/)([A-Za-z0-9_-]+)\]?\s*(?:-\s*|:\s*)?', '', user_message, flags=re.I).strip()
         effective_message = clean_user_message if clean_user_message else user_message
 
         # Classify Intent
@@ -805,9 +805,9 @@ A date written after 'on' is the departure date. Do not list details already pre
         if intent in (UserIntent.MULTI_STEP_TASK, UserIntent.CODING_TASK, UserIntent.COMPUTER_TASK, UserIntent.RESEARCH_TASK):
             from nexus_ai.agent.runtime import agent_runtime
 
-            logger.info(f"[IntelligenceRouter] Launching continuous autonomous task for objective: '{user_message}'")
+            logger.info(f"[IntelligenceRouter] Launching continuous autonomous task for objective: '{effective_message}'")
             task = await agent_runtime.execute_continuous_task(
-                objective=user_message,
+                objective=effective_message or user_message,
                 workspace_root=ctx.workspace_root,
                 model=model or "nullpk-3b",
                 mode="SUPERVISED",

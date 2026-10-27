@@ -69,6 +69,7 @@ class TaskPlanner:
         system_prompt = """You are an expert AI Autonomous Task Planner.
 Break down the user's objective into a minimal, dependency-ordered plan covering the complete requested result.
 Opening an application alone never completes a request to create an object in it.
+Never treat skills, workflows, or operational guidelines as desktop applications or executable programs; never call open_app for a skill or workflow.
 Use only tool names from the available catalog. Discover unfamiliar MCP schemas before calling those tools.
 When matching connected application tools exist, plan to use them directly; do not substitute tutorial searches.
 Prefer connected application tools for application work. Inspect existing state, perform the requested work,

@@ -54,7 +54,7 @@ def main():
     # Import the application only inside the serving process. Importing it in a
     # reload supervisor also initializes database/native resources in that parent.
     import uvicorn
-    reload_enabled = os.environ.get('NEXUS_BACKEND_RELOAD') == '1' and os.environ.get('TAURI_SIDECAR') != 'true'
+    reload_enabled = os.environ.get('NEXUS_BACKEND_RELOAD', '1') == '1' and os.environ.get('TAURI_SIDECAR') != 'true'
     options = {'reload': reload_enabled}
     if reload_enabled:
         options['reload_dirs'] = [str(Path(__file__).resolve().parent/'nexus_ai')]

@@ -54,3 +54,23 @@ async def test_invalid_routing_output_never_authorizes_tools():
     provider.chat.return_value = ChatResponse(model='nullpk-3b', content='open a website')
     router = IntelligenceRouter(provider, None, None, None)
     assert await router.infer_intent(RoutingContext(provider, mode='AGENT'), 'a question') == UserIntent.CHAT
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('skill_msg', ['Use skill: autoyt', 'Use skill: autoyt - ', '[skill: autoyt]', 'select skill autoyt'])
+async def test_skill_activation_returns_active_card_without_launching_tasks(skill_msg, monkeypatch):
+    from nexus_ai.forge.skill_compiler import skill_registry, CompiledSkill
+    fake_skill = CompiledSkill(
+        id='skill_e8b002fef1e3',
+        name='autoyt',
+        description='Beyond the Quote Shorts workflow',
+        instructions='Instructions for autoyt'
+    )
+    monkeypatch.setattr(skill_registry, 'list_skills', lambda: [fake_skill])
+    provider = AsyncMock()
+    router = IntelligenceRouter(provider, None, None, None)
+    reply = await router.process_message(skill_msg, mode='AGENT', model='nullpk-3b')
+    assert 'Skill Active: **autoyt**' in reply.content
+    assert reply.task_id is None
+    provider.chat.assert_not_awaited()
+
