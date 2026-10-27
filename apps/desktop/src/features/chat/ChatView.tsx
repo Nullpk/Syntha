@@ -37,7 +37,9 @@ import {
   CheckCircle2,
   XCircle,
   Folder,
-  Settings
+  Settings,
+  Zap,
+  Wrench
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -146,10 +148,54 @@ export function ChatView({
   const [editTitle, setEditTitle] = useState('');
   const [taskApprovals, setTaskApprovals] = useState<Record<string, Array<any>>>({});
   const [actionLoading, setActionLoading] = useState<Record<string, boolean>>({});
+
+  // Quick menu for Skills & Plugins (+ or /)
+  const [showQuickMenu, setShowQuickMenu] = useState(false);
+  const [quickMenuFilter, setQuickMenuFilter] = useState<'all' | 'skills' | 'tools'>('all');
+  const [quickMenuSearch, setQuickMenuSearch] = useState('');
+  const [availableSkills, setAvailableSkills] = useState<any[]>([]);
+  const [availableTools, setAvailableTools] = useState<any[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const quickMenuRef = useRef<HTMLDivElement>(null);
   
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const editInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchSkillsAndTools = async () => {
+    try {
+      const [skillsRes, toolsRes] = await Promise.all([
+        api.getForgeSkills().catch(() => ({ skills: [] })),
+        api.getAgentTools().catch(() => ({ tools: [] }))
+      ]);
+      setAvailableSkills(skillsRes?.skills || []);
+      setAvailableTools(toolsRes?.tools || []);
+    } catch (err) {
+      console.error('Failed to load skills/tools:', err);
+    }
+  };
+
+  useEffect(() => {
+    fetchSkillsAndTools();
+  }, []);
+
+  useEffect(() => {
+    if (showQuickMenu) {
+      fetchSkillsAndTools();
+    }
+  }, [showQuickMenu]);
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (quickMenuRef.current && !quickMenuRef.current.contains(e.target as Node)) {
+        setShowQuickMenu(false);
+      }
+    };
+    if (showQuickMenu) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showQuickMenu]);
 
   useEffect(() => {
     localStorage.setItem('nexus_chat_browser_open', String(isBrowserOpen));
@@ -287,16 +333,110 @@ export function ChatView({
     return () => window.removeEventListener('keydown', handleGlobalKey);
   }, [onNewConversation]);
 
+  const filteredSkills = availableSkills.filter((s) => {
+    if (!quickMenuSearch.trim()) return true;
+    const q = quickMenuSearch.toLowerCase();
+    return s.name?.toLowerCase().includes(q) || s.description?.toLowerCase().includes(q);
+  });
+
+  const filteredTools = availableTools.filter((t) => {
+    if (!quickMenuSearch.trim()) return true;
+    const q = quickMenuSearch.toLowerCase();
+    return t.name?.toLowerCase().includes(q) || t.description?.toLowerCase().includes(q);
+  });
+
+  const combinedItems = [
+    ...(quickMenuFilter === 'all' || quickMenuFilter === 'skills'
+      ? filteredSkills.map((s) => ({
+          type: 'skill' as const,
+          id: s.id,
+          name: s.name,
+          description: s.description,
+          status: s.status,
+          skill_type: s.skill_type
+        }))
+      : []),
+    ...(quickMenuFilter === 'all' || quickMenuFilter === 'tools'
+      ? filteredTools.map((t) => ({
+          type: 'tool' as const,
+          id: t.name,
+          name: t.name,
+          description: t.description,
+          status: 'TOOL',
+          skill_type: 'tool'
+        }))
+      : [])
+  ];
+
+  const handleSelectItem = async (item: any) => {
+    if (item.type === 'skill') {
+      if (item.status !== 'ACTIVE') {
+        try {
+          await api.setSkillEnabled(item.id, true);
+          setAvailableSkills((prev) =>
+            prev.map((s) => (s.id === item.id ? { ...s, status: 'ACTIVE' } : s))
+          );
+        } catch (_) {}
+      }
+      setInput(`Use skill: ${item.name} - `);
+    } else {
+      setInput(`Use tool: ${item.name} `);
+    }
+    setShowQuickMenu(false);
+    setQuickMenuSearch('');
+    setTimeout(() => {
+      textareaRef.current?.focus();
+    }, 50);
+  };
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    const val = e.target.value;
+    setInput(val);
+    if (val.startsWith('/')) {
+      setShowQuickMenu(true);
+      setQuickMenuSearch(val.slice(1).trim());
+      setSelectedIndex(0);
+    } else if (showQuickMenu && !val.includes('/')) {
+      setShowQuickMenu(false);
+    }
+  };
+
   const handleSubmit = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!input.trim() || isLoading) return;
     const content = input;
     setInput('');
+    setShowQuickMenu(false);
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
     onSendMessage(content, activeModel, selectedMode);
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (showQuickMenu) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setSelectedIndex((i) => Math.min(i + 1, Math.max(0, combinedItems.length - 1)));
+        return;
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setSelectedIndex((i) => Math.max(i - 1, 0));
+        return;
+      }
+      if (e.key === 'Enter' || e.key === 'Tab') {
+        if (combinedItems[selectedIndex]) {
+          e.preventDefault();
+          handleSelectItem(combinedItems[selectedIndex]);
+          return;
+        }
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setShowQuickMenu(false);
+        return;
+      }
+    }
+
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSubmit();
@@ -1183,7 +1323,136 @@ export function ChatView({
             </div>
           )}
 
-          <div className="max-w-[780px] mx-auto bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] rounded-2xl p-3 shadow-xl focus-within:border-[var(--border-strong)] transition-all">
+          <div className="relative max-w-[780px] mx-auto bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] rounded-2xl p-3 shadow-xl focus-within:border-[var(--border-strong)] transition-all">
+            {/* Quick Menu Popover for Skills & Plugins */}
+            {showQuickMenu && (
+              <div
+                ref={quickMenuRef}
+                className="absolute bottom-full mb-3 left-0 right-0 z-50 bg-[var(--bg-surface-elevated)] border border-[var(--border-strong)] rounded-2xl shadow-2xl p-3 max-h-80 flex flex-col gap-2.5 animate-in fade-in slide-in-from-bottom-2 duration-150 backdrop-blur-md"
+              >
+                <div className="flex items-center justify-between gap-2 pb-1 border-b border-[var(--border-subtle)]">
+                  <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[var(--text-primary)]">
+                    <Sparkles size={14} className="text-[var(--accent-primary)]" />
+                    <span>Skills & Plugins</span>
+                    <span className="text-[10px] text-[var(--text-muted)] font-normal font-mono">(/ or +)</span>
+                  </div>
+                  <div className="flex items-center gap-1 bg-[var(--bg-surface)] p-0.5 rounded-lg border border-[var(--border-subtle)] text-[10px]">
+                    {(['all', 'skills', 'tools'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        onClick={() => {
+                          setQuickMenuFilter(tab);
+                          setSelectedIndex(0);
+                        }}
+                        className={`px-2 py-0.5 rounded font-medium capitalize transition-colors cursor-pointer ${
+                          quickMenuFilter === tab
+                            ? 'bg-[var(--accent-primary)] text-white'
+                            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {tab === 'tools' ? 'Plugins' : tab}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickMenu(false)}
+                      className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                      title="Close"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Search filter input */}
+                <div className="flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-lg px-2.5 py-1 text-[11px]">
+                  <Search size={12} className="text-[var(--text-muted)] shrink-0" />
+                  <input
+                    value={quickMenuSearch}
+                    onChange={(e) => {
+                      setQuickMenuSearch(e.target.value);
+                      setSelectedIndex(0);
+                    }}
+                    placeholder="Search available skills or plugins..."
+                    className="w-full bg-transparent outline-none text-[var(--text-primary)] placeholder-[var(--text-muted)]"
+                    autoFocus
+                  />
+                  {quickMenuSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickMenuSearch('')}
+                      className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                    >
+                      <X size={11} />
+                    </button>
+                  )}
+                </div>
+
+                {/* Items list */}
+                <div className="overflow-y-auto max-h-52 space-y-1 pr-1 text-[12px] custom-scrollbar">
+                  {combinedItems.length === 0 ? (
+                    <div className="py-6 text-center text-[var(--text-muted)] text-[11px]">
+                      No matching skills or plugins found.
+                    </div>
+                  ) : (
+                    combinedItems.map((item, idx) => {
+                      const isSelected = idx === selectedIndex;
+                      return (
+                        <div
+                          key={`${item.type}-${item.id}`}
+                          onClick={() => handleSelectItem(item)}
+                          onMouseEnter={() => setSelectedIndex(idx)}
+                          className={`p-2 rounded-lg cursor-pointer transition-all flex items-start justify-between gap-3 ${
+                            isSelected
+                              ? 'bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[var(--text-primary)]'
+                              : 'hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <div
+                              className={`p-1.5 rounded-md mt-0.5 shrink-0 ${
+                                item.type === 'skill'
+                                  ? 'bg-amber-500/15 text-amber-400'
+                                  : 'bg-cyan-500/15 text-cyan-400'
+                              }`}
+                            >
+                              {item.type === 'skill' ? <Zap size={13} /> : <Wrench size={13} />}
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className="font-semibold text-[var(--text-primary)] truncate font-mono text-[12px]">
+                                  {item.name}
+                                </span>
+                                <Badge
+                                  variant={
+                                    item.type === 'skill'
+                                      ? item.status === 'ACTIVE'
+                                        ? 'success'
+                                        : 'neutral'
+                                      : 'accent'
+                                  }
+                                  size="sm"
+                                >
+                                  {item.type === 'skill' ? item.status : 'PLUGIN'}
+                                </Badge>
+                              </div>
+                              <p className="text-[11px] text-[var(--text-muted)] line-clamp-1 mt-0.5">
+                                {item.description || 'No description provided.'}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-[10px] text-[var(--text-muted)] shrink-0 font-mono mt-1">
+                            {isSelected ? '↵ Select' : ''}
+                          </span>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* Top context badges row (matches screenshot top pills) */}
             <div className="flex items-center justify-between pb-2 px-1 text-[11px] text-[var(--text-secondary)]">
               <div className="flex items-center gap-2">
@@ -1210,9 +1479,9 @@ export function ChatView({
             <textarea
               ref={textareaRef}
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={handleInputChange}
               onKeyDown={handleKeyDown}
-              placeholder="Do anything..."
+              placeholder="Do anything... (Type / or click + to choose skills or plugins)"
               rows={2}
               className="w-full bg-transparent border-0 outline-none resize-none text-[14px] text-[var(--text-primary)] placeholder-[var(--text-muted)] px-1 py-1 max-h-48 leading-relaxed font-sans"
             />
@@ -1223,8 +1492,17 @@ export function ChatView({
                 {/* Plus / Attach */}
                 <button
                   type="button"
-                  className="p-1.5 rounded-full text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
-                  title="Add files or context"
+                  onClick={() => {
+                    setShowQuickMenu(!showQuickMenu);
+                    setQuickMenuSearch('');
+                    setSelectedIndex(0);
+                  }}
+                  className={`p-1.5 rounded-full transition-colors cursor-pointer ${
+                    showQuickMenu
+                      ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)]'
+                      : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                  }`}
+                  title="Add skills or plugins (+ or /)"
                 >
                   <Plus size={15} />
                 </button>

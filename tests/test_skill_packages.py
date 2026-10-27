@@ -128,3 +128,71 @@ async def test_enabled_instruction_skill_reaches_agent_decision_prompt(tmp_path,
     step = TaskStep(task_id=task.id,sequence_num=1,name='Create',description=task.objective)
     await StepExecutor(SimpleNamespace(chat=chat))._decide_next_action(step,task,[])
     assert any('Read back created files' in message.content for message in chat.call_args.args[0].messages)
+
+
+def test_zip_package_with_skill_md_and_references(tmp_path):
+    import io
+    import base64
+    import zipfile
+    registry = SkillRegistry(str(tmp_path/'skills'))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as zf:
+        zf.writestr('my-skill/SKILL.md', '---\nname: Python Reviewer\ndescription: Reviews Python code for PEP8 and safety.\ntools:\n  - read_file\n---\nAnalyze code diffs thoroughly.')
+        zf.writestr('my-skill/references/pep8_guide.md', 'Always follow snake_case naming conventions.')
+    b64 = base64.b64encode(buf.getvalue()).decode('utf-8')
+    skill, preview = parse_package(b64, 'my-skill.zip', registry)
+    assert skill.name == 'Python Reviewer'
+    assert 'read_file' in skill.required_tools
+    assert 'Analyze code diffs thoroughly.' in skill.instructions
+    assert 'Supporting Reference: pep8_guide.md' in skill.instructions
+    assert 'Always follow snake_case' in skill.instructions
+    assert any('pep8_guide.md' in f for f in preview['files'])
+
+    installed = install_package(b64, 'my-skill.zip', preview['sha256'], registry)
+    assert installed.status == SkillStatus.DISABLED
+    set_skill_enabled(installed.id, True, registry)
+    assert 'Python Reviewer' in active_instructions(registry)
+
+
+def test_zip_package_codex_markdown_header(tmp_path):
+    import io
+    import base64
+    import zipfile
+    registry = SkillRegistry(str(tmp_path/'skills'))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as zf:
+        zf.writestr('SKILL.md', '# Performance Optimizer\n\nIdentifies and resolves execution bottlenecks in services.\n\nProfile database queries before touching index structures.')
+    b64 = base64.b64encode(buf.getvalue()).decode('utf-8')
+    skill, preview = parse_package(b64, 'optimizer.zip', registry)
+    assert skill.name == 'Performance Optimizer'
+    assert 'Identifies and resolves execution bottlenecks' in skill.description
+    assert 'Profile database queries' in skill.instructions
+
+
+def test_zip_package_with_json_workflow(tmp_path):
+    import io
+    import base64
+    import zipfile
+    registry = SkillRegistry(str(tmp_path/'skills'))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as zf:
+        zf.writestr('workflow.json', workflow('write_file'))
+    b64 = base64.b64encode(buf.getvalue()).decode('utf-8')
+    skill, preview = parse_package(b64, 'workflow.zip', registry)
+    assert 'write_file' in skill.required_tools
+    assert skill.name == 'Write a file'
+
+
+def test_zip_package_zip_slip_rejected(tmp_path):
+    import io
+    import base64
+    import zipfile
+    registry = SkillRegistry(str(tmp_path/'skills'))
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, 'w') as zf:
+        zf.writestr('../../evil.txt', 'malicious payload')
+        zf.writestr('SKILL.md', MARKDOWN)
+    b64 = base64.b64encode(buf.getvalue()).decode('utf-8')
+    with pytest.raises(ValueError, match='invalid or unsafe'):
+        parse_package(b64, 'evil.zip', registry)
+

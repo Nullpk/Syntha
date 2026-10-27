@@ -80,9 +80,11 @@ class SkillRegistry:
         self._skills[skill.id] = skill
 
     def list_skills(self) -> List[CompiledSkill]:
+        self._load_saved_skills()
         return list(self._skills.values())
 
     def get_skill(self, skill_id: str) -> Optional[CompiledSkill]:
+        self._load_saved_skills()
         return self._skills.get(skill_id)
 
 class SkillCompiler:

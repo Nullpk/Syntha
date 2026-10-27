@@ -421,6 +421,10 @@ class ApiClient {
     return this.get('/forge/skills');
   }
 
+  public async getAgentTools(): Promise<any> {
+    return this.get('/agent/tools');
+  }
+
   public async previewSkill(content: string, filename: string): Promise<any> {
     return this.post('/forge/skills/import/preview', {content, filename});
   }

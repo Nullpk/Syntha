@@ -1269,7 +1269,7 @@ async def get_forge_skills():
     return {"skills": [s.dict() for s in skill_registry.list_skills()]}
 
 class SkillPackageRequest(BaseModel):
-    content: str = Field(max_length=131072)
+    content: str = Field(max_length=15728640)
     filename: str = Field(max_length=256)
     sha256: Optional[str] = None
 
