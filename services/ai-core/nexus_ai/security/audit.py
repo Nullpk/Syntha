@@ -20,6 +20,9 @@ class AuditLogger:
         self.redact_patterns = [
             (re.compile(r"sk-[a-zA-Z0-9_\-]{20,}", re.IGNORECASE), "sk-***REDACTED***"),
             (re.compile(r"sk-ant-[a-zA-Z0-9_\-]{20,}", re.IGNORECASE), "sk-ant-***REDACTED***"),
+            (re.compile(r"ghp_[a-zA-Z0-9]{20,}"), "ghp_***REDACTED***"),
+            (re.compile(r"AIza[0-9A-Za-z_\-]{20,}"), "AIza***REDACTED***"),
+            (re.compile(r"AKIA[0-9A-Z]{16}"), "AKIA***REDACTED***"),
             (re.compile(r"bearer\s+[a-zA-Z0-9_\-\.]{20,}", re.IGNORECASE), "Bearer ***REDACTED***"),
             (re.compile(r"(password|secret|token|api_key)=([^\s&]+)", re.IGNORECASE), r"\1=***REDACTED***"),
         ]
@@ -31,6 +34,15 @@ class AuditLogger:
         for pattern, replacement in self.redact_patterns:
             sanitized = pattern.sub(replacement, sanitized)
         return sanitized
+
+    def _redact_value(self, value: Any) -> Any:
+        if isinstance(value, str):
+            return self.redact(value)
+        if isinstance(value, list):
+            return [self._redact_value(item) for item in value]
+        if isinstance(value, dict):
+            return {k: self._redact_value(v) for k, v in value.items()}
+        return value
 
     def log_event(
         self,
@@ -44,18 +56,11 @@ class AuditLogger:
         """
         Records an immutable audit event to security_audit.jsonl
         """
-        # Redact any strings in details
-        clean_details = {}
-        for k, v in details.items():
-            if isinstance(v, str):
-                clean_details[k] = self.redact(v)
-            elif isinstance(v, list):
-                clean_details[k] = [self.redact(item) if isinstance(item, str) else item for item in v]
-            else:
-                clean_details[k] = v
+        from datetime import timezone
+        clean_details = self._redact_value(details)
 
         record = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "event_type": event_type,
             "tool_name": tool_name,
             "tier": tier,

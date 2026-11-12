@@ -161,6 +161,10 @@ class AgentRuntime:
         def finished(completed):
             if self._running_tasks.get(task_id) is completed:
                 self._running_tasks.pop(task_id, None)
+                self._contexts.pop(task_id, None)
+                lock = self._task_locks.get(task_id)
+                if lock is not None and not lock.locked():
+                    self._task_locks.pop(task_id, None)
             if not completed.cancelled():
                 completed.exception()
         job.add_done_callback(finished)
@@ -170,7 +174,8 @@ class AgentRuntime:
         return await asyncio.shield(self.start_task(task_id))
 
     async def pause_task(self, task_id):
-        return await self._context(task_id).pause_task(task_id)
+        async with self._lock(task_id):
+            return await self._context(task_id).pause_task(task_id)
 
     async def resume_task(self, task_id):
         current = self._running_tasks.get(task_id)
@@ -179,7 +184,8 @@ class AgentRuntime:
         return await asyncio.shield(self.start_task(task_id, 'resume_task'))
 
     async def cancel_task(self, task_id):
-        return await self._context(task_id).cancel_task(task_id)
+        async with self._lock(task_id):
+            return await self._context(task_id).cancel_task(task_id)
 
     async def approve_step(self, task_id, approval_id, approved):
         return await asyncio.shield(self.start_task(task_id, 'approve_and_resume', approval_id, approved))

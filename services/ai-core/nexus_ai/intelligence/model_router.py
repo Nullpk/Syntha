@@ -77,12 +77,12 @@ class IntelligentModelRouter:
 
         # Suggest fallback model
         fallback = None
-        if provider_id != "nullpk":
-            fallback = "nullpk-1.5b"
-        elif provider_id == "claude":
+        if provider_id == "claude":
             fallback = "gemini-2.5-pro"
         elif provider_id == "openai":
             fallback = "claude-3-7-sonnet"
+        elif provider_id != "nullpk":
+            fallback = "nullpk-1.5b"
 
         return ProviderFailureReport(
             provider_id=provider_id,

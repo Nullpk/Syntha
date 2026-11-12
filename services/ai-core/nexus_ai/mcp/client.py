@@ -15,6 +15,7 @@ class StdioMCPClient:
         self.args = args or []
         self.process = None
         self._pending_requests: Dict[str, asyncio.Future] = {}
+        self._write_lock = asyncio.Lock()
         self._stdout_task = None
         self._stderr_task = None
         self.last_error = ""
@@ -105,8 +106,9 @@ class StdioMCPClient:
         self._pending_requests[msg_id] = future
         
         payload = (json.dumps(msg) + "\n").encode()
-        self.process.stdin.write(payload)
-        await self.process.stdin.drain()
+        async with self._write_lock:
+            self.process.stdin.write(payload)
+            await self.process.stdin.drain()
         
         try:
             return await asyncio.wait_for(future, timeout=timeout)

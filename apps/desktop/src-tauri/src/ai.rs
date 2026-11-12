@@ -111,13 +111,41 @@ pub async fn chat_stream(
         .await
         .map_err(|e| e.to_string())?;
 
+    if !res.status().is_success() {
+        let status = res.status();
+        let body = res.text().await.unwrap_or_default();
+        return Err(format!("AI Core HTTP {}: {}", status, body));
+    }
+
     let mut stream = res.bytes_stream();
+    let mut utf8_buf: Vec<u8> = Vec::new();
 
     while let Some(chunk) = stream.next().await {
         match chunk {
             Ok(bytes) => {
-                if let Ok(text) = String::from_utf8(bytes.to_vec()) {
-                    let _ = app.emit(event_id, text);
+                utf8_buf.extend_from_slice(&bytes);
+                match std::str::from_utf8(&utf8_buf) {
+                    Ok(valid) => {
+                        if !valid.is_empty() {
+                            let _ = app.emit(event_id, valid.to_string());
+                        }
+                        utf8_buf.clear();
+                    }
+                    Err(err) => {
+                        let valid_up_to = err.valid_up_to();
+                        if valid_up_to > 0 {
+                            if let Ok(valid) = std::str::from_utf8(&utf8_buf[..valid_up_to]) {
+                                let _ = app.emit(event_id, valid.to_string());
+                            }
+                            utf8_buf.drain(..valid_up_to);
+                        }
+                        if err.error_len().is_some() {
+                            // Invalid UTF-8 byte sequence: emit lossily and clear
+                            let lossy = String::from_utf8_lossy(&utf8_buf).to_string();
+                            let _ = app.emit(event_id, lossy);
+                            utf8_buf.clear();
+                        }
+                    }
                 }
             }
             Err(e) => {
@@ -125,6 +153,10 @@ pub async fn chat_stream(
                 break;
             }
         }
+    }
+
+    if !utf8_buf.is_empty() {
+        let _ = app.emit(event_id, String::from_utf8_lossy(&utf8_buf).to_string());
     }
 
     let _ = app.emit(event_id, "[DONE]");
@@ -285,10 +317,25 @@ pub async fn get_memory(
 ) -> Result<serde_json::Value, String> {
     let mut url = format!("{}/agent/memory", AI_CORE_URL);
     if let Some(q) = query {
-        url = format!("{}?query={}", url, q);
+        let encoded: String = q
+            .bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (b as char).to_string()
+                }
+                b' ' => "+".to_string(),
+                _ => format!("%{:02X}", b),
+            })
+            .collect();
+        url = format!("{}?query={}", url, encoded);
     }
 
     let res = client.get(url).send().await.map_err(|e| e.to_string())?;
+    if !res.status().is_success() {
+        let status = res.status();
+        let body = res.text().await.unwrap_or_default();
+        return Err(format!("AI Core HTTP {}: {}", status, body));
+    }
 
     res.json().await.map_err(|e| e.to_string())
 }

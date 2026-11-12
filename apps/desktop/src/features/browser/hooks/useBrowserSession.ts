@@ -48,9 +48,13 @@ export function useBrowserSession() {
     }
   }, []);
 
+  const isRunningRef = useRef(false);
+  isRunningRef.current = Boolean(status?.running);
+  const statusInFlightRef = useRef(false);
+
   const fetchObservationAndActivity = useCallback(async () => {
     try {
-      if (!status?.running) return;
+      if (!isRunningRef.current) return;
       const [obs, act] = await Promise.all([
         api.getBrowserObservation().catch(() => null),
         api.getBrowserActivity().catch(() => null)
@@ -65,19 +69,29 @@ export function useBrowserSession() {
         setActivityData(act);
       }
     } catch (_) {}
-  }, [status?.running]);
+  }, []);
 
   useEffect(() => {
-    fetchStatusAndScreenshot();
-    pollIntervalRef.current = setInterval(() => {
-      fetchStatusAndScreenshot();
-    }, 1200);
+    let mounted = true;
+    const pollStatus = async () => {
+      if (statusInFlightRef.current || !mounted) return;
+      statusInFlightRef.current = true;
+      try {
+        await fetchStatusAndScreenshot();
+      } finally {
+        statusInFlightRef.current = false;
+      }
+    };
+
+    pollStatus();
+    pollIntervalRef.current = setInterval(pollStatus, 1200);
 
     const actInterval = setInterval(() => {
-      fetchObservationAndActivity();
+      if (mounted) fetchObservationAndActivity();
     }, 3000);
 
     return () => {
+      mounted = false;
       if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
       clearInterval(actInterval);
     };

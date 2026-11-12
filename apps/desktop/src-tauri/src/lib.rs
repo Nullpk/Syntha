@@ -1,4 +1,4 @@
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 pub mod ai;
 pub mod db;
@@ -27,8 +27,13 @@ async fn send_chat_message(
     event_id: String,
 ) -> Result<(), String> {
     let client = (*client).clone();
+    let app_err = app.clone();
+    let event_err = event_id.clone();
     tauri::async_runtime::spawn(async move {
-        let _ = ai::chat_stream(app, &client, request, &provider_id, &event_id).await;
+        if let Err(e) = ai::chat_stream(app, &client, request, &provider_id, &event_id).await {
+            let _ = app_err.emit(&event_err, format!("[ERROR: {}]", e));
+            let _ = app_err.emit(&event_err, "[DONE]");
+        }
     });
     Ok(())
 }
@@ -203,22 +208,26 @@ pub fn run() {
 
             // Spawn Python Sidecar (Release builds only; in dev mode run 'npm run backend:dev')
             #[cfg(not(debug_assertions))]
-            if let Ok(sidecar_cmd) = app.shell().sidecar("nexus-ai-core") {
-                if let Ok((mut rx, child)) = sidecar_cmd.spawn() {
-                    app.manage(Mutex::new(Some(child)));
-                    tauri::async_runtime::spawn(async move {
-                        while let Some(event) = rx.recv().await {
-                            match event {
-                                CommandEvent::Stdout(line) => {
-                                    println!("AI Core: {}", String::from_utf8_lossy(&line));
+            {
+                use std::sync::Mutex;
+                use tauri_plugin_shell::process::CommandEvent;
+                if let Ok(sidecar_cmd) = app.shell().sidecar("nexus-ai-core") {
+                    if let Ok((mut rx, child)) = sidecar_cmd.spawn() {
+                        app.manage(Mutex::new(Some(child)));
+                        tauri::async_runtime::spawn(async move {
+                            while let Some(event) = rx.recv().await {
+                                match event {
+                                    CommandEvent::Stdout(line) => {
+                                        println!("AI Core: {}", String::from_utf8_lossy(&line));
+                                    }
+                                    CommandEvent::Stderr(line) => {
+                                        eprintln!("AI Core Err: {}", String::from_utf8_lossy(&line));
+                                    }
+                                    _ => {}
                                 }
-                                CommandEvent::Stderr(line) => {
-                                    eprintln!("AI Core Err: {}", String::from_utf8_lossy(&line));
-                                }
-                                _ => {}
                             }
-                        }
-                    });
+                        });
+                    }
                 }
             }
 

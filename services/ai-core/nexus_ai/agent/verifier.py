@@ -393,6 +393,13 @@ class OutcomeVerifier:
             except Exception as e:
                 return VerificationResult(rule_type=rtype, passed=False, evidence=str(e))
 
+        # Truthful handling of unknown verification rules: NEVER return passed=True by default!
+        return VerificationResult(
+            rule_type=rtype,
+            passed=False,
+            evidence=f"INCONCLUSIVE: Unknown verification rule type '{rtype}'. Automated verification could not be confirmed."
+        )
+
     @staticmethod
     def execute_workspace_tests(workspace_root: str, test_file: Optional[str] = None) -> Dict[str, Any]:
         """
@@ -458,13 +465,6 @@ class OutcomeVerifier:
                     "stderr": f"Failed to execute tests: {final_e}",
                     "command": "none"
                 }
-
-        # Truthful handling of unknown verification rules: NEVER return passed=True by default!
-        return VerificationResult(
-            rule_type=rtype,
-            passed=False,
-            evidence=f"INCONCLUSIVE: Unknown verification rule type '{rtype}'. Automated verification could not be confirmed."
-        )
 
 # Global singleton verifier
 outcome_verifier = OutcomeVerifier()

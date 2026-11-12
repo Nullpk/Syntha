@@ -98,7 +98,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_get_tabs",
             description="Get the list of all currently open browser tabs and identify the active tab.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[]
@@ -152,7 +152,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_snapshot",
             description="Capture a comprehensive structured observation of the page: Title, URL, interactive elements with refs (@e1, @e2), text content summary, and accessibility overview.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[]
@@ -160,7 +160,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_get_accessibility_tree",
             description="Extract the accessibility tree snapshot of the active page.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[]
@@ -168,7 +168,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_get_dom",
             description="Retrieve the HTML source or filtered DOM content of the active page.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[
@@ -184,7 +184,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_screenshot",
             description="Capture a visual screenshot of the current page viewport or full page.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[
@@ -369,7 +369,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_wait_for",
             description="Wait for a specific element to appear, become visible, or wait for a duration in milliseconds.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[
@@ -392,7 +392,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_extract_text",
             description="Extract text content from a specific element or the entire page body.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[
@@ -408,7 +408,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_extract_links",
             description="Extract all visible hyperlinks (anchor tags) with their text labels and destination URLs.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[]
@@ -416,7 +416,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_get_page_metadata",
             description="Retrieve title, URL, meta description, and viewport dimensions of the active page.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[]
@@ -424,7 +424,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_get_downloads",
             description="List all downloaded files saved during the current browser session.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[]
@@ -432,7 +432,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_get_console_errors",
             description="Retrieve JavaScript console errors and warnings recorded on the page.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[]
@@ -440,7 +440,7 @@ def get_browser_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="browser_get_network_failures",
             description="Retrieve failed HTTP requests and resource load errors encountered on the page.",
-            permission_tier="LOW_RISK_READ",
+            permission_tier="READ_ONLY",
             required_permissions=["browser.read"],
             idempotent=True,
             parameters=[]
@@ -506,8 +506,22 @@ async def execute_browser_get_tabs(args: Dict[str, Any], workspace_root: str = N
     return {"status": "success", "tabs": tabs, "active_tab_id": session.active_tab_id}
 
 async def execute_browser_new_tab(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
+    url = args.get("url")
+    if url:
+        is_valid, err = browser_security.validate_url(url)
+        if not is_valid:
+            return {"status": "blocked", "error": err, "message": err}
+        req_appr, tier, reason = browser_security.assess_action_risk("navigate", target=url)
+        if req_appr and browser_manager.mode != BrowserControlMode.USER_CONTROL:
+            appr_id = browser_manager.request_approval("new_tab", {"url": url}, reason)
+            return {
+                "status": "approval_required",
+                "approval_id": appr_id,
+                "reason": reason,
+                "message": f"Action paused: {reason}. User approval required before opening tab."
+            }
     session = await browser_manager.get_or_create_session()
-    return await session.new_tab(args.get("url"))
+    return await session.new_tab(url)
 
 async def execute_browser_switch_tab(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
     tab_id = args.get("tab_id")
@@ -615,6 +629,16 @@ async def execute_browser_type(args: Dict[str, Any], workspace_root: str = None)
         raise ValueError("Missing 'text' parameter.")
     selector = args.get("selector")
     press_enter = args.get("press_enter", False)
+
+    req_appr, tier, reason = browser_security.assess_action_risk("type", details={"selector": selector or "", "value": text})
+    if req_appr and browser_manager.mode != BrowserControlMode.USER_CONTROL:
+        appr_id = browser_manager.request_approval("type", {"selector": selector}, reason)
+        return {
+            "status": "approval_required",
+            "approval_id": appr_id,
+            "reason": reason,
+            "message": f"Action paused: {reason}. User approval required before typing into sensitive field."
+        }
 
     session = await browser_manager.get_or_create_session()
     return await session.type_text(selector=selector, text=text, press_enter=press_enter)

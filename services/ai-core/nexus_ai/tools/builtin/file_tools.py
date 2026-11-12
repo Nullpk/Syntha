@@ -146,9 +146,10 @@ async def execute_read_file(args: Dict[str, Any], workspace_root: str = None) ->
     if not os.path.isfile(target_path):
         raise FileNotFoundError(f"File not found: {raw_path}")
     
+    from itertools import islice
     max_lines = int(args.get("max_lines", 1000))
     with open(target_path, "r", encoding="utf-8", errors="replace") as f:
-        lines = [f.readline() for _ in range(max_lines)]
+        lines = list(islice(f, max_lines))
         content = "".join(lines)
     
     return {
@@ -169,7 +170,8 @@ async def execute_write_file(args: Dict[str, Any], workspace_root: str = None) -
         raise ValueError("Missing 'path' or 'file_path' parameter")
     
     target_path = PermissionEngine.validate_path_within_workspace(raw_path, workspace_root)
-    if os.path.exists(target_path) and not overwrite:
+    existed_before = os.path.exists(target_path)
+    if existed_before and not overwrite:
         raise FileExistsError(f"File already exists and overwrite is False: {raw_path}")
     
     os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
@@ -179,7 +181,7 @@ async def execute_write_file(args: Dict[str, Any], workspace_root: str = None) -
     return {
         "path": target_path,
         "bytes_written": len(content.encode("utf-8")),
-        "created": not os.path.exists(target_path)
+        "created": not existed_before
     }
 
 async def execute_list_directory(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:

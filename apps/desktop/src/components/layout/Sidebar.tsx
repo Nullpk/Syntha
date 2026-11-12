@@ -97,10 +97,10 @@ export function Sidebar({
           {/* Top Logo / App Icon */}
           <button
             onClick={() => onSelectView('chat')}
-            className="w-8 h-8 rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] hover:border-[var(--accent-primary)]/40 flex items-center justify-center text-[var(--text-primary)] transition-all cursor-pointer shadow-sm group"
+            className="w-8 h-8 rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-strong)] hover:border-[var(--accent-primary)]/60 flex items-center justify-center text-[var(--text-primary)] transition-all cursor-pointer shadow-[0_0_12px_var(--accent-glow)] group"
             title="Nexus AI OS"
           >
-            <div className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] group-hover:scale-110 transition-transform" />
+            <div className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-primary)] group-hover:scale-110 transition-transform" />
           </button>
 
           <div className="w-6 h-px bg-[var(--border-subtle)] my-0.5" />
@@ -117,14 +117,14 @@ export function Sidebar({
                   className={cn(
                     'w-9 h-9 rounded-lg flex items-center justify-center transition-all cursor-pointer relative',
                     isActive
-                      ? 'bg-[var(--bg-active)] text-[var(--text-on-active)] shadow-xs'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-on-active)] shadow-xs border border-[var(--border-strong)]/60'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                   )}
                   title={item.label}
                 >
                   <Icon size={17} strokeWidth={isActive ? 2 : 1.75} />
                   {isActive && (
-                    <div className="absolute left-0 top-2 bottom-2 w-[3px] bg-[var(--accent-primary)] rounded-r-full" />
+                    <div className="absolute left-0 top-2 bottom-2 w-[3px] bg-[var(--accent-primary)] rounded-r-full shadow-[0_0_8px_var(--accent-primary)]" />
                   )}
                 </button>
               );
@@ -155,16 +155,16 @@ export function Sidebar({
             {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
           </button>
 
-          {/* User Initial Circle (NA as in screenshot) */}
+          {/* Workspace Identity Node */}
           <div
-            className="w-7 h-7 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--border-strong)] flex items-center justify-center text-[11px] font-semibold text-[var(--text-primary)] relative cursor-pointer hover:border-[var(--accent-primary)]/60 transition-colors shadow-xs"
-            title="Naqas (Nexus Workspace)"
+            className="w-7 h-7 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--border-strong)] flex items-center justify-center text-[10px] font-mono font-semibold text-[var(--text-primary)] relative cursor-pointer hover:border-[var(--accent-primary)]/60 transition-colors shadow-xs"
+            title={backendConnected ? 'Nexus Workspace (Connected)' : 'Nexus Workspace (Offline)'}
           >
-            NA
+            NX
             <span
               className={cn(
                 'absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[var(--bg-rail)]',
-                backendConnected ? 'bg-[var(--status-success)]' : 'bg-[var(--status-error)]'
+                backendConnected ? 'bg-[var(--status-success)] shadow-[0_0_6px_var(--status-success)]' : 'bg-[var(--status-error)]'
               )}
             />
           </div>

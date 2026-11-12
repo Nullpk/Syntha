@@ -141,6 +141,7 @@ class ApiClient {
 
       return await response.json();
     } catch (err: any) {
+      if (err?.name === 'AbortError') throw err;
       if (err instanceof ApiError) throw err;
       throw new ApiError(err.message || 'Network connection failed', 0, err);
     }
@@ -387,8 +388,13 @@ class ApiClient {
     return this.get(path);
   }
 
-  public async addMemory(fact: string, scope: string = 'personal', source: string = 'user'): Promise<any> {
-    return this.post('/memory/add', { fact, scope, source });
+  public async addMemory(
+    content: string,
+    scope: string = 'personal',
+    context?: string,
+    source: string = 'user'
+  ): Promise<any> {
+    return this.post('/memory/add', { content, scope, context, source });
   }
 
   public async deleteMemory(id: string): Promise<any> {
@@ -396,12 +402,12 @@ class ApiClient {
   }
 
   // RAG / Workspace
-  public async indexDirectory(path: string): Promise<any> {
-    return this.post('/rag/index', { path });
+  public async indexDirectory(directoryPath: string): Promise<any> {
+    return this.post('/rag/index', { directory_path: directoryPath });
   }
 
-  public async searchRag(query: string, top_k: number = 5): Promise<any> {
-    return this.post('/rag/search', { query, top_k });
+  public async searchRag(query: string, limit: number = 5): Promise<any> {
+    return this.post('/rag/search', { query, limit });
   }
 
   // The Forge (Autonomous Learning & Distillation)
@@ -415,6 +421,21 @@ class ApiClient {
 
   public async reviewForgeTrajectory(id: string, review: { status: string; training_approved: boolean; consent_eligible: boolean; outcome_evidence: string }): Promise<any> {
     return this.post(`/forge/trajectories/${encodeURIComponent(id)}/review`, review);
+  }
+
+  public async importForgeTrajectory(payload: {
+    objective: string;
+    model_identity?: string;
+    provenance?: string;
+    steps: Array<Record<string, unknown>>;
+    verification_passed?: boolean;
+    consent_eligible?: boolean;
+    training_approved?: boolean;
+    outcome_evidence?: string;
+    compile_skill?: boolean;
+    skill_domain?: string;
+  }): Promise<any> {
+    return this.post('/forge/trajectories/import', payload);
   }
 
   public async getForgeSkills(): Promise<any> {
@@ -494,12 +515,12 @@ class ApiClient {
     return this.delete(`/conversations/${id}`);
   }
 
-  public async sendMessage(convId: string, message: any): Promise<any> {
-    return this.post(`/conversations/${convId}/messages`, message);
-  }
-
-  public async agentChat(payload: any): Promise<any> {
-    return this.post('/agent/chat', payload);
+  public async agentChat(payload: any, signal?: AbortSignal): Promise<any> {
+    return this.request('/agent/chat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+      signal,
+    });
   }
 
   // Research Laboratory

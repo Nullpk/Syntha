@@ -95,8 +95,13 @@ class DiagnosticsCollector:
 
         mcp_status = {}
         if mcp_manager:
-            for s in mcp_manager.list_servers():
-                mcp_status[s.server_id] = s.status.value if hasattr(s.status, "value") else str(s.status)
+            servers = mcp_manager.get_servers_status() if hasattr(mcp_manager, "get_servers_status") else []
+            for s in servers:
+                if isinstance(s, dict):
+                    sid = s.get("server_id") or s.get("id") or "unknown"
+                    mcp_status[sid] = s.get("status", "unknown")
+                else:
+                    mcp_status[s.server_id] = s.status.value if hasattr(s.status, "value") else str(s.status)
 
         active_tasks_count = 0
         if task_orchestrator:

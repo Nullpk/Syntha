@@ -25,10 +25,10 @@ class ClaudeProvider(LLMProvider):
 
     async def list_models(self) -> List[Dict[str, Any]]:
         return [
-            {"id": "claude-3-7-sonnet-20250219", "name": "Claude 3.7 Sonnet (Hybrid Reasoning Flagship)", "provider": self.id},
+            {"id": "claude-sonnet-4-20250514", "name": "Claude Sonnet 4 (Flagship)", "provider": self.id},
+            {"id": "claude-3-7-sonnet-20250219", "name": "Claude 3.7 Sonnet (Hybrid Reasoning)", "provider": self.id},
             {"id": "claude-3-5-sonnet-20241022", "name": "Claude 3.5 Sonnet v2", "provider": self.id},
             {"id": "claude-3-5-haiku-20241022", "name": "Claude 3.5 Haiku (Fast)", "provider": self.id},
-            {"id": "claude-3-opus-20240229", "name": "Claude 3 Opus", "provider": self.id},
         ]
 
     async def _call_claude_cli(self, prompt: str) -> str:
@@ -103,11 +103,10 @@ class ClaudeProvider(LLMProvider):
             except Exception as e:
                 print(f"[ClaudeProvider] CLI call failed: {e}")
 
-        # 3. Demo Mock response if neither is configured
-        last_msg = user_messages[-1]["content"] if user_messages else ""
+        # 3. Return explicit error if neither API key nor Claude CLI is configured
         return ChatResponse(
-            content=f"[Claude Teacher Simulated]: Solved query: '{last_msg}'. (Set ANTHROPIC_API_KEY or install 'claude' CLI in Settings to activate live responses).",
-            model="mock-claude-3.5-sonnet",
+            content="⚠️ Claude API key is not configured and 'claude' CLI was not found. Add ANTHROPIC_API_KEY in Settings to activate live responses.",
+            model="error",
             usage=None
         )
 

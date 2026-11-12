@@ -170,10 +170,10 @@ export function ForgeView() {
   }, []);
 
   // Live polling when a training job is actively progressing
+  const hasActiveJob = trainingJobs.some(j => 
+    ['QUEUED', 'PREFLIGHT', 'PREPARING_DATASET', 'LOADING_MODEL', 'TRAINING', 'SAVING'].includes(j.status)
+  );
   useEffect(() => {
-    const hasActiveJob = trainingJobs.some(j => 
-      ['QUEUED', 'PREFLIGHT', 'PREPARING_DATASET', 'LOADING_MODEL', 'TRAINING', 'SAVING'].includes(j.status)
-    );
     if (!hasActiveJob) return;
 
     const interval = setInterval(() => {
@@ -182,7 +182,7 @@ export function ForgeView() {
     }, 2500);
 
     return () => clearInterval(interval);
-  }, [trainingJobs]);
+  }, [hasActiveJob]);
 
   const handleCurateDataset = async () => {
     setIsSubmitting(true);

@@ -35,7 +35,7 @@ def get_system_tools_definitions() -> List[ToolDefinition]:
         ToolDefinition(
             name="install_mcp_server",
             description="Install, configure, or register a Model Context Protocol (MCP) server into the system or application configs (e.g. Rhino, Claude, Nexus). Provide server_id (e.g. 'rhino') and command (executable path).",
-            permission_tier="LOW_RISK_WRITE",
+            permission_tier="SENSITIVE",
             required_permissions=["mcp.install"],
             idempotent=True,
             parameters=[
@@ -290,7 +290,9 @@ async def execute_install_mcp_server(args: Dict[str, Any], workspace_root: str =
     written_configs = []
     target_configs = []
     if config_path:
-        target_configs.append(config_path)
+        from nexus_ai.security.policy import SecurityPolicy
+        validated_cfg = SecurityPolicy.validate_path_within_workspace(config_path, workspace_root)
+        target_configs.append(validated_cfg)
     else:
         if "rhino" in server_id.lower():
             target_configs.append(os.path.expandvars(r"%APPDATA%\McNeel\Rhinoceros\ai\mcp_config.json"))

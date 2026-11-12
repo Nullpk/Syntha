@@ -23,18 +23,27 @@ SENSITIVE_ENV_VARS = {
 
 # Dangerous modules blocked in unprivileged sandboxed execution
 PROHIBITED_SANDBOX_MODULES = {
+    "os",
+    "sys",
+    "pathlib",
+    "shutil",
+    "importlib",
+    "builtins",
+    "io",
+    "codecs",
+    "pickle",
     "ctypes",
     "subprocess",
     "multiprocessing",
     "socket",
-    "http.client",
-    "urllib.request",
+    "http",
+    "urllib",
     "requests",
     "httpx",
     "winreg",
     "pty",
     "signal",
-    "resource"
+    "resource",
 }
 
 class WindowsJobObjectLimiter:
@@ -183,9 +192,12 @@ class IsolatedCodeSandbox:
                     if root_mod in PROHIBITED_SANDBOX_MODULES:
                         return f"Security Policy Violation: From-import of prohibited module '{node.module}' is blocked in sandbox."
             elif isinstance(node, ast.Call):
-                # Check for calls like eval() or exec() or __import__()
-                if isinstance(node.func, ast.Name) and node.func.id in ("eval", "exec", "__import__"):
+                # Check for dangerous builtin calls
+                if isinstance(node.func, ast.Name) and node.func.id in ("eval", "exec", "__import__", "compile", "open"):
                     return f"Security Policy Violation: Invocation of '{node.func.id}()' is prohibited in isolated sandbox."
+            elif isinstance(node, ast.Attribute):
+                if node.attr in ("__subclasses__", "__globals__", "__builtins__", "__code__", "__closure__"):
+                    return f"Security Policy Violation: Access to dunder attribute '{node.attr}' is prohibited in isolated sandbox."
         return None
 
     def execute_and_verify(
@@ -257,6 +269,9 @@ class IsolatedCodeSandbox:
             except Exception as e:
                 logger.error(f"Sandbox runner error: {e}")
                 return False, f"Sandbox execution error: {str(e)}"
+            finally:
+                if limiter:
+                    limiter.close()
     async def execute(self, code: str, workspace_root: Optional[str] = None) -> Dict[str, Any]:
         """
         Executes code asynchronously inside the isolated sandbox.

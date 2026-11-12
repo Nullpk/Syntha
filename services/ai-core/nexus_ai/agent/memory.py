@@ -220,8 +220,13 @@ class MemoryManager:
         return self.search_memory(query="", scope=scope, limit=1000)
 
     async def extract_and_store_graph(self, text: str, llm: Any) -> Dict[str, Any]:
+        from nexus_ai.providers.base import ChatMessage, ChatRequest
         prompt = f"Extract knowledge graph entities and relationships from this text as JSON:\n{text}"
-        res = await llm.generate(prompt)
+        if hasattr(llm, "generate"):
+            res = await llm.generate(prompt)
+        else:
+            resp = await llm.chat(ChatRequest(model="default", messages=[ChatMessage(role="user", content=prompt)]))
+            res = resp.content if hasattr(resp, "content") else str(resp)
         
         import json
         clean_res = res.strip()

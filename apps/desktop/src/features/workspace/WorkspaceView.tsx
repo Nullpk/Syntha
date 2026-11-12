@@ -29,7 +29,8 @@ export function WorkspaceView() {
     setIndexStatus('Indexing local files into ChromaDB vector store...');
     try {
       const data = await api.indexDirectory(directoryPath.trim());
-      setIndexStatus(`Successfully indexed ${data?.indexed_count || 'all'} files into vector store.`);
+      const count = data?.chunks_indexed ?? data?.indexed_count ?? 'all';
+      setIndexStatus(`Successfully indexed ${count} chunks into vector store.`);
     } catch (e: any) {
       setIndexStatus(e.message || 'Indexing encountered an error. Check directory path.');
     } finally {

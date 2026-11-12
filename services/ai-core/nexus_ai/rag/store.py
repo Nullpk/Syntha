@@ -11,27 +11,26 @@ class VectorStore:
         # We use a default collection for projects
         self.collection = self.client.get_or_create_collection(name="nexus_projects")
 
-    def add_chunks(self, chunks: List[DocumentChunk]):
+    def add_chunks(self, chunks: List[DocumentChunk], batch_size: int = 1000):
         if not chunks:
             return
             
-        ids = [chunk.id for chunk in chunks]
-        documents = [chunk.content for chunk in chunks]
-        metadatas = [chunk.metadata for chunk in chunks]
-        
-        self.collection.upsert(
-            ids=ids,
-            documents=documents,
-            metadatas=metadatas
-        )
+        for i in range(0, len(chunks), batch_size):
+            batch = chunks[i:i + batch_size]
+            self.collection.upsert(
+                ids=[chunk.id for chunk in batch],
+                documents=[chunk.content for chunk in batch],
+                metadatas=[chunk.metadata for chunk in batch]
+            )
 
     def search(self, query: str, limit: int = 5, where_filter: Dict[str, Any] = None) -> List[Dict[str, Any]]:
         try:
-            if self.collection.count() == 0:
+            count = self.collection.count()
+            if count == 0:
                 return []
             results = self.collection.query(
                 query_texts=[query],
-                n_results=limit,
+                n_results=min(max(1, limit), count),
                 where=where_filter
             )
             
@@ -50,9 +49,13 @@ class VectorStore:
             print(f"[VectorStore] search notice: {e}")
             return []
 
-    def ingest_directory(self, directory_path: str, extensions: List[str] = [".md", ".txt", ".py", ".ts", ".js", ".rs"]):
+    def ingest_directory(self, directory_path: str, extensions: List[str] = None):
+        if extensions is None:
+            extensions = [".md", ".txt", ".py", ".ts", ".js", ".rs"]
+        ignore_dirs = {"node_modules", ".git", "venv", ".venv", "__pycache__", "target", "dist"}
         chunks = []
-        for root, _, files in os.walk(directory_path):
+        for root, dirs, files in os.walk(directory_path):
+            dirs[:] = [d for d in dirs if d not in ignore_dirs]
             for file in files:
                 if any(file.endswith(ext) for ext in extensions):
                     filepath = os.path.join(root, file)

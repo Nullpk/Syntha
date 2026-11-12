@@ -418,7 +418,7 @@ export default function App() {
             role: m.role,
             content: m.content
           }))
-      });
+      }, controller.signal);
 
       const assistantMsg: ChatMessage = {
         id: `asst-${Date.now()}`,
@@ -625,12 +625,13 @@ export default function App() {
 
   // Toggle Vision
   const handleToggleVision = async () => {
+    const nextEnabled = !isVisionActive;
     try {
-      await invoke('toggle_vision');
-      setIsVisionActive((prev) => !prev);
+      await invoke('toggle_vision', { enabled: nextEnabled });
+      setIsVisionActive(nextEnabled);
     } catch (e) {
       // In web browser dev preview, toggle state gracefully
-      setIsVisionActive((prev) => !prev);
+      setIsVisionActive(nextEnabled);
     }
   };
 

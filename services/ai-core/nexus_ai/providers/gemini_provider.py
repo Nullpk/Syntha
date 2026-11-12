@@ -25,25 +25,25 @@ class GeminiProvider(LLMProvider):
 
     async def list_models(self) -> List[Dict[str, Any]]:
         return [
-            {"id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash Lite (High Availability & Fast)", "provider": self.id},
-            {"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash (Autonomous Agents & Reasoning)", "provider": self.id},
-            {"id": "gemini-4-argon", "name": "Gemini 4 Argon (Frontier Teacher Intelligence)", "provider": self.id},
+            {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash (High Availability & Fast)", "provider": self.id},
+            {"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro (Frontier Teacher Intelligence)", "provider": self.id},
+            {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash (Fast Multimodal)", "provider": self.id},
             {"id": "gemini-flash-latest", "name": "Gemini Flash Latest", "provider": self.id},
             {"id": "gemini-pro-latest", "name": "Gemini Pro Latest", "provider": self.id},
         ]
 
     def _clean_model_name(self, model: str) -> str:
         if not model or model in ("default", "nullpk", "openai", "claude", "gemini", "mock-gpt"):
-            return "gemini-3.5-flash-lite"
+            return "gemini-2.5-flash"
         if model.startswith("gpt-"):
-            return "gemini-3.5-flash-lite"
+            return "gemini-2.5-flash"
         return model
 
     def _get_candidate_cascade(self, primary_model: str) -> List[str]:
         cleaned = self._clean_model_name(primary_model)
         candidates = [cleaned]
         # Always have reliable high-availability models in the fallback cascade
-        fallback_pool = ["gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-flash-latest"]
+        fallback_pool = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
         for fb in fallback_pool:
             if fb not in candidates:
                 candidates.append(fb)
@@ -79,11 +79,16 @@ class GeminiProvider(LLMProvider):
                 if idx > 0:
                     print(f"[GeminiProvider] Auto-cascading to fallback model '{model_name}'...")
                 
+                create_kwargs: Dict[str, Any] = {
+                    "model": model_name,
+                    "messages": messages,
+                    "max_tokens": request.max_tokens,
+                    "stream": False,
+                }
+                if request.temperature is not None:
+                    create_kwargs["temperature"] = request.temperature
                 response = await (self.client.with_options(max_retries=0) if single_attempt else self.client).chat.completions.create(
-                    model=model_name,
-                    messages=messages,
-                    max_tokens=request.max_tokens,
-                    stream=False
+                    **create_kwargs
                 )
                 
                 clean_usage = None
@@ -96,10 +101,12 @@ class GeminiProvider(LLMProvider):
                 
                 model_label = response.model or model_name
                 content = response.choices[0].message.content or ""
+                is_structured = bool((request.metadata or {}).get("response_format"))
                 if idx > 0:
                     model_label = f"{model_label} (Auto-Fallback)"
-                    reason = "rate limit / daily free quota exhaustion" if ("429" in last_error or "quota" in last_error.lower()) else "temporary service unavailability"
-                    content = f"> ℹ️ *Note: Primary model `{candidates[0]}` reached Google API {reason}. Nexus automatically failed over to `{model_name}` to maintain uninterrupted service.*\n\n{content}"
+                    if not is_structured:
+                        reason = "rate limit / daily free quota exhaustion" if ("429" in last_error or "quota" in last_error.lower()) else "temporary service unavailability"
+                        content = f"> ℹ️ *Note: Primary model `{candidates[0]}` reached Google API {reason}. Nexus automatically failed over to `{model_name}` to maintain uninterrupted service.*\n\n{content}"
 
                 return ChatResponse(
                     content=content,

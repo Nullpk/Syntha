@@ -1,7 +1,9 @@
 import os
 import sys
+import json
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 
 if sys.platform == "win32":
     asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
@@ -23,7 +25,7 @@ if os.path.exists(_env_path):
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse, JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 from nexus_ai.providers.base import ChatRequest, ChatResponse
 from nexus_ai.providers.openai_provider import OpenAIProvider
 from nexus_ai.providers.claude_provider import ClaudeProvider
@@ -32,7 +34,7 @@ from nexus_ai.providers.artbloom_provider import ArtbloomProvider
 from nexus_ai.providers.gemini_provider import GeminiProvider
 from nexus_ai.providers.nullpk_provider import NullpkProvider
 from nexus_ai.rag.store import VectorStore
-from nexus_ai.mcp.manager import MCPManager
+from nexus_ai.mcp.manager import mcp_manager
 from nexus_ai.agent.memory import MemoryManager
 from nexus_ai.agent.router import IntelligenceRouter
 from nexus_ai.agent.planner import TaskPlanner
@@ -51,7 +53,27 @@ from typing import List, Dict, Any, Optional
 
 from fastapi.middleware.cors import CORSMiddleware
 
-app = FastAPI(title="Nexus AI Core", version="0.1.0")
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    try:
+        from nexus_ai.agent.runtime import agent_runtime
+        recovered = await agent_runtime.recover_interrupted_tasks()
+        if recovered:
+            print(f"[Startup] Reconciled {len(recovered)} interrupted agent task(s) into safe paused state.")
+    except Exception as e:
+        print(f"[Startup] Task reconciliation notice: {e}")
+    try:
+        asyncio.create_task(mcp_manager.auto_connect_saved())
+    except Exception as e:
+        print(f"[Startup] MCP auto-connect notice: {e}")
+    yield
+    from nexus_ai.agent.runtime import agent_runtime
+    from nexus_ai.providers.inference_queue import local_inference_queue
+    await agent_runtime.shutdown()
+    await mcp_manager.stop_all()
+    await asyncio.to_thread(local_inference_queue.shutdown)
+
+app = FastAPI(title="Nexus AI Core", version="0.1.0", lifespan=lifespan)
 
 # Security Middleware: Loopback validation, DNS rebinding protection, and Token auth
 @app.middleware("http")
@@ -60,8 +82,12 @@ async def security_middleware(request: Request, call_next):
     if request.method == "OPTIONS":
         return await call_next(request)
 
-    # 1. Host Validation (prevent DNS rebinding)
-    host = request.headers.get("host", "").split(":")[0].lower()
+    # 1. Host Validation (prevent DNS rebinding, handle IPv6 bracketed hosts)
+    raw_host = request.headers.get("host", "").strip().lower()
+    if raw_host.startswith("["):
+        host = raw_host[1:].split("]", 1)[0]
+    else:
+        host = raw_host.split(":", 1)[0]
     if host not in {"127.0.0.1", "localhost", "::1", "testserver"}:
         return JSONResponse(status_code=403, content={"detail": f"Forbidden: Host '{host}' is not an authorized loopback address."})
 
@@ -112,7 +138,6 @@ providers = {
 
 
 vector_store = VectorStore()
-mcp_manager = MCPManager()
 memory_manager = MemoryManager()
 from nexus_ai.agent.pending_search import PendingSearchStore
 pending_search_store = PendingSearchStore(os.path.join(os.path.dirname(conversation_store.db_path), 'nexus_ai_pending_search.db'))
@@ -323,30 +348,9 @@ async def search_rag(request: SearchRequest):
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
-@app.on_event("startup")
-async def startup_event():
-    try:
-        from nexus_ai.agent.runtime import agent_runtime
-        recovered = await agent_runtime.recover_interrupted_tasks()
-        if recovered:
-            print(f"[Startup] Reconciled {len(recovered)} interrupted agent task(s) into safe paused state.")
-    except Exception as e:
-        print(f"[Startup] Task reconciliation notice: {e}")
-    try:
-        asyncio.create_task(mcp_manager.auto_connect_saved())
-    except Exception as e:
-        print(f"[Startup] MCP auto-connect notice: {e}")
-
 @app.get("/mcp/servers")
 async def mcp_servers():
     return {"servers": mcp_manager.get_servers_status()}
-
-@app.on_event("shutdown")
-async def shutdown_agent_runtime():
-    from nexus_ai.agent.runtime import agent_runtime
-    from nexus_ai.providers.inference_queue import local_inference_queue
-    await agent_runtime.shutdown()
-    await asyncio.to_thread(local_inference_queue.shutdown)
 
 @app.post("/mcp/connect")
 async def mcp_connect(request: MCPConnectRequest):
@@ -454,10 +458,6 @@ async def add_memory(request: MemoryFactRequest):
 async def get_memory(query: str = None):
     facts = memory_manager.get_relevant_facts(query)
     return {"facts": facts}
-
-@app.get("/health")
-async def health_check():
-    return {"status": "ok", "app": "Nexus AI Core", "version": "0.1.0"}
 
 @app.post("/agent/route/preview")
 async def preview_agent_route(request: AgentChatRequest):
@@ -820,14 +820,6 @@ async def computer_action(request: ComputerRequest):
         return result
     raise HTTPException(status_code=400, detail="Unknown computer action")
 
-@app.get("/forge/stats")
-async def get_forge_stats():
-    try:
-        stats = forge.get_stats()
-        return stats
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
 from nexus_ai.forge.trajectories import trajectory_recorder
 from nexus_ai.forge.dataset import dataset_curator
 from nexus_ai.forge.skill_compiler import skill_compiler, skill_registry
@@ -838,14 +830,6 @@ class CompileSkillRequest(BaseModel):
     trajectory_id: str
     skill_id: Optional[str] = None
     domain: str = "general"
-
-@app.get("/forge/trajectories")
-async def list_forge_trajectories(limit: int = 50):
-    return {"trajectories": [t.dict() for t in trajectory_recorder.list_trajectories(limit=limit)]}
-
-@app.get("/forge/skills")
-async def list_forge_skills():
-    return {"skills": [s.dict() for s in skill_registry.list_skills()]}
 
 @app.post("/forge/skills/compile")
 async def compile_forge_skill(req: CompileSkillRequest):
@@ -979,21 +963,36 @@ async def stream_task_events(task_id: str, since_seq: int = 0):
     from nexus_ai.agent.events import event_bus
 
     async def event_generator():
-        # 1. Replay historical events
-        history = event_bus.get_events(task_id, since_seq=since_seq)
-        for evt in history:
-            data = evt.model_dump() if hasattr(evt, 'model_dump') else evt.dict()
-            yield f"data: {json.dumps(data)}\n\n"
-
-        # 2. Subscribe for real-time events
+        from nexus_ai.agent.runtime import agent_runtime
+        # Subscribe before replaying history so no events are missed across the boundary
         q = event_bus.subscribe_task_queue(task_id)
+        seen_seqs = set()
+        terminal_types = {"task_completed", "task_failed", "task_cancelled"}
         try:
+            # 1. Replay historical events
+            history = event_bus.get_events(task_id, since_seq=since_seq)
+            for evt in history:
+                seen_seqs.add(getattr(evt, "seq", None))
+                data = evt.model_dump() if hasattr(evt, 'model_dump') else evt.dict()
+                yield f"data: {json.dumps(data)}\n\n"
+                if evt.event_type in terminal_types:
+                    return
+
+            task_obj = agent_runtime.get_task(task_id)
+            if task_obj and getattr(task_obj.status, "value", str(task_obj.status)) in ("COMPLETED", "FAILED", "CANCELLED"):
+                return
+
+            # 2. Stream real-time events
             while True:
                 try:
                     evt = await asyncio.wait_for(q.get(), timeout=20.0)
+                    seq = getattr(evt, "seq", None)
+                    if seq is not None and seq in seen_seqs:
+                        continue
+                    seen_seqs.add(seq)
                     data = evt.model_dump() if hasattr(evt, 'model_dump') else evt.dict()
                     yield f"data: {json.dumps(data)}\n\n"
-                    if evt.event_type in ("task_completed", "task_failed", "task_cancelled"):
+                    if evt.event_type in terminal_types:
                         break
                 except asyncio.TimeoutError:
                     # Heartbeat
@@ -1248,6 +1247,40 @@ class TrajectoryReviewRequest(BaseModel):
     consent_eligible: bool = False
     outcome_evidence: Optional[str] = None
 
+class TrajectoryImportRequest(BaseModel):
+    objective: str
+    model_identity: str = "external-teacher"
+    provenance: str = "cloud_teacher"
+    steps: List[Dict[str, Any]]
+    verification_passed: bool = True
+    consent_eligible: bool = True
+    training_approved: bool = True
+    outcome_evidence: Optional[str] = None
+    compile_skill: bool = False
+    skill_domain: str = "general"
+
+@app.post("/forge/trajectories/import")
+async def import_forge_trajectory(req: TrajectoryImportRequest):
+    traj = trajectory_recorder.record_trajectory(
+        objective=req.objective,
+        model_identity=req.model_identity,
+        steps=req.steps,
+        provenance=req.provenance,
+        verification_passed=req.verification_passed,
+        consent_eligible=req.consent_eligible,
+        training_approved=req.training_approved,
+        outcome_evidence=req.outcome_evidence,
+    )
+    compiled_skill = None
+    if req.compile_skill and req.verification_passed:
+        skill = skill_compiler.compile_trajectory_to_skill(traj, domain=req.skill_domain)
+        compiled_skill = skill.model_dump() if hasattr(skill, "model_dump") else skill.dict()
+    return {
+        "status": "imported",
+        "trajectory": traj.model_dump() if hasattr(traj, "model_dump") else traj.dict(),
+        "compiled_skill": compiled_skill,
+    }
+
 @app.post("/forge/trajectories/{trajectory_id}/review")
 async def review_forge_trajectory(trajectory_id: str, req: TrajectoryReviewRequest):
     traj = trajectory_recorder.get_trajectory(trajectory_id)
@@ -1320,13 +1353,12 @@ async def execute_forge_skill(skill_id: str, req: SkillExecuteRequest):
     }
 
 class CurateDatasetRequest(BaseModel):
+    model_config = ConfigDict(extra="allow")
+
     train_split_ratio: float = Field(default=0.8, gt=0, lt=1)
     min_success_rate: float = 1.0
     min_score: Optional[float] = None
     max_examples: Optional[int] = None
-
-    class Config:
-        extra = "allow"
 
 @app.get("/forge/dataset/preview")
 async def preview_dataset_endpoint():
@@ -1468,17 +1500,19 @@ from nexus_ai.intelligence.diagnostics import diagnostics_collector
 
 @app.get("/diagnostics/health")
 async def get_diagnostics_health():
+    from nexus_ai.agent.runtime import agent_runtime
     return diagnostics_collector.get_system_health(
         mcp_manager=mcp_manager,
-        task_orchestrator=task_orchestrator,
+        task_orchestrator=agent_runtime,
         training_trainer=finetuning_trainer
-    ).dict()
+    ).model_dump()
 
 @app.get("/diagnostics/export")
 async def export_support_bundle():
+    from nexus_ai.agent.runtime import agent_runtime
     return diagnostics_collector.generate_support_bundle(
         mcp_manager=mcp_manager,
-        task_orchestrator=task_orchestrator,
+        task_orchestrator=agent_runtime,
         training_trainer=finetuning_trainer
     )
 

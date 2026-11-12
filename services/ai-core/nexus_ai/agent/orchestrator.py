@@ -444,12 +444,7 @@ class AgentOrchestrator:
 
         matching = [a for a in task.pending_approvals if a.id == approval_id]
         if not matching:
-            if task.status in (TaskStatus.COMPLETED, TaskStatus.RUNNING) or not task.pending_approvals:
-                return task
-            if task.pending_approvals:
-                matching = [task.pending_approvals[0]]
-            else:
-                return task
+            return task
         
         req = matching[0]
         req.status = "APPROVED" if approved else "REJECTED"

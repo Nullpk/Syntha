@@ -8,9 +8,8 @@ anthropic
 google-genai
 llama-cpp-python
 chromadb
-pytest
-ruff
-mypy
+httpx
+cryptography
 playwright
 python-multipart
 psutil

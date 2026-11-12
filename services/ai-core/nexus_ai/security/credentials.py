@@ -161,7 +161,7 @@ class CredentialManager:
         try:
             if os.path.exists(path):
                 size = os.path.getsize(path)
-                with open(path, "ba+", buffering=0) as f:
+                with open(path, "r+b", buffering=0) as f:
                     f.seek(0)
                     f.write(b"\x00" * max(size, 1024))
                     f.flush()

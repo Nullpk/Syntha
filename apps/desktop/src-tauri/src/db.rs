@@ -10,11 +10,15 @@ pub async fn init_db(app_dir: &PathBuf) -> Result<SqlitePool, sqlx::Error> {
     }
 
     // In Windows, formatting path requires standardizing slashes, or using standard URL format
-    let database_url = format!("sqlite:{}", db_path.to_str().unwrap().replace("\\", "/"));
+    let database_url = format!("sqlite:{}", db_path.to_string_lossy().replace("\\", "/"));
 
     let pool = SqlitePoolOptions::new()
         .max_connections(5)
         .connect(&database_url)
+        .await?;
+
+    sqlx::query("PRAGMA foreign_keys = ON;")
+        .execute(&pool)
         .await?;
 
     // Create initial schema

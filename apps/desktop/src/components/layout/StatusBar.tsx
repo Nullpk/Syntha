@@ -24,25 +24,29 @@ export function StatusBar({
   gpuAvailable
 }: StatusBarProps) {
   return (
-    <footer className="h-6 bg-[var(--bg-sidebar)] border-t border-[var(--border-subtle)] px-3 flex items-center justify-between text-[11px] text-[var(--text-muted)] select-none shrink-0 z-10">
-      <div className="flex items-center gap-4">
+    <footer className="h-6 bg-[var(--bg-rail)] border-t border-[var(--border-subtle)] px-3 flex items-center justify-between text-[11px] text-[var(--text-muted)] select-none shrink-0 z-10 tabular-nums">
+      <div className="flex items-center gap-3">
         {/* Backend health */}
         <div className="flex items-center gap-1.5">
           <span
             className={`w-1.5 h-1.5 rounded-full ${
-              backendConnected ? 'bg-[var(--status-success)]' : 'bg-[var(--status-error)]'
+              backendConnected
+                ? 'bg-[var(--status-success)] shadow-[0_0_6px_var(--status-success)]'
+                : 'bg-[var(--status-error)]'
             }`}
           />
-          <span className="font-mono text-[10px]">
-            {backendConnected ? '127.0.0.1:8000' : 'Disconnected'}
+          <span className="font-mono text-[10px] text-[var(--text-secondary)]">
+            {backendConnected ? 'Core Online' : 'Disconnected'}
           </span>
         </div>
 
+        <span className="text-[var(--border-strong)]">|</span>
+
         {/* Local model */}
-        <div className="flex items-center gap-1">
-          <Cpu size={12} className="text-[var(--text-muted)]" />
+        <div className="flex items-center gap-1.5">
+          <Cpu size={11} className="text-[var(--accent-primary)]" />
           <span className="font-mono text-[10px] text-[var(--text-secondary)]">{activeModel}</span>
-          <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-muted)]">8k ctx</span>
+          <span className="text-[9px] font-mono px-1 py-0.2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)]">8k ctx</span>
         </div>
 
         {/* Dynamic GPU Hardware Indicator */}

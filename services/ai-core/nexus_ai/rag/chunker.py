@@ -6,15 +6,20 @@ class DocumentChunk:
     def __init__(self, content: str, metadata: Dict[str, Any]):
         self.content = content
         self.metadata = metadata
-        self.id = hashlib.md5(content.encode()).hexdigest()
+        src = str(metadata.get("source", ""))
+        start = str(metadata.get("start", 0))
+        self.id = hashlib.md5(f"{src}:{start}:{content}".encode("utf-8")).hexdigest()
 
 def chunk_text(text: str, source: str, chunk_size: int = 1000, overlap: int = 200) -> List[DocumentChunk]:
+    if chunk_size <= 0:
+        raise ValueError("chunk_size must be positive")
+    overlap = max(0, min(overlap, chunk_size - 1))
     chunks = []
     start = 0
     text_length = len(text)
 
     while start < text_length:
-        end = start + chunk_size
+        end = min(start + chunk_size, text_length)
         chunk_content = text[start:end]
         
         # Adjust to nearest space if possible to avoid word splitting
@@ -33,7 +38,10 @@ def chunk_text(text: str, source: str, chunk_size: int = 1000, overlap: int = 20
             }
         )
         chunks.append(chunk)
-        start = end - overlap
+        if end >= text_length:
+            break
+        next_start = end - overlap
+        start = next_start if next_start > start else end
 
     return chunks
 

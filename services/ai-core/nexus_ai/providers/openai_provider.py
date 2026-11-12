@@ -29,15 +29,11 @@ class OpenAIProvider(LLMProvider):
         return "OpenAI / ChatGPT Plus"
 
     async def list_models(self) -> List[Dict[str, Any]]:
-        # Active ChatGPT lineup (GPT-6.1 Sol generation)
         chatgpt_active_lineup = [
-            {"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol (Default / Flagship)", "provider": self.id},
-            {"id": "gpt-6-astra", "name": "GPT-6 Astra (Frontier Reasoning)", "provider": self.id},
-            {"id": "gpt-6-sol", "name": "GPT-6 Sol (High Speed Multimodal)", "provider": self.id},
-            {"id": "gpt-6-luna", "name": "GPT-6 Luna (Lightweight Efficient)", "provider": self.id},
-            {"id": "gpt-5.6-sol", "name": "GPT-5.6 Sol", "provider": self.id},
-            {"id": "gpt-5.6-terra", "name": "GPT-5.6 Terra", "provider": self.id},
-            {"id": "gpt-5.6-luna", "name": "GPT-5.6 Luna", "provider": self.id},
+            {"id": "gpt-4o", "name": "GPT-4o (Default / Flagship)", "provider": self.id},
+            {"id": "gpt-4.1", "name": "GPT-4.1 (Coding & Tool Use)", "provider": self.id},
+            {"id": "gpt-4.1-mini", "name": "GPT-4.1 Mini (Fast)", "provider": self.id},
+            {"id": "gpt-4o-mini", "name": "GPT-4o Mini (Lightweight)", "provider": self.id},
             {"id": "o3-mini", "name": "o3-mini (High-Reasoning & Coding)", "provider": self.id},
             {"id": "o1", "name": "o1 (Reasoning)", "provider": self.id},
         ]
@@ -72,7 +68,7 @@ class OpenAIProvider(LLMProvider):
             "Accept": "text/event-stream"
         }
         prompt = "\n".join([f"{m.role}: {m.content}" for m in request.messages])
-        chosen_model = request.model if (request.model and request.model != "default") else "gpt-6.1-sol"
+        chosen_model = request.model if (request.model and request.model != "default") else "gpt-4o"
         payload = {
             "action": "next",
             "messages": [
@@ -116,8 +112,8 @@ class OpenAIProvider(LLMProvider):
             return f"⚠️ Connection error to ChatGPT Web: {str(e)}"
 
     async def chat(self, request: ChatRequest) -> ChatResponse:
-        model_name = request.model if (request.model and request.model not in ("default", "nullpk", "openai")) else "gpt-6.1-sol"
-        is_reasoning_model = any(k in model_name for k in ["o1", "o3", "o3-mini", "astra"])
+        model_name = request.model if (request.model and request.model not in ("default", "nullpk", "openai")) else "gpt-4o"
+        is_reasoning_model = any(k in model_name for k in ["o1", "o3", "o3-mini"])
 
         if not self.api_key:
             import asyncio
@@ -133,7 +129,7 @@ class OpenAIProvider(LLMProvider):
         if self.client:
             try:
                 kwargs: Dict[str, Any] = {
-                    "model": model_name if not is_reasoning_model else "gpt-4o",
+                    "model": model_name,
                     "messages": [{"role": m.role, "content": m.content} for m in request.messages],
                 }
                 if is_reasoning_model:
@@ -167,8 +163,8 @@ class OpenAIProvider(LLMProvider):
         return ChatResponse(content="Error: Could not reach OpenAI or ChatGPT Plus.", model="error")
 
     async def stream_chat(self, request: ChatRequest) -> AsyncIterable[str]:
-        model_name = request.model if (request.model and request.model not in ("default", "nullpk", "openai")) else "gpt-6.1-sol"
-        is_reasoning_model = any(k in model_name for k in ["o1", "o3", "o3-mini", "astra"])
+        model_name = request.model if (request.model and request.model not in ("default", "nullpk", "openai")) else "gpt-4o"
+        is_reasoning_model = any(k in model_name for k in ["o1", "o3", "o3-mini"])
 
         if self.is_session_token:
             content = await self._call_chatgpt_web(request)

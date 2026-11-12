@@ -31,6 +31,11 @@
   --accent-hover: #1d4ed8;
   --accent-subtle: rgba(37, 99, 235, 0.08);
   --accent-border: rgba(37, 99, 235, 0.24);
+  --accent-glow: rgba(37, 99, 235, 0.16);
+  --bg-glass: rgba(255, 255, 255, 0.82);
+  --border-glass: rgba(0, 0, 0, 0.08);
+  --surface-highlight: rgba(255, 255, 255, 0.8);
+  --grid-line: rgba(0, 0, 0, 0.035);
 
   --status-success: #16a34a;
   --status-success-bg: rgba(22, 163, 74, 0.08);
@@ -62,36 +67,41 @@
 }
 
 [data-theme="dark"], body.dark {
-  --bg-main: #0c0d0e;
-  --bg-sidebar: #141416;
-  --bg-rail: #0f1011;
-  --bg-surface: #18191c;
-  --bg-surface-elevated: #202125;
-  --bg-card: #18191c;
-  --bg-app: #0c0d0e;
+  --bg-main: #090a0d;
+  --bg-sidebar: #111318;
+  --bg-rail: #0d0f13;
+  --bg-surface: #15181e;
+  --bg-surface-elevated: #1b1f27;
+  --bg-card: #15181e;
+  --bg-app: #090a0d;
   --bg-hover: rgba(255, 255, 255, 0.055);
-  --bg-active: #27282d;
+  --bg-active: #222631;
   --bg-subtle: rgba(255, 255, 255, 0.04);
-  --bg-elevated: #202125;
+  --bg-elevated: #1b1f27;
+  --bg-glass: rgba(15, 17, 23, 0.82);
+  --border-glass: rgba(255, 255, 255, 0.08);
+  --surface-highlight: rgba(255, 255, 255, 0.045);
+  --grid-line: rgba(255, 255, 255, 0.03);
   
-  --border-subtle: #242529;
-  --border-strong: #323338;
+  --border-subtle: #222631;
+  --border-strong: #2f3545;
   
   --text-primary: #f3f4f6;
   --text-secondary: #9ca3af;
   --text-muted: #6b7280;
-  --text-inverse: #0c0d0e;
+  --text-inverse: #090a0d;
   --text-on-active: #ffffff;
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 16px rgba(0, 0, 0, 0.6);
-  --shadow-lg: 0 12px 36px rgba(0, 0, 0, 0.75);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.8);
   
-  --accent-primary: #2563eb;
-  --accent-hover: #3b82f6;
-  --accent-subtle: rgba(37, 99, 235, 0.12);
-  --accent-border: rgba(37, 99, 235, 0.28);
+  --accent-primary: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-subtle: rgba(59, 130, 246, 0.12);
+  --accent-border: rgba(59, 130, 246, 0.3);
+  --accent-glow: rgba(59, 130, 246, 0.22);
 
   --status-success: #10b981;
   --status-success-bg: rgba(16, 185, 129, 0.12);
@@ -202,4 +212,27 @@ html, body, #app, #root {
 .no-scrollbar {
   -ms-overflow-style: none;  /* IE and Edge */
   scrollbar-width: none;  /* Firefox */
+}
+
+/* High-Tech Precision Surfaces & Telemetry Utilities */
+.nexus-tech-grid {
+  background-image:
+    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.nexus-glass {
+  background: var(--bg-glass);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-color: var(--border-glass);
+}
+
+.nexus-card-specular {
+  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--surface-highlight);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }

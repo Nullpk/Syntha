@@ -150,7 +150,31 @@ class ComputerControl:
                     "message": f"Successfully launched {app_name} ({exe})"
                 }
             else:
-                cmd = f'start "" "{raw_name}"'
+                if any(ch in raw_name for ch in ('"', '&', '|', ';', '>', '<', '`', '$', '\n', '\r')):
+                    return {
+                        "status": "error",
+                        "app": app_name,
+                        "error": "Invalid characters in application name.",
+                        "message": f"Blocked launch of '{app_name}' due to unsafe shell characters."
+                    }
+                if file_path and any(ch in file_path for ch in ('"', '&', '|', ';', '>', '<', '`', '$', '\n', '\r')):
+                    return {
+                        "status": "error",
+                        "app": app_name,
+                        "error": "Invalid characters in file path.",
+                        "message": f"Blocked launch of '{app_name}' due to unsafe shell characters in file_path."
+                    }
+                if os.name == 'nt':
+                    launch_args = ["cmd", "/c", "start", "", raw_name]
+                    if file_path:
+                        launch_args.append(file_path)
+                    subprocess.Popen(launch_args, creationflags=0x00000008, close_fds=True)
+                    return {
+                        "status": "success",
+                        "app": app_name,
+                        "message": f"Successfully launched {app_name}"
+                    }
+                cmd = f'"{raw_name}"'
                 if file_path:
                     cmd += f' "{file_path}"'
                 return await self.execute_shell(cmd)
@@ -416,15 +440,14 @@ class ComputerControl:
         command: str,
         working_directory: Optional[str] = None,
         timeout: int = 30,
-        workspace_root: Optional[str] = None
+        workspace_root: Optional[str] = None,
+        mode: ExecutionMode = ExecutionMode.SUPERVISED
     ) -> Dict[str, Any]:
-        if workspace_root:
-            self.policy.add_workspace(workspace_root)
         res = await self.execute_shell(
             command=command,
             cwd=working_directory or workspace_root,
             timeout=timeout,
-            mode=ExecutionMode.AUTONOMOUS_SCOPED
+            mode=mode
         )
         return res
 

@@ -275,16 +275,19 @@ export function ChatView({
     }
   };
 
+  const onTaskUpdateRef = useRef(onTaskUpdate);
+  onTaskUpdateRef.current = onTaskUpdate;
+
   useEffect(() => {
     messages.forEach((msg) => {
       const effectiveTaskId = msg.taskId || msg.content.match(/task_[a-f0-9]{12}/)?.[0];
-      if (effectiveTaskId) {
+      if (effectiveTaskId && msg.taskStatus !== 'COMPLETED' && msg.taskStatus !== 'FAILED') {
         api.getTask(effectiveTaskId)
           .then((taskData) => {
             if (taskData) {
               if (taskData.status === 'COMPLETED' || taskData.status === 'FAILED') {
                 if (msg.taskStatus !== taskData.status) {
-                  onTaskUpdate?.(effectiveTaskId, taskData);
+                  onTaskUpdateRef.current?.(effectiveTaskId, taskData);
                 }
               } else if (taskData.pending_approvals && taskData.pending_approvals.length > 0) {
                 setTaskApprovals((prev) => ({
@@ -297,7 +300,7 @@ export function ChatView({
           .catch(() => {});
       }
     });
-  }, [messages, onTaskUpdate]);
+  }, [messages]);
 
   useEffect(() => {
     localStorage.setItem('nexus_chat_drawer_open', String(isDrawerOpen));

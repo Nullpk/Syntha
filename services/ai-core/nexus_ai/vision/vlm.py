@@ -81,10 +81,19 @@ class VLMContextEngine:
             if hasattr(provider, "chat_multimodal"):
                 return await provider.chat_multimodal(prompt=query, image_base64=frame, model=model)
             elif hasattr(provider, "chat"):
-                # Fallback format for vision-capable providers
+                from nexus_ai.providers.base import ChatMessage, ChatRequest
                 system_prompt = "You are an AI visual perception assistant. Analyze the user's screen capture accurately."
                 user_msg = f"{query}\n[Attached screen frame: base64 image ({len(frame)} bytes)]"
-                return await provider.chat(messages=[{"role": "system", "content": system_prompt}, {"role": "user", "content": user_msg}])
+                req = ChatRequest(
+                    model=model or "default",
+                    messages=[
+                        ChatMessage(role="system", content=system_prompt),
+                        ChatMessage(role="user", content=user_msg),
+                    ],
+                    metadata={"image_base64": frame},
+                )
+                resp = await provider.chat(req)
+                return resp.content if hasattr(resp, "content") else str(resp)
             else:
                 return f"Configured provider ({type(provider).__name__}) does not support multimodal vision analysis."
         except Exception as e:

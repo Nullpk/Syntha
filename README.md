@@ -231,6 +231,47 @@ Open Nexus OS, navigate to **Settings** in the left sidebar, and configure your 
 
 ---
 
+## 🔗 Connecting Antigravity, Claude Desktop, or ChatGPT to Teach Nullpk
+
+You can have **Claude**, **ChatGPT (OpenAI)**, **Gemini**, or **Antigravity** create things in your software (such as Rhino, Blender, FreeCAD, or your workspace) while **Nullpk** captures the workflow and learns from it in two ways:
+
+### Option 1: Built-In Teacher + MCP (Inside Nexus)
+1. **Connect your target software via MCP** in Nexus (e.g., `services/ai-core/mcp_servers.json`).
+2. **Configure a Cloud Provider** in **Settings** (`claude`, `openai`, or `gemini` API key, or authenticated `claude` CLI):
+   * **OpenAI**: `gpt-4o`, `gpt-4.1`, `gpt-4.1-mini`, `gpt-4o-mini`, `o3-mini`, `o1`
+   * **Google Gemini**: `gemini-2.5-flash`, `gemini-2.5-pro`, `gemini-2.0-flash`
+   * **Claude**: `claude-sonnet-4-20250514`, `claude-3-7-sonnet-20250219`, `claude-3-5-sonnet-20241022`, `claude-3-5-haiku-20241022`
+3. **Run the task** with your chosen cloud model or with **Nullpk + Teacher Model** enabled in Chat.
+4. Verified trajectories are recorded in **The Forge**, where you can **Compile a Skill** (`POST /forge/skills/compile`) for immediate reuse or **Curate & LoRA-train** Nullpk (`POST /forge/train/submit`).
+
+### Option 2: External Agent via Nexus Forge MCP Server (Antigravity / Claude Desktop / Cursor)
+Nexus exposes a standalone stdio MCP server (`services/ai-core/nexus_ai/mcp/server.py`) so external AI apps using your subscription can send completed workflows straight into Nullpk's learning pipeline.
+
+Add this to your MCP client config (e.g., `%APPDATA%\Claude\claude_desktop_config.json` or Antigravity's MCP settings):
+
+```json
+{
+  "mcpServers": {
+    "nexus-forge": {
+      "command": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core\\venv\\Scripts\\python.exe",
+      "args": ["-m", "nexus_ai.mcp.server"],
+      "cwd": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core"
+    }
+  }
+}
+```
+
+#### Available MCP Tools
+* `nexus_record_trajectory` — Records an external AI's completed `objective` and `steps` into The Forge (set `compile_skill: true` to immediately compile a reusable Skill for Nullpk).
+* `nexus_compile_skill` — Compiles a recorded `trajectory_id` into a parameterized Skill (`services/ai-core/skills/*.json`).
+* `nexus_list_skills` — Lists all Skills currently available to Nullpk.
+* `nexus_list_trajectories` — Lists recent trajectories recorded in The Forge.
+
+#### HTTP Trajectory Importer
+You can also import external trajectories directly over HTTP via `POST /forge/trajectories/import` (or `api.importForgeTrajectory(...)` in the desktop client).
+
+---
+
 ## 📂 Project Structure
 
 ```

@@ -3,14 +3,21 @@ import { cn } from './Button';
 
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   elevated?: boolean;
+  glass?: boolean;
+  glow?: boolean;
 }
 
-export function Card({ elevated = false, className, children, ...props }: CardProps) {
+export function Card({ elevated = false, glass = false, glow = false, className, children, ...props }: CardProps) {
   return (
     <div
       className={cn(
-        'rounded-[var(--radius-md)] border border-[var(--border-subtle)] transition-colors',
-        elevated ? 'bg-[var(--bg-surface-elevated)] shadow-[var(--shadow-sm)]' : 'bg-[var(--bg-surface)]',
+        'rounded-[var(--radius-md)] border border-[var(--border-subtle)] transition-all duration-150',
+        glass
+          ? 'nexus-glass'
+          : elevated
+          ? 'bg-[var(--bg-surface-elevated)] nexus-card-specular'
+          : 'bg-[var(--bg-surface)]',
+        glow && 'hover:border-[var(--accent-border)] hover:shadow-[0_0_20px_var(--accent-glow)]',
         className
       )}
       {...props}

@@ -70,11 +70,11 @@ class SecurityPolicy:
         Prevents directory traversal (e.g. ../../Windows).
         """
         try:
-            abs_target = os.path.abspath(target_path)
+            real_target = os.path.realpath(target_path)
             for workspace in self.allowed_workspaces:
-                # Check if abs_target is within workspace
-                common = os.path.commonpath([abs_target, workspace])
-                if common == workspace:
+                real_workspace = os.path.realpath(workspace)
+                common = os.path.commonpath([real_target, real_workspace])
+                if common == real_workspace:
                     return True
             return False
         except Exception:
@@ -91,6 +91,10 @@ class SecurityPolicy:
             if pattern.search(cmd_str):
                 return ActionTier.HIGH_RISK
 
+        # Reject/elevate shell chaining or redirection operators to prevent READ_ONLY tier bypass
+        if any(op in cmd_str for op in ("&&", "||", ";", "|", ">", "<", "`", "$(", "\n", "\r")):
+            return ActionTier.HIGH_RISK
+
         tokens = cmd_str.split()
         if not tokens:
             return ActionTier.READ_ONLY
@@ -100,7 +104,9 @@ class SecurityPolicy:
             base_cmd = base_cmd.rsplit(".", 1)[0]
 
         # Read-only inspection tools
-        if base_cmd in {"ls", "dir", "cat", "echo", "pwd", "grep", "findstr", "git log", "git status"}:
+        if base_cmd in {"ls", "dir", "cat", "echo", "pwd", "grep", "findstr"}:
+            return ActionTier.READ_ONLY
+        if base_cmd == "git" and len(tokens) > 1 and tokens[1].lower() in {"log", "status", "diff", "show"}:
             return ActionTier.READ_ONLY
 
         # Sensitive developer operations (network, package managers, git commit/push)
@@ -129,23 +135,23 @@ class SecurityPolicy:
         or within user profile directories (e.g. AppData, configurations).
         Returns the resolved absolute path, or raises PermissionError on malicious escape.
         """
-        root = os.path.abspath(workspace_root or os.getcwd())
-        abs_target = os.path.abspath(os.path.join(root, target_path) if not os.path.isabs(target_path) else target_path)
+        root = os.path.realpath(workspace_root or os.getcwd())
+        raw_target = os.path.join(root, target_path) if not os.path.isabs(target_path) else target_path
+        real_target = os.path.realpath(raw_target)
         try:
-            common = os.path.commonpath([abs_target, root])
+            common = os.path.commonpath([real_target, root])
             if common == root:
-                return abs_target
+                return real_target
             # When explicit workspace_root is provided, enforce strict boundary (no user profile escape)
             if workspace_root is not None:
                 raise PermissionError(f"Access denied: '{target_path}' escapes workspace boundary '{root}'.")
             # Only if no explicit workspace was specified, permit paths located within the current user profile
-            user_home = os.path.abspath(os.path.expanduser("~"))
-            if os.path.commonpath([abs_target, user_home]) == user_home:
-                return abs_target
+            user_home = os.path.realpath(os.path.expanduser("~"))
+            if os.path.commonpath([real_target, user_home]) == user_home:
+                return real_target
             raise PermissionError(f"Access denied: '{target_path}' escapes workspace boundary '{root}'.")
         except ValueError:
             raise PermissionError(f"Access denied: '{target_path}' is on a different drive than '{root}'.")
-        return abs_target
 
 PermissionTier = ActionTier
 ExecutionPolicy = SecurityPolicy

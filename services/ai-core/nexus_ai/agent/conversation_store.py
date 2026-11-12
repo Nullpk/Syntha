@@ -136,8 +136,9 @@ class ConversationStore:
             )
 
             if initial_messages:
-                for msg in initial_messages:
-                    m_id = msg.get("id") or f"msg-{int(time.time()*1000)}"
+                import uuid
+                for idx, msg in enumerate(initial_messages):
+                    m_id = msg.get("id") or f"msg-{int(now*1000)}-{idx}-{uuid.uuid4().hex[:6]}"
                     m_role = msg.get("role", "assistant")
                     m_content = msg.get("content", "")
                     m_model = msg.get("model", model)
@@ -154,8 +155,9 @@ class ConversationStore:
         return self.get_conversation(conv_id)
 
     def append_message(self, conv_id: str, message: Dict[str, Any]) -> None:
+        import uuid
         now = time.time()
-        m_id = message.get("id") or f"msg-{int(now * 1000)}"
+        m_id = message.get("id") or f"msg-{int(now * 1000)}-{uuid.uuid4().hex[:6]}"
         m_role = message.get("role", "user")
         m_content = message.get("content", "")
         m_model = message.get("model")

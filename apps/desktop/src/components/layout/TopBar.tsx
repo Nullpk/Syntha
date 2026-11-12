@@ -72,7 +72,7 @@ export function TopBar({
   };
 
   return (
-    <header className="h-12 bg-[var(--bg-main)] border-b border-[var(--border-subtle)] px-2 sm:px-4 flex items-center justify-between shrink-0 select-none z-10 relative">
+    <header className="h-12 nexus-glass border-b border-[var(--border-subtle)] px-2 sm:px-4 flex items-center justify-between shrink-0 select-none z-10 relative">
       {/* Title / Breadcrumb + Mobile Menu Toggle */}
       <div className="flex items-center gap-2 shrink-0">
         {onToggleSidebar && (
@@ -85,13 +85,17 @@ export function TopBar({
           </button>
         )}
         <div data-tauri-drag-region className="flex items-center gap-1.5 sm:gap-2 cursor-default">
-          <span className="text-[10px] sm:text-[11px] font-semibold tracking-wider text-[var(--text-muted)] uppercase hidden xs:inline">
+          <span className="text-[10px] sm:text-[11px] font-mono font-semibold tracking-widest text-[var(--accent-primary)] uppercase hidden xs:inline">
             Nexus
           </span>
           <span className="text-[11px] text-[var(--border-strong)] hidden xs:inline">/</span>
           <h1 className="text-[12px] sm:text-[13px] font-semibold text-[var(--text-primary)] truncate max-w-[120px] sm:max-w-[180px]">
             {title}
           </h1>
+          <span className="hidden lg:inline-flex items-center gap-1.5 ml-2 px-2 py-0.5 rounded-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px] font-mono text-[var(--text-secondary)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)] shadow-[0_0_6px_var(--status-success)]" />
+            {activeModel}
+          </span>
         </div>
       </div>
 
@@ -134,7 +138,7 @@ export function TopBar({
                 ? 'bg-[var(--accent-subtle)] text-[var(--accent-primary)] border-[var(--accent-border)] font-medium'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] border-transparent hover:bg-[var(--bg-hover)]'
             }`}
-            title="Teacher Distillation Mode: Automatically escalates unknown problems to Claude 3.5 Sonnet / OpenAI"
+            title="Teacher Distillation Mode: Automatically escalates unknown problems to Claude / OpenAI / Gemini"
           >
             <GraduationCap size={13} />
             <span className="hidden xl:inline">Teacher: {isTeacherModeActive ? 'ON' : 'OFF'}</span>
