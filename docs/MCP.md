@@ -18,3 +18,11 @@ When an MCP server connects:
 - MCP servers declare required commands and arguments.
 - Environment variables containing API keys are mapped explicitly rather than inherited broadly.
 - Unresponsive servers are terminated using timeout limits.
+- `StdioMCPClient.request()` serializes `stdin` writes with an `asyncio.Lock`, and `MCPManager.stop_all()` terminates child processes on FastAPI shutdown.
+
+## 5. Nexus Forge Stdio MCP Server (`nexus_ai.mcp.server`)
+In addition to acting as an MCP host, Nexus provides a standalone stdio MCP server (`python -m nexus_ai.mcp.server`) so external agents (Antigravity, Claude Desktop, Cursor) can record trajectories and compile reusable Skills directly into The Forge:
+- `nexus_record_trajectory`: Record completed `objective` + `steps` (optionally compiling a Skill immediately when `compile_skill=true`).
+- `nexus_compile_skill`: Compile a recorded `trajectory_id` into a parameterized Skill (`services/ai-core/skills/*.json`).
+- `nexus_list_skills`: List available compiled Skills.
+- `nexus_list_trajectories`: List recent recorded trajectories.

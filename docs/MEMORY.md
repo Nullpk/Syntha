@@ -18,9 +18,10 @@ Beyond flat memory strings, Nexus extracts and stores an entity-relationship gra
 - **Entities:** Extracted people, projects, tools, frameworks, concepts (identified by deterministic hash IDs).
 - **Relationships:** Directed edges representing dependencies, usage, or preferences (e.g. `User -> WORKS_ON -> Nexus`).
 
-## 3. Memory API
+## 3. Memory API & Hybrid Search
 - `POST /memory/add`: Store memory with explicit tier, context, provenance, and confidence score.
-- `GET /memory/search`: Search by keyword, phrase, and optional scope filter.
+- `GET /memory/search`: Hybrid search combining SQLite **FTS5 BM25** ranking (weighted by `confidence` and `updated_at`) with `LIKE` substring fallback and optional scope filter.
 - `PUT /memory/{id}`: Edit existing memory entry.
 - `DELETE /memory/{id}`: Delete an entry.
 - `GET /memory/graph`: Retrieve all entities and graph relationships.
+- SQLite connections use `PRAGMA journal_mode=WAL` and `PRAGMA synchronous=NORMAL` for concurrent read/write throughput.

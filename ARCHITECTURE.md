@@ -254,3 +254,19 @@ graph TD
    - **Hardware Efficiency**: Constant VRAM (~2200 MB) and zero latency regression.
    - **Gate Decision**: Model promoted to lineage registry with immutable hash.
 
+---
+
+## I. External MCP Bridge, Performance & Intelligence Upgrades (V7.2)
+
+1. **External Forge MCP Server (`nexus_ai/mcp/server.py`) & HTTP Importer**:
+   - Exposes Nexus Forge over stdio JSON-RPC 2.0 (`python -m nexus_ai.mcp.server`) with `nexus_record_trajectory`, `nexus_compile_skill`, `nexus_list_skills`, and `nexus_list_trajectories` so external agents (Antigravity, Claude Desktop, Cursor) can feed verified workflows directly into Nullpk's learning pipeline.
+   - Added `POST /forge/trajectories/import` in `main.py` and `api.importForgeTrajectory()` in the desktop client.
+2. **Inference & Runtime Speed Upgrades**:
+   - `NullpkProvider` defaults to `n_ctx=8192` and `n_batch=512`, enables `flash_attn=True` on GPU-capable builds, and attaches a 256 MB `LlamaRAMCache` prefix cache.
+   - `CapabilityRegistry.is_hardware_feasible()` caches `HardwareDetector.detect()` with a 60s TTL; `/rag/index` and `/rag/search` run via `asyncio.to_thread(...)`; SQLite stores use `PRAGMA journal_mode=WAL`.
+   - Desktop UI lazy-loads secondary views via `React.lazy()` + `<Suspense>` and wraps `<App />` in an `ErrorBoundary`.
+3. **Hybrid Memory, Semantic Tool Selection & Context Safety**:
+   - `MemoryManager.search_memory()` combines SQLite **FTS5 BM25** ranking with `confidence` weighting and `LIKE` substring fallback.
+   - `ToolRegistry.search_tools()` ranks registered and MCP tools by relevance to `task.objective + step.description` while preserving core system tools.
+   - `ContextEngine` escapes `<untrusted_reference_document>` tag breakouts and compacts evicted turns into a rolling summary.
+

@@ -16,11 +16,14 @@ Actions are categorized into four explicit security tiers:
 3. `SENSITIVE`: Command executions, CAD parametric modeling, MCP tool execution. (Requires user confirmation unless explicitly whitelisted).
 4. `HIGH_RISK`: File deletions, destructive shell commands, administrative operations. (Always requires explicit user approval).
 
-## 4. Filesystem Sandboxing
-All file operations are validated via `PermissionEngine.validate_path_within_workspace(path, workspace_root)`. Path traversal attacks (such as `../../Windows/System32` or `/etc/passwd`) are caught and raise `PermissionError`.
+## 4. Filesystem & Command Sandboxing
+- All file operations are validated via `PermissionEngine.validate_path_within_workspace(path, workspace_root)` using `os.path.realpath()` to prevent symlink/junction escapes.
+- `SecurityPolicy.classify_command()` detects shell-chaining/redirection operators (`&&`, `||`, `;`, `|`, `>`, `<`, `` ` ``, `$(`) outside quoted strings and elevates them to `HIGH_RISK`.
+- `IsolatedCodeSandbox` blocks dangerous stdlib modules (`os`, `sys`, `pathlib`, `shutil`, `importlib`, `builtins`, `io`, `codecs`, `pickle`, `ctypes`, `subprocess`, `socket`, etc.), dangerous calls (`eval`, `exec`, `__import__`, `compile`, `open`), and dunder attribute escapes (`__subclasses__`, `__globals__`, `__builtins__`).
+- `BrowserSecurityManager.validate_url()` blocks `localhost`, `127.0.0.0/8`, `::1`, RFC1918 private/link-local IPs, cloud metadata endpoints, and escapes `[UNTRUSTED_WEB_OBSERVATION_*]` delimiter markers.
 
 ## 5. End-to-End Encryption (E2EE)
 Sync payloads use Fernet encryption (AES-128-CBC + HMAC-SHA256) with 100,000-iteration PBKDF2 key derivation. Non-encrypted Base64 fallbacks have been removed.
 
 ## 6. Secret Redaction
-All trajectory logs in The Forge automatically scrub detected API keys (OpenAI, Anthropic, HuggingFace, generic bearer tokens) before storage.
+All trajectory logs in The Forge and `AuditLogger` recursively scrub detected API keys (`sk-`, `sk-ant-`, `ghp_`, `AIza`, `AKIA`, Bearer tokens, and key/secret/token query parameters) across nested dicts and lists before storage.
