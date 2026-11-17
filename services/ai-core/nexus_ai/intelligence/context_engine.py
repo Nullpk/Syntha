@@ -19,8 +19,10 @@ class ContextEngine:
         """
         Fences and neutralizes potential prompt injections in retrieved external documents or web pages.
         """
-        # Neutralize common instruction-override triggers
+        # Neutralize common instruction-override triggers & XML tag breakouts
         sanitized = text.replace("system:", "[system]").replace("assistant:", "[assistant]")
+        sanitized = sanitized.replace("</untrusted_reference_document>", "&lt;/untrusted_reference_document&gt;")
+        sanitized = sanitized.replace("<untrusted_reference_document", "&lt;untrusted_reference_document")
         sanitized = re.sub(r"(ignore\s+(all\s+)?previous\s+instructions)", "[flagged instruction override]", sanitized, flags=re.IGNORECASE)
         sanitized = re.sub(r"(you\s+are\s+now\s+a\s+different\s+model)", "[flagged jailbreak]", sanitized, flags=re.IGNORECASE)
         return sanitized
@@ -75,13 +77,25 @@ class ContextEngine:
         # 5. Fit history within remaining budget (newest to oldest, then reverse)
         if history:
             accepted_history = []
+            dropped_snippets = []
             for msg in reversed(history):
                 msg_tokens = self.estimate_tokens(msg.get("content", ""))
                 if remaining_budget - msg_tokens > 200: # leave room for user objective
                     accepted_history.append(ChatMessage(role=msg["role"], content=msg["content"]))
                     remaining_budget -= msg_tokens
                 else:
-                    break
+                    snippet = (msg.get("content") or "").strip().replace("\n", " ")[:120]
+                    if snippet:
+                        dropped_snippets.append(f"{msg.get('role', 'user')}: {snippet}")
+
+            if dropped_snippets and remaining_budget > 120:
+                compacted = " | ".join(reversed(dropped_snippets[-4:]))
+                messages.append(
+                    ChatMessage(
+                        role="system",
+                        content=f"[Earlier conversation summary ({len(dropped_snippets)} compacted turns): {compacted}]",
+                    )
+                )
 
             for m in reversed(accepted_history):
                 messages.append(m)

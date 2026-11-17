@@ -91,8 +91,9 @@ class SecurityPolicy:
             if pattern.search(cmd_str):
                 return ActionTier.HIGH_RISK
 
-        # Reject/elevate shell chaining or redirection operators to prevent READ_ONLY tier bypass
-        if any(op in cmd_str for op in ("&&", "||", ";", "|", ">", "<", "`", "$(", "\n", "\r")):
+        # Reject/elevate shell chaining or redirection operators outside quotes to prevent READ_ONLY tier bypass
+        unquoted = re.sub(r'"[^"]*"|\'[^\']*\'', ' ', cmd_str)
+        if any(op in unquoted for op in ("&&", "||", ";", "|", ">", "<", "`", "$(", "\n", "\r")):
             return ActionTier.HIGH_RISK
 
         tokens = cmd_str.split()

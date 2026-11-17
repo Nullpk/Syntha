@@ -377,7 +377,7 @@ class StepExecutor:
         if selection_pending and selected_skill:
             await event_bus.publish(AgentEvent(task_id=task.id,event_type='skill_selected',payload={
                 'skill_id':selected_skill.id,'name':selected_skill.name,'reason':task.skill_selection_reason}))
-        tools_list = tool_registry.list_tools()[:15]
+        tools_list = tool_registry.search_tools(f"{task.objective} {step.description}", limit=15)
         for name in ['discover_tools'] + task.discovered_tool_names:
             definition = tool_registry.get_tool(name)
             if definition and name not in {tool.name for tool in tools_list}:

@@ -127,8 +127,8 @@ class NullpkProvider(LLMProvider):
 
     def _ensure_engine(self, target_path: str, custom_lora: Optional[str] = None):
         """Initializes or reuses the embedded GPU Llama engine with verified LoRA adapter if active."""
-        target_ctx = int(os.environ.get("NEXUS_CONTEXT_WINDOW", "4096"))
-        batch_size = int(os.environ.get("NEXUS_INFERENCE_BATCH_SIZE", "128"))
+        target_ctx = int(os.environ.get("NEXUS_CONTEXT_WINDOW", "8192"))
+        batch_size = int(os.environ.get("NEXUS_INFERENCE_BATCH_SIZE", "512"))
         if self._reload_requested.is_set():
             self._reload_requested.clear()
             self._release_engine()
@@ -186,6 +186,13 @@ class NullpkProvider(LLMProvider):
             "chat_format": "chatml",
             "verbose": False
         }
+        if gpu_supported:
+            try:
+                import inspect
+                if "flash_attn" in inspect.signature(Llama.__init__).parameters:
+                    init_kwargs["flash_attn"] = True
+            except Exception:
+                pass
         if active_lora:
             logger.info(f"[Nullpk] Actively applying verified fine-tuned LoRA adapter: {active_lora}")
             init_kwargs["lora_path"] = active_lora
@@ -193,6 +200,12 @@ class NullpkProvider(LLMProvider):
 
         try:
             self.llama_engine = Llama(**init_kwargs)
+            try:
+                from llama_cpp import LlamaRAMCache
+                if hasattr(self.llama_engine, "set_cache"):
+                    self.llama_engine.set_cache(LlamaRAMCache(capacity_bytes=256 * 1024 * 1024))
+            except Exception:
+                pass
         except Exception as gpu_err:
             logger.warning(f"[Nullpk] GPU engine load encountered issue ({gpu_err}). Attempting safe fallback...")
             try:

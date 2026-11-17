@@ -335,7 +335,7 @@ async def transcribe_audio(file: UploadFile = File(...), provider_id: str = "ope
 @app.post("/rag/index")
 async def index_directory(request: IndexRequest):
     try:
-        count = vector_store.ingest_directory(request.directory_path)
+        count = await asyncio.to_thread(vector_store.ingest_directory, request.directory_path)
         return {"status": "success", "chunks_indexed": count}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -343,7 +343,7 @@ async def index_directory(request: IndexRequest):
 @app.post("/rag/search")
 async def search_rag(request: SearchRequest):
     try:
-        results = vector_store.search(request.query, request.limit)
+        results = await asyncio.to_thread(vector_store.search, request.query, request.limit)
         return {"results": results}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))

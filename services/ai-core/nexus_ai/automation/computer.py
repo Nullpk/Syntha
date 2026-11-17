@@ -192,14 +192,24 @@ class ComputerControl:
         cwd: Optional[str] = None,
         timeout: float = 20.0,
         session_id: str = "default",
-        mode: ExecutionMode = ExecutionMode.SUPERVISED
+        mode: ExecutionMode = ExecutionMode.SUPERVISED,
+        workspace_root: Optional[str] = None
     ) -> Dict[str, Any]:
         start_time = time.time()
         raw_cmd = command.strip()
 
         # 1. Validate working directory
-        work_dir = os.path.abspath(cwd) if cwd else self.policy.allowed_workspaces[0]
-        if not self.policy.validate_path_in_workspace(work_dir):
+        work_dir = os.path.realpath(cwd) if cwd else os.path.realpath(workspace_root or self.policy.allowed_workspaces[0])
+        cwd_allowed = False
+        if workspace_root:
+            try:
+                SecurityPolicy.validate_path_within_workspace(work_dir, workspace_root)
+                cwd_allowed = True
+            except PermissionError:
+                cwd_allowed = False
+        else:
+            cwd_allowed = self.policy.validate_path_in_workspace(work_dir)
+        if not cwd_allowed:
             self.audit.log_event("shell_blocked", "execute_shell", ActionTier.HIGH_RISK.value, "unauthorized_cwd", {"cwd": work_dir}, session_id)
             return {
                 "status": "error",
@@ -447,7 +457,8 @@ class ComputerControl:
             command=command,
             cwd=working_directory or workspace_root,
             timeout=timeout,
-            mode=mode
+            mode=mode,
+            workspace_root=workspace_root
         )
         return res
 

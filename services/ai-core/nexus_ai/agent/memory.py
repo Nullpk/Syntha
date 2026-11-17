@@ -94,6 +94,23 @@ class MemoryManager:
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_memories_scope ON memories(scope)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_memories_created ON memories(created_at)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_memories_hash ON memories(content_hash)")
+
+        cursor.execute("PRAGMA journal_mode = WAL;")
+        cursor.execute("PRAGMA synchronous = NORMAL;")
+        self._fts_enabled = False
+        try:
+            cursor.execute('''
+                CREATE VIRTUAL TABLE IF NOT EXISTS memories_fts
+                USING fts5(content, context, content='memories', content_rowid='id')
+            ''')
+            cursor.execute('''
+                INSERT INTO memories_fts(rowid, content, context)
+                SELECT id, content, COALESCE(context, '') FROM memories
+                WHERE id NOT IN (SELECT rowid FROM memories_fts)
+            ''')
+            self._fts_enabled = True
+        except sqlite3.OperationalError:
+            self._fts_enabled = False
         
         conn.commit()
         conn.close()
@@ -140,6 +157,14 @@ class MemoryManager:
         )
         mem_id = cursor.lastrowid
         cursor.execute("INSERT INTO memory_facts (fact, context) VALUES (?, ?)", (clean_content, context))
+        if getattr(self, "_fts_enabled", False):
+            try:
+                cursor.execute(
+                    "INSERT INTO memories_fts(rowid, content, context) VALUES (?, ?, ?)",
+                    (mem_id, clean_content, context or ""),
+                )
+            except sqlite3.OperationalError:
+                pass
         conn.commit()
         conn.close()
         return mem_id
@@ -153,33 +178,79 @@ class MemoryManager:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         cursor = conn.cursor()
-        
-        query_str = f"%{query.strip().lower()}%" if query else "%"
-        
-        if scope:
-            scope_str = scope.value if isinstance(scope, MemoryScope) else str(scope).upper()
-            cursor.execute(
-                """
-                SELECT * FROM memories 
-                WHERE scope = ? AND (LOWER(content) LIKE ? OR LOWER(COALESCE(context, '')) LIKE ?)
-                ORDER BY updated_at DESC LIMIT ?
-                """,
-                (scope_str, query_str, query_str, limit)
-            )
-        else:
-            cursor.execute(
-                """
-                SELECT * FROM memories 
-                WHERE LOWER(content) LIKE ? OR LOWER(COALESCE(context, '')) LIKE ?
-                ORDER BY updated_at DESC LIMIT ?
-                """,
-                (query_str, query_str, limit)
-            )
-            
-        rows = cursor.fetchall()
-        results = [dict(r) for r in rows]
+
+        clean_q = (query or "").strip()
+        scope_str = scope.value if isinstance(scope, MemoryScope) else (str(scope).upper() if scope else None)
+        results_by_id: Dict[int, Dict[str, Any]] = {}
+
+        # 1. BM25 FTS5 ranked search when query has searchable terms
+        if clean_q and getattr(self, "_fts_enabled", False):
+            import re
+            tokens = re.findall(r"[a-zA-Z0-9_]{2,}", clean_q)
+            if tokens:
+                fts_expr = " OR ".join(f'"{t}"' for t in tokens[:12])
+                try:
+                    if scope_str:
+                        cursor.execute(
+                            """
+                            SELECT m.*, bm25(memories_fts) AS rank_score
+                            FROM memories_fts f
+                            JOIN memories m ON m.id = f.rowid
+                            WHERE memories_fts MATCH ? AND m.scope = ?
+                            ORDER BY rank_score ASC, m.confidence DESC, m.updated_at DESC
+                            LIMIT ?
+                            """,
+                            (fts_expr, scope_str, limit),
+                        )
+                    else:
+                        cursor.execute(
+                            """
+                            SELECT m.*, bm25(memories_fts) AS rank_score
+                            FROM memories_fts f
+                            JOIN memories m ON m.id = f.rowid
+                            WHERE memories_fts MATCH ?
+                            ORDER BY rank_score ASC, m.confidence DESC, m.updated_at DESC
+                            LIMIT ?
+                            """,
+                            (fts_expr, limit),
+                        )
+                    for r in cursor.fetchall():
+                        d = dict(r)
+                        d.pop("rank_score", None)
+                        results_by_id[d["id"]] = d
+                except sqlite3.OperationalError:
+                    pass
+
+        # 2. Substring LIKE fallback to guarantee partial/short-token recall
+        if len(results_by_id) < limit:
+            query_str = f"%{clean_q.lower()}%" if clean_q else "%"
+            if scope_str:
+                cursor.execute(
+                    """
+                    SELECT * FROM memories 
+                    WHERE scope = ? AND (LOWER(content) LIKE ? OR LOWER(COALESCE(context, '')) LIKE ?)
+                    ORDER BY confidence DESC, updated_at DESC LIMIT ?
+                    """,
+                    (scope_str, query_str, query_str, limit)
+                )
+            else:
+                cursor.execute(
+                    """
+                    SELECT * FROM memories 
+                    WHERE LOWER(content) LIKE ? OR LOWER(COALESCE(context, '')) LIKE ?
+                    ORDER BY confidence DESC, updated_at DESC LIMIT ?
+                    """,
+                    (query_str, query_str, limit)
+                )
+            for r in cursor.fetchall():
+                d = dict(r)
+                if d["id"] not in results_by_id:
+                    results_by_id[d["id"]] = d
+                    if len(results_by_id) >= limit:
+                        break
+
         conn.close()
-        return results
+        return list(results_by_id.values())[:limit]
 
     def list_all_memories(self, limit: int = 100) -> List[Dict[str, Any]]:
         conn = sqlite3.connect(self.db_path)

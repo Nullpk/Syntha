@@ -123,6 +123,50 @@ class ToolRegistry:
     def list_tools(self) -> List[ToolDefinition]:
         return list(self._tools.values())
 
+    def search_tools(self, query: str = "", limit: int = 15) -> List[ToolDefinition]:
+        """Return the top-k most relevant tools for a query, preserving core system tools."""
+        all_tools = self.list_tools()
+        if len(all_tools) <= limit:
+            return all_tools
+
+        import re
+        core_names = {"discover_tools", "read_file", "write_file", "list_directory", "run_command"}
+        selected: List[ToolDefinition] = []
+        seen = set()
+        for cname in core_names:
+            tool = self._tools.get(cname)
+            if tool:
+                selected.append(tool)
+                seen.add(tool.name)
+
+        words = set(re.findall(r"[a-z0-9]{3,}", (query or "").lower()))
+        remaining = [t for t in all_tools if t.name not in seen]
+        if words:
+            remaining.sort(
+                key=lambda tool: -len(
+                    words
+                    & set(
+                        re.findall(
+                            r"[a-z0-9]{3,}",
+                            (
+                                tool.name
+                                + " "
+                                + tool.description
+                                + " "
+                                + " ".join(p.name for p in tool.parameters)
+                            )
+                            .lower()
+                            .replace("_", " "),
+                        )
+                    )
+                )
+            )
+        for t in remaining:
+            if len(selected) >= limit:
+                break
+            selected.append(t)
+        return selected
+
     def get_openai_tool_schemas(self) -> List[Dict[str, Any]]:
         return [tool.to_openai_schema() for tool in self._tools.values()]
 

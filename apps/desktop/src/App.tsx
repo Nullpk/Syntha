@@ -1,20 +1,37 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense, lazy } from 'react';
 import { Sidebar, type NavItemKey } from './components/layout/Sidebar';
 import { TopBar } from './components/layout/TopBar';
 import { StatusBar } from './components/layout/StatusBar';
 import { CommandPalette } from './components/layout/CommandPalette';
 import { ChatView } from './features/chat/ChatView';
 import type { ChatMessage, ChatConversation } from './types/chat';
-import { MissionControlView } from './features/missions/MissionControlView';
-import { ForgeView } from './features/forge/ForgeView';
-import { ModelsView } from './features/models/ModelsView';
-import { MemoryView } from './features/memory/MemoryView';
-import { McpView } from './features/mcp/McpView';
-import { WorkspaceView } from './features/workspace/WorkspaceView';
-import { NexusBrowserView } from './features/browser/NexusBrowserView';
-import { SettingsView } from './features/settings/SettingsView';
 import { invoke } from '@tauri-apps/api/core';
-import { api, ApiError } from './services/api';
+import { api } from './services/api';
+
+const MissionControlView = lazy(() =>
+  import('./features/missions/MissionControlView').then((m) => ({ default: m.MissionControlView }))
+);
+const ForgeView = lazy(() =>
+  import('./features/forge/ForgeView').then((m) => ({ default: m.ForgeView }))
+);
+const ModelsView = lazy(() =>
+  import('./features/models/ModelsView').then((m) => ({ default: m.ModelsView }))
+);
+const MemoryView = lazy(() =>
+  import('./features/memory/MemoryView').then((m) => ({ default: m.MemoryView }))
+);
+const McpView = lazy(() =>
+  import('./features/mcp/McpView').then((m) => ({ default: m.McpView }))
+);
+const WorkspaceView = lazy(() =>
+  import('./features/workspace/WorkspaceView').then((m) => ({ default: m.WorkspaceView }))
+);
+const NexusBrowserView = lazy(() =>
+  import('./features/browser/NexusBrowserView').then((m) => ({ default: m.NexusBrowserView }))
+);
+const SettingsView = lazy(() =>
+  import('./features/settings/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
 
 export default function App() {
 
@@ -738,49 +755,52 @@ export default function App() {
                 'nullpk-3b.gguf',
                 'nullpk-1.5b.gguf',
                 'nullpk-coder:latest',
-                'gemini-3.5-flash-lite',
-                'gemini-3.8-flash',
-                'gemini-4-argon',
+                'gemini-2.5-flash',
+                'gemini-2.5-pro',
                 'gpt-4o',
-                'claude-3-5-sonnet-20241022'
+                'gpt-4.1',
+                'claude-sonnet-4-20250514',
+                'claude-3-7-sonnet-20250219'
               ]}
             />
           )}
 
-          {activeView === 'agents' && <MissionControlView activeModel={activeModel} />}
+          <Suspense fallback={<div className="flex-1 flex items-center justify-center text-xs font-mono text-[var(--text-muted)]">Loading module...</div>}>
+            {activeView === 'agents' && <MissionControlView activeModel={activeModel} />}
 
-          {activeView === 'forge' && <ForgeView />}
+            {activeView === 'forge' && <ForgeView />}
 
-          {activeView === 'models' && (
-            <ModelsView
-              activeModel={activeModel}
-              onSelectActiveModel={(m) => setActiveModel(m)}
-            />
-          )}
+            {activeView === 'models' && (
+              <ModelsView
+                activeModel={activeModel}
+                onSelectActiveModel={(m) => setActiveModel(m)}
+              />
+            )}
 
-          {activeView === 'memory' && <MemoryView />}
+            {activeView === 'memory' && <MemoryView />}
 
-          {activeView === 'mcp' && <McpView />}
+            {activeView === 'mcp' && <McpView />}
 
-          {activeView === 'projects' && <WorkspaceView />}
+            {activeView === 'projects' && <WorkspaceView />}
 
-          {activeView === 'browser' && <NexusBrowserView />}
+            {activeView === 'browser' && <NexusBrowserView />}
 
-          {activeView === 'settings' && (
-            <SettingsView
-              theme={theme}
-              onToggleTheme={toggleTheme}
-              activeModel={activeModel}
-              onSelectActiveModel={(m) => setActiveModel(m)}
-              backendConnected={backendConnected}
-              isTeacherModeActive={isTeacherModeActive}
-              onToggleTeacherMode={toggleTeacherMode}
-              isTrainingModeActive={isTrainingModeActive}
-              onToggleTrainingMode={toggleTrainingMode}
-              teacherModel={teacherModel}
-              onSelectTeacherModel={handleSelectTeacherModel}
-            />
-          )}
+            {activeView === 'settings' && (
+              <SettingsView
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                activeModel={activeModel}
+                onSelectActiveModel={(m) => setActiveModel(m)}
+                backendConnected={backendConnected}
+                isTeacherModeActive={isTeacherModeActive}
+                onToggleTeacherMode={toggleTeacherMode}
+                isTrainingModeActive={isTrainingModeActive}
+                onToggleTrainingMode={toggleTrainingMode}
+                teacherModel={teacherModel}
+                onSelectTeacherModel={handleSelectTeacherModel}
+              />
+            )}
+          </Suspense>
         </main>
 
         {/* Minimal Bottom Status Bar */}

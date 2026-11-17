@@ -227,7 +227,11 @@ class CapabilityRegistry:
         if not profile or not profile.is_local:
             return True # Cloud models have no local hardware restriction
 
-        self.hardware = HardwareDetector.detect()
+        import time
+        now = time.time()
+        if not hasattr(self, "_hw_last_checked") or (now - self._hw_last_checked) > 60.0 or not getattr(self, "hardware", None):
+            self.hardware = HardwareDetector.detect()
+            self._hw_last_checked = now
         # If GPU exists, check VRAM
         if self.hardware.has_gpu and self.hardware.vram_available_gb >= profile.min_vram_gb:
             return True
