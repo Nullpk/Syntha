@@ -27,7 +27,9 @@ from nexus_ai.tools.builtin.cad_tools import (
     get_cad_tools_definitions,
     execute_cad_inspect_stl,
     execute_cad_fusion360_bridge,
-    execute_cad_freecad_script
+    execute_cad_freecad_script,
+    execute_cad_blender_script,
+    execute_cad_blender_render_preview
 )
 
 logger = logging.getLogger("nexus.tools.registry")
@@ -100,6 +102,10 @@ class ToolRegistry:
                 self.register(tool_def, execute_cad_fusion360_bridge)
             elif tool_def.name == "cad_freecad_script":
                 self.register(tool_def, execute_cad_freecad_script)
+            elif tool_def.name == "cad_blender_script":
+                self.register(tool_def, execute_cad_blender_script)
+            elif tool_def.name == "cad_blender_render_preview":
+                self.register(tool_def, execute_cad_blender_render_preview)
 
     def register(
         self,

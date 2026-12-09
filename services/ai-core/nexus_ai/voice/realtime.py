@@ -78,44 +78,81 @@ class OmniModeServer:
         
     async def transcribe_audio(self, audio_bytes: bytes, filename: str = "audio.wav") -> str:
         """
-        Transcribes audio bytes to text using available engines:
-        1. Local faster-whisper or whisper if installed
-        2. SpeechRecognition if installed
-        3. Clear error if no STT model is configured
+        Transcribes audio bytes to text using available local engines:
+        1. Local faster-whisper if installed
+        2. Local openai-whisper if installed
+        3. SpeechRecognition if installed
+        4. Clear error if no STT model is configured
         """
         if not audio_bytes:
             raise ValueError("No audio data provided.")
-            
-        # Try local whisper
+
+        suffix = os.path.splitext(filename or "")[1] or ".wav"
+
+        # 1. Try local faster-whisper (fast CTranslate2 backend, runs offline)
         try:
-            import whisper  # type: ignore
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                tmp.write(audio_bytes)
-                tmp_path = tmp.name
-            try:
-                model = whisper.load_model("base")
-                result = model.transcribe(tmp_path)
-                return result.get("text", "").strip()
-            finally:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
+            from faster_whisper import WhisperModel  # type: ignore
+
+            def _run_faster_whisper() -> str:
+                if not hasattr(self, "_faster_whisper_model") or self._faster_whisper_model is None:
+                    self._faster_whisper_model = WhisperModel("tiny", device="cpu", compute_type="int8")
+                with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                    tmp.write(audio_bytes)
+                    tmp_path = tmp.name
+                try:
+                    segments, _ = self._faster_whisper_model.transcribe(tmp_path)
+                    return " ".join(seg.text.strip() for seg in segments if seg.text).strip()
+                finally:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+
+            return await asyncio.to_thread(_run_faster_whisper)
         except ImportError:
             pass
-            
-        # Try SpeechRecognition
+        except Exception as exc:
+            logger.warning(f"[Voice] faster-whisper failed, trying fallback: {exc}")
+
+        # 2. Try local openai-whisper
+        try:
+            import whisper  # type: ignore
+
+            def _run_openai_whisper() -> str:
+                if not hasattr(self, "_whisper_model") or self._whisper_model is None:
+                    self._whisper_model = whisper.load_model("base")
+                with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                    tmp.write(audio_bytes)
+                    tmp_path = tmp.name
+                try:
+                    result = self._whisper_model.transcribe(tmp_path)
+                    return result.get("text", "").strip()
+                finally:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+
+            return await asyncio.to_thread(_run_openai_whisper)
+        except ImportError:
+            pass
+        except Exception as exc:
+            logger.warning(f"[Voice] local whisper failed, trying fallback: {exc}")
+
+        # 3. Try SpeechRecognition
         try:
             import speech_recognition as sr  # type: ignore
-            recognizer = sr.Recognizer()
-            with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
-                tmp.write(audio_bytes)
-                tmp_path = tmp.name
-            try:
-                with sr.AudioFile(tmp_path) as source:
-                    audio_data = recognizer.record(source)
-                    return recognizer.recognize_google(audio_data)
-            finally:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
+
+            def _run_sr() -> str:
+                recognizer = sr.Recognizer()
+                with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                    tmp.write(audio_bytes)
+                    tmp_path = tmp.name
+                try:
+                    with sr.AudioFile(tmp_path) as source:
+                        audio_data = recognizer.record(source)
+                        return recognizer.recognize_google(audio_data)
+                finally:
+                    if os.path.exists(tmp_path):
+                        os.remove(tmp_path)
+
+            return await asyncio.to_thread(_run_sr)
         except Exception:
             pass
             

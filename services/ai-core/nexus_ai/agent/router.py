@@ -898,8 +898,9 @@ A date written after 'on' is the departure date. Do not list details already pre
                 raw_rag = self.vector_store.search(user_message, limit=3)
                 for res in raw_rag:
                     dist = res.get('distance')
-                    # Only inject documents with strong semantic relevance
-                    if dist is None or dist < 0.65:
+                    # ChromaDB uses squared L2 distance on unit embeddings (d^2 = 2*(1-cos));
+                    # 1.15 corresponds to cosine similarity >= 0.425 so paraphrased follow-ups still match.
+                    if dist is None or dist < 1.15:
                         rag_results.append(res)
             except Exception:
                 pass
@@ -995,21 +996,24 @@ Teacher Focus: {teacher_query}
             try:
                 teacher_controller.record_state_transition(ctx.session_id, LearningState.TEACHER_REQUESTED, LearningState.TEACHER_EXECUTING)
                 teacher_response = await ctx.teacher_provider.chat(teacher_request)
+                if teacher_response.model == "error" or not (teacher_response.content or "").strip():
+                    raise RuntimeError(teacher_response.content or "Teacher returned an empty or error response.")
                 teacher_controller.record_state_transition(ctx.session_id, LearningState.TEACHER_EXECUTING, LearningState.TEACHER_VERIFYING)
                 
+                clean_objective = re.sub(r"(?i)^(?:@teacher|teacher:)\s*", "", user_message).strip() or user_message
                 try:
                     from nexus_ai.forge.distillation import forge
                     steps = [
                         {"action": "escalate_to_teacher", "query": teacher_query},
                         {"action": "teacher_solution", "teacher": f"{ctx.teacher_provider.name} ({teacher_model_name})", "result": teacher_response.content}
                     ]
-                    forge.capture_trajectory(user_message, f"Teacher Distillation ({ctx.teacher_provider.name} - {teacher_model_name})", steps, provenance="cloud_teacher", model_identity=teacher_model_name)
+                    forge.capture_trajectory(clean_objective, f"Teacher Distillation ({ctx.teacher_provider.name} - {teacher_model_name})", steps, provenance="cloud_teacher", model_identity=teacher_model_name)
                     setattr(response, "_forge_captured", True)
                 except Exception as forge_err:
                     logger.warning(f"Forge logging notice: {forge_err}")
 
                 try:
-                    self.vector_store.ingest_text(f"Task: {user_message}\nTeacher Solution: {teacher_response.content}")
+                    self.vector_store.ingest_text(f"Task: {clean_objective}\nTeacher Solution: {teacher_response.content}")
                 except Exception as e:
                     logger.warning(f"Instant RAG memory notice: {e}")
                     

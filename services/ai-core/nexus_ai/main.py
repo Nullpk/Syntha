@@ -312,22 +312,27 @@ from fastapi import UploadFile, File
 import io
 
 @app.post("/voice/transcribe")
-async def transcribe_audio(file: UploadFile = File(...), provider_id: str = "openai"):
-    provider = providers.get(provider_id)
-    if not provider or not getattr(provider, "client", None):
-        return {"text": "Please configure your OpenAI API Key in Settings to use Voice features."}
-    
+async def transcribe_audio(file: UploadFile = File(...), provider_id: str = "local"):
+    audio_bytes = await file.read()
+    filename = file.filename or "audio.webm"
+
+    # Prefer cloud Whisper only when explicitly requested and configured; otherwise use local Whisper offline.
+    provider = providers.get(provider_id) if provider_id != "local" else None
+    if provider and getattr(provider, "client", None):
+        try:
+            buffer = io.BytesIO(audio_bytes)
+            buffer.name = filename
+            transcription = await provider.client.audio.transcriptions.create(
+                model="whisper-1",
+                file=buffer
+            )
+            return {"text": transcription.text, "engine": f"{provider_id}:whisper-1"}
+        except Exception as e:
+            print(f"Cloud Voice Transcription Error ({provider_id}), falling back to local Whisper: {e}")
+
     try:
-        audio_bytes = await file.read()
-        buffer = io.BytesIO(audio_bytes)
-        buffer.name = "audio.webm"  # OpenAI requires a filename with a supported extension
-        
-        # We access the provider's client directly for this specialized task
-        transcription = await provider.client.audio.transcriptions.create(
-            model="whisper-1", 
-            file=buffer
-        )
-        return {"text": transcription.text}
+        text = await omni_server.transcribe_audio(audio_bytes, filename=filename)
+        return {"text": text, "engine": "local-whisper"}
     except Exception as e:
         print(f"Voice Transcription Error: {e}")
         raise HTTPException(status_code=500, detail=str(e))

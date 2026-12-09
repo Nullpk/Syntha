@@ -21,3 +21,21 @@ Observed on local test environment:
 - **16-Domain Behavioral Benchmark**: All 16 evaluation domains verified (tool selection, argument validity, multi-step planning, code generation, debugging, browser automation, file ops, MCP usage, CAD geometry, error recovery, memory recall, safety policy refusal, false success rejection, context budgeting, and long-running task checkpointing).
 - **LoRA Adapter Converter**: Tested and verified across architectures (`qwen2`, `llama`, `mistral`, `gemma`, `phi2`). All generated GGUF files are verified using `gguf.GGUFReader` for header and tensor count integrity.
 - **Atomic Promotion & Rollback**: Model promotion is strictly blocked when candidates exhibit accuracy regressions or when smoke tests return `NOT_RUN` or `FAILED`.
+
+## 4. Deep Claim-vs-Implementation Audit (2026-12-09)
+
+| Verification Target | Method | Result |
+| :--- | :--- | :--- |
+| **Full Python Backend Suite** | `pytest tests -q -p no:cacheprovider` | **339 passed, 0 failed, 3 skipped** |
+| **Desktop Frontend Typecheck** | `cd apps/desktop && npx tsc --noEmit -p .` | **PASSED (0 errors)** |
+| **Tauri Rust Native Core** | `cd apps/desktop/src-tauri && cargo check` | **PASSED (0 errors)** |
+| **Local Nullpk 3B GPU Inference** | `llama_cpp` on NVIDIA RTX 4060 (8187 MiB VRAM) | **PASSED (live inference)** |
+| **Headless Blender CAD + Preview** | `cad_blender_script` + `cad_blender_render_preview` on Blender 5.2 | **PASSED (watertight STL + 800×600 PNG)** |
+| **Nexus Forge MCP Stdio Server** | `python -m nexus_ai.mcp.server` JSON-RPC `initialize` + `tools/list` | **PASSED (all 4 Forge tools)** |
+| **Offline Local Whisper STT** | `OmniModeServer.transcribe_audio` via `faster-whisper` | **PASSED (zero API keys)** |
+
+### Defects Found & Fixed During Audit
+1. **Runtime control lock (`nexus_ai/agent/runtime.py`)**: Added missing `_lock()` backed by `_control_locks` so `pause_task`, `cancel_task`, and `shutdown` work cooperatively without deadlocking execution locks.
+2. **Headless Blender & ASCII STL (`nexus_ai/tools/builtin/cad_tools.py`, `registry.py`)**: Implemented and registered `cad_blender_script` and `cad_blender_render_preview`, plus full ASCII STL bounding-box and manifold parsing.
+3. **Teacher error isolation & RAG recall (`nexus_ai/agent/router.py`)**: Prevented failed cloud teacher responses (`model == "error"` or empty content) from being logged into The Forge or ChromaDB memory; adjusted ChromaDB L2 recall cutoff from `0.65` to `1.15` and stripped `@teacher` prefixes before indexing.
+4. **Offline local Whisper endpoint (`nexus_ai/voice/realtime.py`, `main.py`)**: Wired cached, non-blocking `faster-whisper` first in `OmniModeServer.transcribe_audio` and updated `POST /voice/transcribe` to default to offline local Whisper.

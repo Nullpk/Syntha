@@ -47,6 +47,9 @@ class AgentRuntime:
         self.checkpoints = checkpoints or checkpoint_manager
         self.providers = {self.provider.id: self.provider}
         self._contexts, self._running_tasks, self._task_locks = {}, {}, {}
+        # Control operations (pause/cancel) must never wait on the execution lock held by a
+        # running job; they flip cooperative flags on the live orchestrator instead.
+        self._control_locks = {}
         if max_running_tasks < 1:
             raise ValueError('max_running_tasks must be positive')
         self._run_slots = asyncio.Semaphore(max_running_tasks)
@@ -172,6 +175,9 @@ class AgentRuntime:
 
     async def run_task(self, task_id):
         return await asyncio.shield(self.start_task(task_id))
+
+    def _lock(self, task_id):
+        return self._control_locks.setdefault(task_id, asyncio.Lock())
 
     async def pause_task(self, task_id):
         async with self._lock(task_id):

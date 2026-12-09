@@ -300,6 +300,28 @@ Nexus/
 
 ---
 
+## 🧪 Verification & Testing
+
+Run the full verification suite from the project root:
+
+```powershell
+# 1. Python AI Core test suite (339 tests: agent runtime, Forge, RAG, MCP, CAD, voice, security)
+.\services\ai-core\venv\Scripts\python.exe -m pytest tests -q -p no:cacheprovider
+
+# 2. Targeted CAD, Vision, Teacher-Safety & Voice tests
+.\services\ai-core\venv\Scripts\python.exe -m pytest tests/test_vision_cad.py tests/test_voice_memory.py -v -p no:cacheprovider
+
+# 3. Desktop Frontend TypeScript check
+cd apps\desktop; npx tsc --noEmit -p .
+
+# 4. Tauri Rust backend check
+cd apps\desktop\src-tauri; cargo check
+```
+
+See [docs/RELEASE_VERIFICATION.md](docs/RELEASE_VERIFICATION.md), [docs/CAD_AUTOMATION.md](docs/CAD_AUTOMATION.md), and [docs/VOICE.md](docs/VOICE.md) for detailed test evidence and architecture notes.
+
+---
+
 ## ❓ Troubleshooting
 
 ### 1. `Port 8000 already in use`

@@ -20,6 +20,8 @@ async def test_final_contract_failure_repairs_same_task_without_user_next(tmp_pa
     runtime = AgentRuntime(provider, CheckpointManager(str(tmp_path / 'tasks.db')))
     task = await runtime.create_task('Write result.txt containing required', str(workspace),
         file_outcome_contract={'expected_outputs': {'result.txt': 'required'}})
+    # Isolate the goal-recovery layer from the inline self-repair layer (covered elsewhere).
+    task.max_repair_attempts = 0
     task.steps = [TaskStep(task_id=task.id, sequence_num=1, name='Write', description='Write output',
         verification_rules=[{'rule_type': 'file_exists', 'parameters': {'path': 'result.txt'}}])]
     task.status = TaskStatus.READY
@@ -142,6 +144,7 @@ async def test_repair_plan_cannot_weaken_caller_exact_output_check(tmp_path, no_
     task = await runtime.create_task('Write result.txt containing required', str(workspace),
         file_outcome_contract={'expected_outputs': {'result.txt': 'required'}})
     task.skill_selection_done = True
+    task.max_repair_attempts = 0
     task.steps = [TaskStep(task_id=task.id, sequence_num=1, name='Write', description='Write output',
         verification_rules=[{'rule_type': 'file_exists', 'parameters': {'path': 'result.txt'}}])]
     task.status = TaskStatus.READY

@@ -28,6 +28,21 @@ async def test_voice_vad_and_pcm_stream():
     res_loud = await server.process_audio_chunk("session_abc", loud_pcm)
     assert res_loud["rx_bytes"] == 2048
 
+
+@pytest.mark.asyncio
+async def test_voice_local_whisper_offline_transcription():
+    import io
+    import wave
+    server = OmniModeServer()
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(16000)
+        w.writeframes(b"\x00\x00" * 8000)
+    text = await server.transcribe_audio(buf.getvalue(), filename="silence.wav")
+    assert isinstance(text, str)
+
 @pytest.mark.asyncio
 async def test_memory_multi_scope_crud():
     with tempfile.NamedTemporaryFile(suffix=".db", delete=False) as f:
