@@ -127,8 +127,8 @@ class NullpkProvider(LLMProvider):
 
     def _ensure_engine(self, target_path: str, custom_lora: Optional[str] = None):
         """Initializes or reuses the embedded GPU Llama engine with verified LoRA adapter if active."""
-        target_ctx = int(os.environ.get("NEXUS_CONTEXT_WINDOW", "8192"))
-        batch_size = int(os.environ.get("NEXUS_INFERENCE_BATCH_SIZE", "512"))
+        target_ctx = int(os.environ.get("NEXUS_CONTEXT_WINDOW", "4096"))
+        batch_size = int(os.environ.get("NEXUS_INFERENCE_BATCH_SIZE", "128"))
         if self._reload_requested.is_set():
             self._reload_requested.clear()
             self._release_engine()
@@ -186,7 +186,7 @@ class NullpkProvider(LLMProvider):
             "chat_format": "chatml",
             "verbose": False
         }
-        if gpu_supported:
+        if gpu_supported and os.environ.get("NEXUS_FLASH_ATTN") == "1":
             try:
                 import inspect
                 if "flash_attn" in inspect.signature(Llama.__init__).parameters:
@@ -198,35 +198,65 @@ class NullpkProvider(LLMProvider):
             init_kwargs["lora_path"] = active_lora
             init_kwargs["lora_scale"] = 1.0
 
-        try:
-            self.llama_engine = Llama(**init_kwargs)
+        attempts = [dict(init_kwargs)]
+        if gpu_supported:
+            gpu_compact = dict(init_kwargs)
+            gpu_compact.pop("flash_attn", None)
+            gpu_compact["n_ctx"] = min(target_ctx, 2048)
+            gpu_compact["n_batch"] = min(batch_size, 128)
+            gpu_compact["n_gpu_layers"] = 20
+            attempts.append(gpu_compact)
+        cpu_safe = dict(init_kwargs)
+        cpu_safe.pop("flash_attn", None)
+        cpu_safe["n_ctx"] = min(target_ctx, 2048)
+        cpu_safe["n_batch"] = min(batch_size, 64)
+        cpu_safe["n_gpu_layers"] = 0
+        attempts.append(cpu_safe)
+        if active_lora:
+            cpu_no_lora = dict(cpu_safe)
+            cpu_no_lora.pop("lora_path", None)
+            cpu_no_lora.pop("lora_scale", None)
+            attempts.append(cpu_no_lora)
+
+        last_err: Optional[Exception] = None
+        loaded_lora = active_lora
+        for idx, cfg in enumerate(attempts):
             try:
-                from llama_cpp import LlamaRAMCache
-                if hasattr(self.llama_engine, "set_cache"):
-                    self.llama_engine.set_cache(LlamaRAMCache(capacity_bytes=256 * 1024 * 1024))
-            except Exception:
-                pass
-        except Exception as gpu_err:
-            logger.warning(f"[Nullpk] GPU engine load encountered issue ({gpu_err}). Attempting safe fallback...")
-            try:
-                fallback_ctx = min(target_ctx, 2048)
-                init_kwargs["n_ctx"] = fallback_ctx
-                init_kwargs["n_batch"] = min(batch_size, 128)
-                init_kwargs["n_gpu_layers"] = 0
-                self.llama_engine = Llama(**init_kwargs)
-                logger.info(f"[Nullpk] Loaded engine in safe fallback mode (n_ctx={fallback_ctx}, CPU).")
-            except Exception as final_err:
-                logger.error(f"[Nullpk] Failed to load engine in fallback mode: {final_err}")
-                self._loaded_path = None
-                self._loaded_adapter_path = None
-                err_msg = str(final_err).lower()
-                m_name = os.path.basename(target_path)
-                if "out of memory" in err_msg or "cuda" in err_msg or isinstance(final_err, MemoryError):
-                    raise GpuOutOfMemoryError(f"Engine out of memory for '{m_name}': {final_err}", model=m_name) from final_err
-                raise ModelLoadFailedError(f"Failed to initialize engine for '{m_name}': {final_err}", model=m_name) from final_err
+                self.llama_engine = Llama(**cfg)
+                loaded_lora = cfg.get("lora_path")
+                if idx > 0:
+                    logger.info(
+                        f"[Nullpk] Loaded engine on fallback attempt #{idx + 1} "
+                        f"(n_ctx={cfg['n_ctx']}, n_batch={cfg['n_batch']}, n_gpu_layers={cfg['n_gpu_layers']})."
+                    )
+                try:
+                    from llama_cpp import LlamaRAMCache
+                    if hasattr(self.llama_engine, "set_cache"):
+                        self.llama_engine.set_cache(LlamaRAMCache(capacity_bytes=64 * 1024 * 1024))
+                except Exception:
+                    pass
+                last_err = None
+                break
+            except Exception as err:
+                last_err = err
+                gc.collect()
+                logger.warning(
+                    f"[Nullpk] Engine load attempt #{idx + 1} failed "
+                    f"(n_ctx={cfg.get('n_ctx')}, n_batch={cfg.get('n_batch')}, gpu_layers={cfg.get('n_gpu_layers')}): {err}"
+                )
+
+        if last_err is not None or self.llama_engine is None:
+            logger.error(f"[Nullpk] All engine load attempts failed: {last_err}")
+            self._loaded_path = None
+            self._loaded_adapter_path = None
+            err_msg = str(last_err).lower()
+            m_name = os.path.basename(target_path)
+            if "out of memory" in err_msg or "cuda" in err_msg or isinstance(last_err, MemoryError):
+                raise GpuOutOfMemoryError(f"Engine out of memory for '{m_name}': {last_err}", model=m_name) from last_err
+            raise ModelLoadFailedError(f"Failed to initialize engine for '{m_name}': {last_err}", model=m_name) from last_err
 
         self._loaded_path = target_path
-        self._loaded_adapter_path = active_lora
+        self._loaded_adapter_path = loaded_lora
         return self.llama_engine
 
     def get_diagnostics(self) -> Dict[str, Any]:

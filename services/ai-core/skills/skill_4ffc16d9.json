@@ -1,0 +1,39 @@
+{
+  "id": "skill_4ffc16d9",
+  "name": "Workflow: {\n  \"mcpServers\": {\n    \"nullpk\": {\n    ",
+  "version": "1.0.0",
+  "domain": "learned",
+  "description": "Parameterized procedural workflow learned from verified trajectory traj_40f5c2835ca9",
+  "status": "ACTIVE",
+  "inputs": {},
+  "required_tools": [
+    "discover_tools",
+    "mcp_status"
+  ],
+  "permissions": [
+    "mcp.read"
+  ],
+  "verification_rules": [
+    "tool_execution_status",
+    "check_discover_tools",
+    "check_mcp_status"
+  ],
+  "execution_steps": [
+    {
+      "action": "discover_tools",
+      "tool": "discover_tools",
+      "template_parameters": {}
+    },
+    {
+      "action": "mcp_status",
+      "tool": "mcp_status",
+      "template_parameters": {}
+    }
+  ],
+  "usage_count": 0,
+  "success_count": 0,
+  "created_at": 1796854463.879242,
+  "skill_type": "workflow",
+  "instructions": "",
+  "package_sha256": null
+}
