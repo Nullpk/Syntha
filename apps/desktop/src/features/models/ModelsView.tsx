@@ -111,15 +111,37 @@ export function ModelsView({
       description: 'Default teacher model for trajectory distillation and dataset curation.'
     },
     {
-      id: 'gemini-3.5-flash-lite',
-      name: 'Gemini 3.5 Flash Lite',
+      id: 'gemini-4-hydrogen',
+      name: 'Gemini 4 Hydrogen',
       provider: 'gemini',
       type: 'cloud',
       size: 'Cloud Hosted',
       ramRequired: '0 GB Local',
       isLoaded: true,
       isDefault: false,
-      description: 'Ultra-low latency, high-throughput agentic model with zero capacity limits.'
+      description: 'Efficient cutting-edge Gemini 4 model for fast coding, agentic workflows, and multimodal work.'
+    },
+    {
+      id: 'gemini-4-neon',
+      name: 'Gemini 4 Neon',
+      provider: 'gemini',
+      type: 'cloud',
+      size: 'Cloud Hosted',
+      ramRequired: '0 GB Local',
+      isLoaded: false,
+      isDefault: false,
+      description: 'Frontier-level intelligence with fast end-to-end completion across complex engineering and analytical workflows.'
+    },
+    {
+      id: 'gemini-4-carbon',
+      name: 'Gemini 4 Carbon',
+      provider: 'gemini',
+      type: 'cloud',
+      size: 'Cloud Hosted',
+      ramRequired: '0 GB Local',
+      isLoaded: false,
+      isDefault: false,
+      description: 'Most intelligent frontier Gemini model for sustained long-horizon agentic tasks and teacher distillation.'
     },
     {
       id: 'gemini-3.8-flash',
@@ -130,7 +152,18 @@ export function ModelsView({
       ramRequired: '0 GB Local',
       isLoaded: false,
       isDefault: false,
-      description: 'Google frontier multimodal agent model for advanced coding and reasoning.'
+      description: 'Most intelligent Flash model engineered for autonomous agents and fast software workflows.'
+    },
+    {
+      id: 'gemini-3.5-flash-lite',
+      name: 'Gemini 3.5 Flash Lite',
+      provider: 'gemini',
+      type: 'cloud',
+      size: 'Cloud Hosted',
+      ramRequired: '0 GB Local',
+      isLoaded: false,
+      isDefault: false,
+      description: 'Fastest, most cost-effective Flash Lite model for high-throughput execution.'
     },
     {
       id: 'qwen2.5-coder:latest',

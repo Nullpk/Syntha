@@ -25,25 +25,25 @@ class GeminiProvider(LLMProvider):
 
     async def list_models(self) -> List[Dict[str, Any]]:
         return [
-            {"id": "gemini-2.5-flash", "name": "Gemini 2.5 Flash (High Availability & Fast)", "provider": self.id},
-            {"id": "gemini-2.5-pro", "name": "Gemini 2.5 Pro (Frontier Teacher Intelligence)", "provider": self.id},
-            {"id": "gemini-2.0-flash", "name": "Gemini 2.0 Flash (Fast Multimodal)", "provider": self.id},
-            {"id": "gemini-flash-latest", "name": "Gemini Flash Latest", "provider": self.id},
-            {"id": "gemini-pro-latest", "name": "Gemini Pro Latest", "provider": self.id},
+            {"id": "gemini-4-hydrogen", "name": "Gemini 4 Hydrogen (Fast Agentic & Coding Default)", "provider": self.id},
+            {"id": "gemini-4-neon", "name": "Gemini 4 Neon (Frontier Speed & Engineering)", "provider": self.id},
+            {"id": "gemini-4-carbon", "name": "Gemini 4 Carbon (Most Intelligent Frontier Teacher)", "provider": self.id},
+            {"id": "gemini-3.8-flash", "name": "Gemini 3.8 Flash (Fast Autonomous Agents)", "provider": self.id},
+            {"id": "gemini-3.5-flash-lite", "name": "Gemini 3.5 Flash Lite (High-Throughput & Cost-Effective)", "provider": self.id},
         ]
 
     def _clean_model_name(self, model: str) -> str:
         if not model or model in ("default", "nullpk", "openai", "claude", "gemini", "mock-gpt"):
-            return "gemini-2.5-flash"
+            return "gemini-4-hydrogen"
         if model.startswith("gpt-"):
-            return "gemini-2.5-flash"
+            return "gemini-4-hydrogen"
         return model
 
     def _get_candidate_cascade(self, primary_model: str) -> List[str]:
         cleaned = self._clean_model_name(primary_model)
         candidates = [cleaned]
         # Always have reliable high-availability models in the fallback cascade
-        fallback_pool = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-flash-latest"]
+        fallback_pool = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
         for fb in fallback_pool:
             if fb not in candidates:
                 candidates.append(fb)

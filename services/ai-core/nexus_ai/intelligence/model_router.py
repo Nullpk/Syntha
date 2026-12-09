@@ -78,7 +78,7 @@ class IntelligentModelRouter:
         # Suggest fallback model
         fallback = None
         if provider_id == "claude":
-            fallback = "gemini-2.5-pro"
+            fallback = "gemini-4-neon"
         elif provider_id == "openai":
             fallback = "claude-3-7-sonnet"
         elif provider_id != "nullpk":
@@ -161,7 +161,7 @@ class IntelligentModelRouter:
                     policy_used=active_policy,
                     reason="Task requires vision: escalating to frontier multimodal teacher.",
                     estimated_cost_usd=0.015,
-                    fallback_models=["gemini-2.5-pro", "gpt-4o"]
+                    fallback_models=["gemini-4-neon", "gpt-4o"]
                 )
 
         # 3. Check Context Length Overflow
@@ -175,7 +175,7 @@ class IntelligentModelRouter:
                 policy_used=active_policy,
                 reason=f"Context tokens ({estimated_context_tokens}) exceed local model window ({local_prof.context_window}).",
                 estimated_cost_usd=0.01,
-                fallback_models=["gemini-2.5-pro"]
+                fallback_models=["gemini-4-hydrogen"]
             )
 
         # 4. BALANCED POLICY: Evaluate task complexity
@@ -238,7 +238,7 @@ class IntelligentModelRouter:
             policy_used=active_policy,
             reason="QUALITY_FIRST policy active: frontier teacher selected.",
             estimated_cost_usd=0.015,
-            fallback_models=["gemini-2.5-pro", "gpt-4o"]
+            fallback_models=["gemini-4-neon", "gpt-4o"]
         )
 
 # Global singleton

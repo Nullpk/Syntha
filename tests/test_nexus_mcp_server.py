@@ -119,7 +119,6 @@ def test_cloud_provider_models_and_claude_error(monkeypatch):
         assert "gpt-6.1-sol" not in openai_models
 
         gemini_models = {m["id"] for m in await GeminiProvider(api_key=None).list_models()}
-        assert "gemini-2.5-flash" in gemini_models
-        assert "gemini-3.5-flash-lite" not in gemini_models
+        assert {"gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.5-flash-lite"} == gemini_models
 
     asyncio.run(_run())
