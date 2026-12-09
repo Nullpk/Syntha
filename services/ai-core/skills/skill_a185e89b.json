@@ -1,0 +1,59 @@
+{
+  "id": "skill_a185e89b",
+  "name": "Workflow: {\n  \"mcpServers\": {\n    \"nullpk\": {\n    ",
+  "version": "1.0.0",
+  "domain": "learned",
+  "description": "Parameterized procedural workflow learned from verified trajectory traj_32ab30491661",
+  "status": "ACTIVE",
+  "inputs": {},
+  "required_tools": [
+    "discover_tools",
+    "list_directory",
+    "mcp_status"
+  ],
+  "permissions": [
+    "file.read",
+    "mcp.read"
+  ],
+  "verification_rules": [
+    "tool_execution_status",
+    "check_mcp_status",
+    "check_list_directory",
+    "check_list_directory",
+    "check_discover_tools",
+    "check_list_directory"
+  ],
+  "execution_steps": [
+    {
+      "action": "mcp_status",
+      "tool": "mcp_status",
+      "template_parameters": {}
+    },
+    {
+      "action": "list_directory",
+      "tool": "list_directory",
+      "template_parameters": {}
+    },
+    {
+      "action": "list_directory",
+      "tool": "list_directory",
+      "template_parameters": {}
+    },
+    {
+      "action": "discover_tools",
+      "tool": "discover_tools",
+      "template_parameters": {}
+    },
+    {
+      "action": "list_directory",
+      "tool": "list_directory",
+      "template_parameters": {}
+    }
+  ],
+  "usage_count": 0,
+  "success_count": 0,
+  "created_at": 1796853356.0701556,
+  "skill_type": "workflow",
+  "instructions": "",
+  "package_sha256": null
+}

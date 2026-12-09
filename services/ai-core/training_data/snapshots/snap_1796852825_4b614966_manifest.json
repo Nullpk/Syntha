@@ -1,0 +1,21 @@
+{
+  "snapshot_id": "snap_1796852825_4b614966",
+  "created_at": 1796852825.0160775,
+  "schema_version": "3.0.0",
+  "source_trajectory_ids": [
+    "traj_f7b57cbc5bd1"
+  ],
+  "train_count": 1,
+  "validation_count": 0,
+  "test_count": 0,
+  "train_path": "C:\\Users\\naqas\\Desktop\\Programming\\Nexus\\services\\ai-core\\training_data\\snapshots\\snap_1796852825_4b614966_train.jsonl",
+  "validation_path": "",
+  "test_path": "",
+  "train_hash": "8f9363853c25e37f65dec525cf8c3da6cfc9f7b6499b40121397550f927a1369",
+  "validation_hash": "",
+  "test_hash": "",
+  "base_model_compatibility": "qwen2.5-coder / llama3",
+  "privacy_check_status": "PASSED",
+  "verification_status": "VERIFIED_ONLY",
+  "statistical_eval_enabled": false
+}

@@ -122,3 +122,126 @@ def test_cloud_provider_models_and_claude_error(monkeypatch):
         assert {"gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon", "gemini-3.8-flash", "gemini-3.5-flash-lite"} == gemini_models
 
     asyncio.run(_run())
+
+
+def test_forge_feedback_correct_and_wrong_dpo(tmp_path, monkeypatch):
+    from nexus_ai import main as main_mod
+    from nexus_ai.providers.base import ChatResponse
+    from nexus_ai.security import auth_manager
+
+    rec = TrajectoryRecorder(db_path=str(tmp_path / "traj_fb.db"))
+    reg = SkillRegistry(skills_dir=str(tmp_path / "skills_fb"))
+    comp = SkillCompiler(registry=reg)
+    monkeypatch.setattr(main_mod, "trajectory_recorder", rec)
+    monkeypatch.setattr(main_mod, "skill_registry", reg)
+    monkeypatch.setattr(main_mod, "skill_compiler", comp)
+
+    async def _fake_process_message(prompt, **kwargs):
+        return ChatResponse(
+            content="Created the lamp in Rhino successfully.",
+            model="gemini-4-hydrogen",
+            tools_used=[{"name": "rhino:run_python", "args": {"code": "print('lamp')"}, "output": {"ok": True}, "success": True}],
+        )
+
+    monkeypatch.setattr(main_mod.router, "process_message", _fake_process_message)
+
+    client = TestClient(main_mod.app)
+    r_ok = client.post(
+        "/forge/feedback",
+        headers={"X-Nexus-Token": auth_manager.token},
+        json={
+            "prompt": "What is 2+2?",
+            "model_response": "4",
+            "model_id": "nullpk-3b.gguf",
+            "verdict": "correct",
+        },
+    )
+    assert r_ok.status_code == 200
+    assert r_ok.json()["verdict"] == "correct"
+
+    r_fix = client.post(
+        "/forge/feedback",
+        headers={"X-Nexus-Token": auth_manager.token},
+        json={
+            "prompt": "Create a lamp in Rhino",
+            "model_response": "I cannot do that.",
+            "model_id": "nullpk-3b.gguf",
+            "verdict": "wrong",
+            "ask_teacher": True,
+            "execute_with_teacher": True,
+            "auto_train": False,
+            "teacher_model": "gemini-4-hydrogen",
+        },
+    )
+    assert r_fix.status_code == 200
+    body = r_fix.json()
+    assert body["status"] == "corrected"
+    assert body["dpo_recorded"] is True
+    assert body["memory_saved"] is True
+    assert body["compiled_skill_id"] is not None
+    assert len(body["tools_used"]) == 1
+    assert body["corrected_response"] == "Created the lamp in Rhino successfully."
+    assert body["teacher_model"] == "gemini-4-hydrogen"
+
+
+def test_http_mcp_client_and_manager_remote_connect(tmp_path, monkeypatch):
+    import asyncio
+    from nexus_ai.mcp.manager import MCPManager
+
+    class _FakeHttpResp:
+        def __init__(self, status_code, body, content_type="application/json", session_id=None):
+            self.status_code = status_code
+            self._body = body
+            self.text = body if isinstance(body, str) else json.dumps(body)
+            self.headers = {"content-type": content_type}
+            if session_id:
+                self.headers["mcp-session-id"] = session_id
+
+        def json(self):
+            return self._body
+
+    class _FakeAsyncClient:
+        def __init__(self, **kwargs):
+            self.closed = False
+
+        async def post(self, url, json=None, headers=None, timeout=None):
+            method = (json or {}).get("method")
+            req_id = (json or {}).get("id")
+            if method == "initialize":
+                return _FakeHttpResp(
+                    200,
+                    {"jsonrpc": "2.0", "id": req_id, "result": {"protocolVersion": "2024-11-05"}},
+                    session_id="sess-remote-1",
+                )
+            if method == "tools/list":
+                sse = f'data: {{"jsonrpc":"2.0","id":"{req_id}","result":{{"tools":[{{"name":"ping","description":"Ping remote"}}]}}}}\n\n'
+                return _FakeHttpResp(200, sse, content_type="text/event-stream")
+            if method == "tools/call":
+                return _FakeHttpResp(200, {"jsonrpc": "2.0", "id": req_id, "result": {"content": [{"type": "text", "text": "pong"}]}})
+            return _FakeHttpResp(200, {"jsonrpc": "2.0", "id": req_id, "result": {}})
+
+        async def aclose(self):
+            self.closed = True
+
+    import httpx
+    monkeypatch.setattr(httpx, "AsyncClient", _FakeAsyncClient)
+
+    async def _run():
+        mgr = MCPManager(config_file=str(tmp_path / "mcp_servers.json"))
+        res = await mgr.connect_server(
+            "nullpk",
+            url="https://api.nullpk.com/mcp",
+            headers={"Authorization": "Bearer test-token"},
+        )
+        assert res["status"] == "CONNECTED"
+        assert res["transport"] == "http"
+        assert res["tools_count"] == 1
+        statuses = mgr.get_servers_status()
+        assert statuses[0]["server_id"] == "nullpk"
+        assert statuses[0]["transport"] == "http"
+        assert statuses[0]["url"] == "https://api.nullpk.com/mcp"
+        call_res = await mgr.execute_tool("nullpk", "ping", {})
+        assert call_res["content"][0]["text"] == "pong"
+        await mgr.stop_all()
+
+    asyncio.run(_run())

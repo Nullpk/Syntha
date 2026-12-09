@@ -240,7 +240,7 @@ export function SettingsView({
                     <option value="gemini-4-hydrogen">Gemini 4 Hydrogen (Google Fast Agentic)</option>
                     <option value="gemini-3.8-flash">Gemini 3.8 Flash (Google Agentic Flash)</option>
                     <option value="gemini-3.5-flash-lite">Gemini 3.5 Flash Lite (Google Cost-Effective)</option>
-                    <option value="claude-3-5-sonnet-20241022">Claude 3.5 Sonnet (Anthropic)</option>
+                    <option value="claude-sonnet-4-20250514">Claude Sonnet 4 (Anthropic)</option>
                     <option value="gpt-4o">GPT-4o (OpenAI)</option>
                   </select>
                 </div>

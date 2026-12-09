@@ -54,8 +54,11 @@ export default function App() {
   });
   const [teacherModel, setTeacherModel] = useState<string>(() => {
     const saved = localStorage.getItem('nexus_teacher_model');
-    if (!saved || saved === 'claude' || saved === 'gemini' || saved === 'openai') {
-      return 'gemini-3.8-flash';
+    if (
+      !saved ||
+      ['claude', 'gemini', 'openai', 'gemini-4-argon', 'gemini-2.5-flash', 'gemini-2.5-pro'].includes(saved)
+    ) {
+      return 'gemini-4-hydrogen';
     }
     return saved;
   });

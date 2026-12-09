@@ -5,8 +5,8 @@ import random
 import asyncio
 import logging
 from enum import Enum
-from typing import Dict, Any, List, Optional
-from .client import StdioMCPClient
+from typing import Dict, Any, List, Optional, Union
+from .client import StdioMCPClient, HttpMCPClient
 
 logger = logging.getLogger("nexus.mcp.manager")
 
@@ -21,10 +21,12 @@ class MCPServerState(str, Enum):
     DISABLED = "DISABLED"
 
 class MCPServerStatus:
-    def __init__(self, server_id: str, command: str, args: List[str]):
+    def __init__(self, server_id: str, command: str = "", args: List[str] = None, url: Optional[str] = None):
         self.server_id = server_id
         self.command = command
-        self.args = args
+        self.args = args or []
+        self.url = url
+        self.transport = "http" if url else "stdio"
         self.state = MCPServerState.DISCONNECTED
         self.tools_count = 0
         self.tools: List[Dict[str, Any]] = []
@@ -35,11 +37,11 @@ class MCPServerStatus:
 class MCPManager:
     """
     Production-grade MCP Lifecycle Manager for Nexus AI OS.
-    Supports resilient stdio transports, health checks, bounded exponential backoff with jitter,
-    dynamic schema discovery, and strict tool execution policy enforcement.
+    Supports resilient stdio and remote HTTP/Streamable-HTTP transports, health checks,
+    bounded exponential backoff with jitter, dynamic schema discovery, and strict tool policy.
     """
     def __init__(self, config_file: str = None):
-        self.servers: Dict[str, StdioMCPClient] = {}
+        self.servers: Dict[str, Union[StdioMCPClient, HttpMCPClient]] = {}
         self.tools_cache: Dict[str, List[Any]] = {}
         self.server_configs: Dict[str, Dict[str, Any]] = {}
         self.server_statuses: Dict[str, MCPServerStatus] = {}
@@ -61,10 +63,12 @@ class MCPManager:
                 self.server_configs = {}
 
         for sid, cfg in self.server_configs.items():
+            remote_url = cfg.get("url") or cfg.get("serverUrl")
             self.server_statuses[sid] = MCPServerStatus(
                 server_id=sid,
                 command=cfg.get("command", ""),
-                args=cfg.get("args", [])
+                args=cfg.get("args", []),
+                url=remote_url,
             )
             if not cfg.get("enabled", True):
                 self.server_statuses[sid].state = MCPServerState.DISABLED
@@ -80,17 +84,35 @@ class MCPManager:
         """Attempts to reconnect previously configured MCP servers with retry backoff."""
         for server_id, cfg in list(self.server_configs.items()):
             if cfg.get("enabled", True):
-                asyncio.create_task(self.connect_with_backoff(server_id, cfg["command"], cfg.get("args", []), max_retries=3))
+                remote_url = cfg.get("url") or cfg.get("serverUrl")
+                asyncio.create_task(
+                    self.connect_with_backoff(
+                        server_id,
+                        cfg.get("command", ""),
+                        cfg.get("args", []),
+                        max_retries=3,
+                        url=remote_url,
+                        headers=cfg.get("headers"),
+                    )
+                )
 
-    async def connect_with_backoff(self, server_id: str, command: str, args: List[str], max_retries: int = 3):
-        status = self.server_statuses.get(server_id) or MCPServerStatus(server_id, command, args)
+    async def connect_with_backoff(
+        self,
+        server_id: str,
+        command: str = "",
+        args: List[str] = None,
+        max_retries: int = 3,
+        url: Optional[str] = None,
+        headers: Optional[Dict[str, str]] = None,
+    ):
+        status = self.server_statuses.get(server_id) or MCPServerStatus(server_id, command, args or [], url=url)
         self.server_statuses[server_id] = status
 
         for attempt in range(1, max_retries + 1):
             status.state = MCPServerState.CONNECTING if attempt == 1 else MCPServerState.RECONNECTING
             status.reconnect_attempts = attempt
             try:
-                await self.connect_server(server_id, command, args, save=False)
+                await self.connect_server(server_id, command, args or [], save=False, url=url, headers=headers)
                 status.state = MCPServerState.CONNECTED
                 status.last_connected = time.time()
                 status.last_error = ""
@@ -104,7 +126,20 @@ class MCPManager:
                 delay = (0.5 * (2 ** attempt)) + random.uniform(0.1, 0.4)
                 await asyncio.sleep(delay)
 
-    async def connect_server(self, server_id: str, command: str, args: List[str], save: bool = True):
+    async def connect_server(
+        self,
+        server_id: str,
+        command: str = "",
+        args: List[str] = None,
+        save: bool = True,
+        url: Optional[str] = None,
+        headers: Optional[Dict[str, str]] = None,
+    ):
+        args = args or []
+        remote_url = (url or "").strip() or None
+        if not remote_url and not (command or "").strip():
+            raise ValueError("Provide either a local 'command' or a remote 'url' / 'serverUrl'.")
+
         # If already running, terminate old instance
         if server_id in self.servers:
             try:
@@ -113,11 +148,13 @@ class MCPManager:
                 pass
             del self.servers[server_id]
 
-        status = self.server_statuses.get(server_id) or MCPServerStatus(server_id, command, args)
+        status = MCPServerStatus(server_id, command, args, url=remote_url)
         self.server_statuses[server_id] = status
         status.state = MCPServerState.CONNECTING
 
-        client = StdioMCPClient(command, args)
+        client: Union[StdioMCPClient, HttpMCPClient] = (
+            HttpMCPClient(remote_url, headers=headers) if remote_url else StdioMCPClient(command, args)
+        )
         await client.start()
         self.servers[server_id] = client
 
@@ -141,16 +178,29 @@ class MCPManager:
             self.tools_cache[server_id] = []
 
         if save:
-            self.server_configs[server_id] = {
-                "command": command,
-                "args": args,
-                "enabled": True
-            }
+            if remote_url:
+                cfg_entry: Dict[str, Any] = {
+                    "url": remote_url,
+                    "transport": "http",
+                    "enabled": True,
+                }
+                if headers:
+                    cfg_entry["headers"] = headers
+                self.server_configs[server_id] = cfg_entry
+            else:
+                self.server_configs[server_id] = {
+                    "command": command,
+                    "args": args,
+                    "transport": "stdio",
+                    "enabled": True,
+                }
             self._save_configs()
 
         return {
             "status": status.state.value,
             "server_id": server_id,
+            "transport": "http" if remote_url else "stdio",
+            "url": remote_url,
             "command": command,
             "args": args,
             "tools_count": status.tools_count
@@ -187,22 +237,29 @@ class MCPManager:
         all_ids = set(list(self.servers.keys()) + list(self.server_configs.keys()) + list(self.server_statuses.keys()))
         for sid in all_ids:
             st = self.server_statuses.get(sid)
-            is_connected = sid in self.servers and self.servers[sid].process is not None
+            srv_client = self.servers.get(sid)
+            is_connected = bool(srv_client and getattr(srv_client, "is_connected", srv_client.process is not None))
             cfg = self.server_configs.get(sid, {})
-            cmd = cfg.get("command", getattr(self.servers.get(sid), "raw_command", ""))
-            args = cfg.get("args", getattr(self.servers.get(sid), "args", []))
+            remote_url = cfg.get("url") or cfg.get("serverUrl") or (st.url if st else None)
+            transport = "http" if remote_url else "stdio"
+            cmd = cfg.get("command", getattr(srv_client, "raw_command", ""))
+            args = cfg.get("args", getattr(srv_client, "args", []))
             tools = self.tools_cache.get(sid, [])
 
             state_val = st.state.value if st else (MCPServerState.CONNECTED.value if is_connected else MCPServerState.DISCONNECTED.value)
             result.append({
+                "id": sid,
                 "server_id": sid,
+                "status": state_val,
                 "state": state_val,
                 "connected": is_connected,
+                "transport": transport,
+                "url": remote_url,
                 "command": cmd,
                 "args": args,
                 "tools_count": len(tools),
                 "tools": tools,
-                "last_error": getattr(self.servers.get(sid), "last_error", "") or (st.last_error if st else ""),
+                "last_error": getattr(srv_client, "last_error", "") or (st.last_error if st else ""),
                 "last_connected": st.last_connected if st else None
             })
         return result

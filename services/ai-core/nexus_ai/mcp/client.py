@@ -145,3 +145,145 @@ class StdioMCPClient:
                 except Exception:
                     pass
         self.process = None
+
+    @property
+    def is_connected(self) -> bool:
+        return self.process is not None and self.process.returncode is None
+
+
+class HttpMCPClient:
+    """
+    Remote Streamable-HTTP / JSON-RPC MCP client.
+    Supports standard application/json and text/event-stream responses,
+    custom Authorization/API headers, and Mcp-Session-Id tracking.
+    """
+    def __init__(self, url: str, headers: Dict[str, str] = None):
+        self.url = (url or "").strip()
+        self.headers = dict(headers or {})
+        self.raw_command = self.url
+        self.args: List[str] = []
+        self.process = None  # Compatibility attribute
+        self._connected = False
+        self._session_id = None
+        self._client = None
+        self.last_error = ""
+
+    @property
+    def is_connected(self) -> bool:
+        return self._connected
+
+    def _build_headers(self) -> Dict[str, str]:
+        hdrs = {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+            **self.headers,
+        }
+        if self._session_id:
+            hdrs["Mcp-Session-Id"] = self._session_id
+        return hdrs
+
+    def _parse_response_payload(self, resp, expected_id: str) -> Any:
+        content_type = (resp.headers.get("content-type") or "").lower()
+        session_hdr = resp.headers.get("mcp-session-id")
+        if session_hdr:
+            self._session_id = session_hdr
+
+        if "text/event-stream" in content_type:
+            last_obj = None
+            for line in resp.text.splitlines():
+                line = line.strip()
+                if line.startswith("data:"):
+                    raw = line[5:].strip()
+                    if not raw or raw == "[DONE]":
+                        continue
+                    try:
+                        obj = json.loads(raw)
+                        last_obj = obj
+                        if str(obj.get("id")) == str(expected_id):
+                            return obj
+                    except Exception:
+                        continue
+            if last_obj is not None:
+                return last_obj
+            raise RuntimeError("Empty SSE response from remote MCP server.")
+
+        return resp.json()
+
+    async def start(self):
+        import httpx
+        if not self.url.startswith(("http://", "https://")):
+            raise ValueError(f"Invalid remote MCP URL '{self.url}'. Must start with http:// or https://.")
+        self._client = httpx.AsyncClient(timeout=30.0, follow_redirects=True)
+        try:
+            init_res = await self.request(
+                "initialize",
+                {
+                    "protocolVersion": "2024-11-05",
+                    "capabilities": {},
+                    "clientInfo": {"name": "nexus-ai", "version": "0.1.0"},
+                },
+                timeout=20.0,
+            )
+            self._connected = True
+            await self.notify("notifications/initialized", {})
+            return init_res
+        except Exception as e:
+            self.last_error = str(e)
+            await self.stop()
+            raise RuntimeError(f"Remote MCP initialization failed for '{self.url}': {e}")
+
+    async def request(self, method: str, params: dict = None, timeout: float = 30.0):
+        if self._client is None:
+            raise RuntimeError("Remote HTTP MCP client is not started.")
+
+        msg_id = str(uuid.uuid4())
+        payload = {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "method": method,
+            "params": params or {},
+        }
+        resp = await self._client.post(
+            self.url,
+            json=payload,
+            headers=self._build_headers(),
+            timeout=timeout,
+        )
+        if resp.status_code >= 400:
+            self.last_error = f"HTTP {resp.status_code}: {resp.text[:300]}"
+            raise RuntimeError(f"Remote MCP server returned HTTP {resp.status_code}: {resp.text[:300]}")
+
+        data = self._parse_response_payload(resp, msg_id)
+        if isinstance(data, dict) and "error" in data and data["error"] is not None:
+            err = data["error"]
+            msg = err.get("message", str(err)) if isinstance(err, dict) else str(err)
+            self.last_error = msg
+            raise RuntimeError(f"MCP error: {msg}")
+        return data.get("result") if isinstance(data, dict) else data
+
+    async def notify(self, method: str, params: dict = None):
+        if self._client is None:
+            return
+        payload = {
+            "jsonrpc": "2.0",
+            "method": method,
+            "params": params or {},
+        }
+        try:
+            await self._client.post(
+                self.url,
+                json=payload,
+                headers=self._build_headers(),
+                timeout=10.0,
+            )
+        except Exception:
+            pass
+
+    async def stop(self):
+        self._connected = False
+        if self._client is not None:
+            try:
+                await self._client.aclose()
+            except Exception:
+                pass
+            self._client = None

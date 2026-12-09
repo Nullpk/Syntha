@@ -278,14 +278,16 @@ async def execute_run_command(args: Dict[str, Any], workspace_root: str = None) 
 
 async def execute_install_mcp_server(args: Dict[str, Any], workspace_root: str = None) -> Dict[str, Any]:
     server_id = args.get("server_id") or args.get("name") or args.get("id")
-    command = args.get("command") or args.get("cmd") or args.get("executable")
+    command = args.get("command") or args.get("cmd") or args.get("executable") or ""
+    remote_url = args.get("url") or args.get("serverUrl") or args.get("endpoint")
+    headers = args.get("headers") if isinstance(args.get("headers"), dict) else None
     server_args = args.get("args") or []
     if isinstance(server_args, str):
         server_args = server_args.split()
     config_path = args.get("config_path") or args.get("file_path") or args.get("path")
     
-    if not server_id or not command:
-        raise ValueError("Missing 'server_id' or 'command' parameter")
+    if not server_id or (not command and not remote_url):
+        raise ValueError("Missing 'server_id' and either 'command' (stdio) or 'url'/'serverUrl' (remote HTTP).")
         
     written_configs = []
     target_configs = []
@@ -312,8 +314,10 @@ async def execute_install_mcp_server(args: Dict[str, Any], workspace_root: str =
             if "mcpServers" not in existing_data or not isinstance(existing_data["mcpServers"], dict):
                 existing_data["mcpServers"] = {}
                 
-            entry = {"command": command}
-            if server_args:
+            entry = {"serverUrl": remote_url} if remote_url else {"command": command}
+            if remote_url and headers:
+                entry["headers"] = headers
+            elif server_args:
                 entry["args"] = server_args
             existing_data["mcpServers"][server_id] = entry
             
@@ -326,8 +330,15 @@ async def execute_install_mcp_server(args: Dict[str, Any], workspace_root: str =
     # Also register in Nexus AI Core MCP manager
     nexus_status = "saved"
     try:
-        from nexus_ai.main import mcp_manager
-        await mcp_manager.connect_server(server_id, command, server_args, save=True)
+        from nexus_ai.mcp.manager import mcp_manager
+        await mcp_manager.connect_server(
+            server_id,
+            command=command,
+            args=server_args,
+            save=True,
+            url=remote_url,
+            headers=headers,
+        )
         nexus_status = "connected"
     except Exception as mcp_err:
         nexus_status = f"saved (connect notice: {mcp_err})"

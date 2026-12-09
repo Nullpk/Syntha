@@ -272,8 +272,19 @@ class ApiClient {
     return this.get('/mcp/servers');
   }
 
-  public async connectMcp(server_id: string, command: string, args: string[], env: Record<string, string> = {}): Promise<any> {
-    return this.post('/mcp/connect', { server_id, command, args, env });
+  public async connectMcp(
+    server_id: string,
+    command: string = '',
+    args: string[] = [],
+    options?: { url?: string; headers?: Record<string, string> }
+  ): Promise<any> {
+    return this.post('/mcp/connect', {
+      server_id,
+      command: command || undefined,
+      args,
+      url: options?.url || undefined,
+      headers: options?.headers || undefined,
+    });
   }
 
   public async disconnectMcp(server_id: string): Promise<any> {
@@ -436,6 +447,22 @@ class ApiClient {
     skill_domain?: string;
   }): Promise<any> {
     return this.post('/forge/trajectories/import', payload);
+  }
+
+  public async submitResponseFeedback(payload: {
+    prompt: string;
+    model_response: string;
+    model_id?: string;
+    verdict: 'correct' | 'wrong';
+    corrected_response?: string;
+    ask_teacher?: boolean;
+    execute_with_teacher?: boolean;
+    auto_train?: boolean;
+    teacher_model?: string;
+    feedback_note?: string;
+    workspace_root?: string;
+  }): Promise<any> {
+    return this.post('/forge/feedback', payload);
   }
 
   public async getForgeSkills(): Promise<any> {

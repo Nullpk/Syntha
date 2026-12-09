@@ -283,6 +283,8 @@ class IntelligenceRouter:
         """Ask the selected model what the user means; mode grants capability, not intent."""
         if ctx.mode == "CHAT":
             return UserIntent.CHAT
+        if ctx.mode == "FORCE_AGENT":
+            return UserIntent.MULTI_STEP_TASK
         schema = {
             "type": "object",
             "properties": {"intent": {"type": "string", "enum": [i.value for i in UserIntent]}},

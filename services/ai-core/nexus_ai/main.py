@@ -156,8 +156,11 @@ class SearchRequest(BaseModel):
 
 class MCPConnectRequest(BaseModel):
     server_id: str
-    command: str
-    args: List[str]
+    command: Optional[str] = None
+    args: List[str] = Field(default_factory=list)
+    url: Optional[str] = None
+    serverUrl: Optional[str] = None
+    headers: Dict[str, str] = Field(default_factory=dict)
 
 class MCPDisconnectRequest(BaseModel):
     server_id: str
@@ -360,7 +363,13 @@ async def mcp_servers():
 @app.post("/mcp/connect")
 async def mcp_connect(request: MCPConnectRequest):
     try:
-        res = await mcp_manager.connect_server(request.server_id, request.command, request.args)
+        res = await mcp_manager.connect_server(
+            request.server_id,
+            command=request.command or "",
+            args=request.args,
+            url=request.url or request.serverUrl,
+            headers=request.headers or None,
+        )
         return res
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -1284,6 +1293,266 @@ async def import_forge_trajectory(req: TrajectoryImportRequest):
         "status": "imported",
         "trajectory": traj.model_dump() if hasattr(traj, "model_dump") else traj.dict(),
         "compiled_skill": compiled_skill,
+    }
+
+class ResponseFeedbackRequest(BaseModel):
+    prompt: str
+    model_response: str
+    model_id: str = "nullpk-3b.gguf"
+    verdict: str = Field(..., pattern="^(correct|wrong)$")
+    corrected_response: Optional[str] = None
+    ask_teacher: bool = False
+    execute_with_teacher: bool = True
+    auto_train: bool = True
+    teacher_model: Optional[str] = None
+    feedback_note: Optional[str] = None
+    workspace_root: Optional[str] = None
+
+@app.post("/forge/feedback")
+async def submit_response_feedback(req: ResponseFeedbackRequest):
+    """
+    User/Teacher feedback & execution-learning loop for local models (Nullpk).
+    - verdict='correct': records a verified positive trajectory for The Forge.
+    - verdict='wrong' + ask_teacher=True:
+        1. Runs the Teacher model through router.process_message() so the Teacher
+           actually performs the task with tools (Rhino/MCP/files/browser), not just text.
+        2. Records a DPO preference pair (chosen vs rejected) + verified Trajectory with tool steps.
+        3. Stores procedural memory + compiles a reusable Skill (for immediate next-turn recall).
+        4. Curates dataset & queues a background LoRA training job when eligible.
+    """
+    from nexus_ai.providers.base import ChatMessage
+    from pathlib import Path
+
+    if req.verdict == "correct":
+        traj = trajectory_recorder.record_trajectory(
+            objective=req.prompt,
+            model_identity=req.model_id,
+            steps=[{
+                "action": "direct_response",
+                "tool_name": "chat_response",
+                "parameters": {"prompt": req.prompt},
+                "output": req.model_response,
+                "success": True,
+                "verification_evidence": "User verified local model response as correct.",
+            }],
+            provenance="user_demonstration",
+            verification_passed=True,
+            consent_eligible=True,
+            training_approved=True,
+            outcome_evidence="User marked response as correct.",
+        )
+        return {
+            "status": "recorded",
+            "verdict": "correct",
+            "trajectory_id": traj.id,
+            "dpo_recorded": False,
+        }
+
+    # verdict == "wrong"
+    chosen = (req.corrected_response or "").strip()
+    teacher_used = None
+    teacher_error = None
+    teacher_tools_used: List[Dict[str, Any]] = []
+    teacher_task_id: Optional[str] = None
+
+    if req.ask_teacher and not chosen:
+        t_model = (req.teacher_model or "gemini-4-hydrogen").strip()
+        lower_t = t_model.lower()
+        t_provider_id = (
+            "claude" if "claude" in lower_t
+            else "openai" if any(k in lower_t for k in ("gpt", "o1", "o3"))
+            else "gemini"
+        )
+        t_provider = providers.get(t_provider_id)
+        if t_provider is None:
+            teacher_error = f"Teacher provider '{t_provider_id}' is not available."
+        else:
+            try:
+                if req.execute_with_teacher:
+                    # Execute the real task through IntelligenceRouter using the Teacher as active provider
+                    teacher_prompt = req.prompt
+                    if req.feedback_note:
+                        teacher_prompt = (
+                            f"{req.prompt}\n\n"
+                            f"[Previous local attempt was wrong: {req.feedback_note}. "
+                            f"Perform the task accurately using the appropriate tools.]"
+                        )
+                    t_resp = await router.process_message(
+                        teacher_prompt,
+                        session_history=[],
+                        training_mode=True,
+                        teacher_id=t_model,
+                        provider=t_provider,
+                        teacher_provider=t_provider,
+                        session_id=f"teacher_fix_{int(time.time())}",
+                        model=t_model,
+                        mode="FORCE_AGENT",
+                        workspace_root=req.workspace_root,
+                    )
+                    teacher_tools_used = list(getattr(t_resp, "tools_used", None) or [])
+                    teacher_task_id = getattr(t_resp, "task_id", None)
+                else:
+                    critique_prompt = (
+                        f"User Prompt:\n{req.prompt}\n\n"
+                        f"Local Model ({req.model_id}) Wrong Answer:\n{req.model_response}\n\n"
+                        + (f"User Note on What Was Wrong:\n{req.feedback_note}\n\n" if req.feedback_note else "")
+                        + "Provide a clear, accurate, complete corrected answer so the local model can learn from this mistake."
+                    )
+                    t_resp = await t_provider.chat(
+                        ChatRequest(
+                            model=t_model,
+                            messages=[
+                                ChatMessage(
+                                    role="system",
+                                    content="You are an expert Teacher AI correcting a local model's mistake. Give the exact, correct answer clearly and concisely.",
+                                ),
+                                ChatMessage(role="user", content=critique_prompt),
+                            ],
+                            temperature=0.2,
+                            max_tokens=1200,
+                        )
+                    )
+                if t_resp.model == "error" or not (t_resp.content or "").strip():
+                    teacher_error = t_resp.content or "Teacher returned an empty or error response."
+                else:
+                    candidate_text = t_resp.content.strip()
+                    lower_cand = candidate_text.lower()
+                    refusal_markers = (
+                        "don't have access to tools",
+                        "do not have access to tools",
+                        "no access to tools",
+                        "can't access local files",
+                        "cannot access local files",
+                    )
+                    if req.execute_with_teacher and not teacher_tools_used and any(m in lower_cand for m in refusal_markers):
+                        teacher_error = (
+                            "Teacher replied without invoking tools (capability refusal). "
+                            "Not saved to DPO/Training so Nullpk does not learn refusals."
+                        )
+                    else:
+                        chosen = candidate_text
+                        teacher_used = t_resp.model or t_model
+            except Exception as exc:
+                teacher_error = f"Teacher execution failed: {exc}"
+
+    dpo_recorded = False
+    if chosen:
+        dpo_path = Path(__file__).resolve().parents[1] / "training_data" / "dpo_feedback_pairs.jsonl"
+        dpo_path.parent.mkdir(parents=True, exist_ok=True)
+        dpo_entry = {
+            "prompt": req.prompt,
+            "chosen": chosen,
+            "rejected": req.model_response,
+            "model_id": req.model_id,
+            "teacher_model": teacher_used or "user_correction",
+            "tools_used": teacher_tools_used,
+            "feedback_note": req.feedback_note,
+            "timestamp": time.time(),
+        }
+        with open(dpo_path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(dpo_entry, ensure_ascii=False) + "\n")
+        dpo_recorded = True
+
+        # Store verified procedural memory immediately so Nullpk avoids repeating the mistake right away
+        try:
+            memory_manager.add_memory(
+                content=f"Correct solution for '{req.prompt[:200]}': {chosen[:600]}",
+                scope=MemoryScope.PROCEDURAL,
+                context=f"Corrected mistake from {req.model_id}" + (f" ({req.feedback_note})" if req.feedback_note else ""),
+                source=teacher_used or "user_correction",
+                verified=True,
+                confidence=1.0,
+            )
+        except Exception:
+            pass
+
+    recorded_steps: List[Dict[str, Any]] = []
+    if teacher_tools_used:
+        for t_call in teacher_tools_used:
+            if isinstance(t_call, dict):
+                recorded_steps.append({
+                    "action": t_call.get("action") or t_call.get("name") or "tool_call",
+                    "tool_name": t_call.get("tool_name") or t_call.get("name"),
+                    "parameters": t_call.get("args") or t_call.get("arguments") or {},
+                    "output": t_call.get("output") or t_call.get("result"),
+                    "success": t_call.get("success", True),
+                    "verification_evidence": f"Executed by teacher {teacher_used}",
+                })
+    if not recorded_steps:
+        recorded_steps.append({
+            "action": "corrected_response" if chosen else "flagged_wrong_response",
+            "tool_name": "teacher_correction" if teacher_used else "user_feedback",
+            "parameters": {
+                "prompt": req.prompt,
+                "rejected_response": req.model_response,
+                "feedback_note": req.feedback_note,
+            },
+            "output": chosen or req.model_response,
+            "success": bool(chosen),
+            "verification_evidence": (
+                f"Corrected by {teacher_used}" if teacher_used
+                else ("Corrected by user" if chosen else "Flagged wrong by user (awaiting correction)")
+            ),
+        })
+
+    traj = trajectory_recorder.record_trajectory(
+        objective=req.prompt,
+        model_identity=teacher_used or req.model_id,
+        task_id=teacher_task_id,
+        steps=recorded_steps,
+        provenance="cloud_teacher" if teacher_used else "user_demonstration",
+        verification_passed=bool(chosen),
+        consent_eligible=True,
+        training_approved=bool(chosen),
+        outcome_evidence=req.feedback_note or ("Teacher performed and verified task" if teacher_used else "User flagged/corrected local response"),
+    )
+
+    # Immediately compile a reusable Skill when the teacher executed tool steps
+    compiled_skill_id = None
+    if chosen and teacher_tools_used:
+        try:
+            skill = skill_compiler.compile_trajectory_to_skill(traj, domain="learned")
+            compiled_skill_id = skill.id
+        except Exception:
+            compiled_skill_id = None
+
+    # Auto-curate & queue LoRA training when auto_train=True and a correction was recorded
+    training_status = None
+    training_job_id = None
+    if chosen and req.auto_train:
+        try:
+            snapshot = dataset_curator.curate_dataset(train_split_ratio=0.8)
+            if snapshot and snapshot.train_path and os.path.exists(snapshot.train_path) and os.path.getsize(snapshot.train_path) > 0:
+                base_gguf = req.model_id if req.model_id.endswith(".gguf") else "nullpk-3b.gguf"
+                cfg = TrainingConfig(
+                    base_model=base_gguf,
+                    num_epochs=1,
+                    dataset_path=snapshot.train_path,
+                    snapshot_id=snapshot.snapshot_id,
+                    allow_unreviewed_dataset=False,
+                )
+                job = await finetuning_trainer.submit_job(cfg)
+                training_status = "queued"
+                training_job_id = job.id
+            else:
+                training_status = "banked_in_forge"
+        except Exception:
+            training_status = "banked_in_forge"
+
+    return {
+        "status": "corrected" if chosen else ("teacher_unavailable" if teacher_error else "flagged"),
+        "verdict": "wrong",
+        "trajectory_id": traj.id,
+        "task_id": teacher_task_id,
+        "tools_used": teacher_tools_used,
+        "dpo_recorded": dpo_recorded,
+        "memory_saved": bool(chosen),
+        "compiled_skill_id": compiled_skill_id,
+        "training_status": training_status,
+        "training_job_id": training_job_id,
+        "corrected_response": chosen or None,
+        "teacher_model": teacher_used,
+        "teacher_error": teacher_error,
     }
 
 @app.post("/forge/trajectories/{trajectory_id}/review")

@@ -39,7 +39,9 @@ import {
   Folder,
   Settings,
   Zap,
-  Wrench
+  Wrench,
+  ThumbsUp,
+  ThumbsDown
 } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
@@ -118,7 +120,7 @@ export function ChatView({
   onToggleTeacherMode,
   isTrainingModeActive = false,
   onToggleTrainingMode,
-  teacherModel = 'gemini-3.8-flash',
+  teacherModel = 'gemini-4-hydrogen',
   onSelectTeacherModel,
   onPauseTask,
   onResumeTask,
@@ -450,6 +452,100 @@ export function ChatView({
     navigator.clipboard.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 1800);
+  };
+
+  type FeedbackEntry = {
+    verdict?: 'correct' | 'wrong';
+    openCorrection?: boolean;
+    note?: string;
+    loading?: boolean;
+    correctedResponse?: string;
+    teacherModel?: string;
+    dpoRecorded?: boolean;
+    compiledSkillId?: string;
+    trainingStatus?: string;
+    trainingJobId?: string;
+    toolsUsedCount?: number;
+    error?: string;
+  };
+  const [feedbackMap, setFeedbackMap] = useState<Record<string, FeedbackEntry>>({});
+
+  const getPrecedingPrompt = (msgId: string): string => {
+    const idx = messages.findIndex((m) => m.id === msgId);
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i].role === 'user') return messages[i].content;
+    }
+    return '';
+  };
+
+  const handleMarkCorrect = async (msg: ChatMessage) => {
+    setFeedbackMap((prev) => ({ ...prev, [msg.id]: { ...prev[msg.id], loading: true, error: undefined } }));
+    try {
+      await api.submitResponseFeedback({
+        prompt: getPrecedingPrompt(msg.id) || 'User query',
+        model_response: msg.content,
+        model_id: msg.model || activeModel,
+        verdict: 'correct',
+      });
+      setFeedbackMap((prev) => ({
+        ...prev,
+        [msg.id]: { verdict: 'correct', loading: false, openCorrection: false },
+      }));
+    } catch (err: any) {
+      setFeedbackMap((prev) => ({
+        ...prev,
+        [msg.id]: { ...prev[msg.id], loading: false, error: err?.message || 'Failed to save feedback.' },
+      }));
+    }
+  };
+
+  const handleSubmitWrongCorrection = async (msg: ChatMessage, askTeacher: boolean) => {
+    const entry = feedbackMap[msg.id] || {};
+    const userNote = (entry.note || '').trim();
+    if (!askTeacher && !userNote) {
+      setFeedbackMap((prev) => ({
+        ...prev,
+        [msg.id]: { ...entry, error: 'Enter the correct answer or click "Ask Teacher to Fix".' },
+      }));
+      return;
+    }
+    setFeedbackMap((prev) => ({ ...prev, [msg.id]: { ...entry, loading: true, error: undefined } }));
+    try {
+      const res = await api.submitResponseFeedback({
+        prompt: getPrecedingPrompt(msg.id) || 'User query',
+        model_response: msg.content,
+        model_id: msg.model || activeModel,
+        verdict: 'wrong',
+        corrected_response: askTeacher ? undefined : userNote,
+        ask_teacher: askTeacher,
+        execute_with_teacher: askTeacher,
+        auto_train: true,
+        teacher_model: teacherModel,
+        feedback_note: askTeacher ? (userNote || undefined) : 'User provided corrected answer',
+      });
+      setFeedbackMap((prev) => ({
+        ...prev,
+        [msg.id]: {
+          ...prev[msg.id],
+          verdict: 'wrong',
+          loading: false,
+          openCorrection: false,
+          correctedResponse: res?.corrected_response || undefined,
+          teacherModel: res?.teacher_model || (askTeacher ? teacherModel : 'User Correction'),
+          dpoRecorded: Boolean(res?.dpo_recorded),
+          compiledSkillId: res?.compiled_skill_id || undefined,
+          trainingStatus: res?.training_status || undefined,
+          trainingJobId: res?.training_job_id || undefined,
+          toolsUsedCount: Array.isArray(res?.tools_used) ? res.tools_used.length : 0,
+          error: res?.teacher_error || undefined,
+        },
+      }));
+    } catch (err: any) {
+      setFeedbackMap((prev) => ({
+        ...prev,
+        [msg.id]: { ...prev[msg.id], loading: false, error: err?.message || 'Correction failed.' },
+      }));
+    }
   };
 
   const toggleToolExpanded = (toolKey: string) => {
@@ -1247,8 +1343,139 @@ export function ChatView({
                         >
                           {copiedId === msg.id ? <Check size={11} className="text-[var(--status-success)]" /> : <Copy size={11} />}
                         </button>
+
+                        {msg.role === 'assistant' && (
+                          <div className="flex items-center gap-1 ml-1">
+                            <button
+                              onClick={() => handleMarkCorrect(msg)}
+                              disabled={Boolean(feedbackMap[msg.id]?.loading)}
+                              className={`p-0.5 rounded transition-colors cursor-pointer ${
+                                feedbackMap[msg.id]?.verdict === 'correct'
+                                  ? 'text-[var(--status-success)]'
+                                  : 'opacity-0 group-hover:opacity-100 text-[var(--text-muted)] hover:text-[var(--status-success)]'
+                              }`}
+                              title="Mark answer as Right (save to Forge for Nullpk)"
+                            >
+                              <ThumbsUp size={11} />
+                            </button>
+                            <button
+                              onClick={() =>
+                                setFeedbackMap((prev) => ({
+                                  ...prev,
+                                  [msg.id]: {
+                                    ...prev[msg.id],
+                                    openCorrection: !prev[msg.id]?.openCorrection,
+                                    error: undefined,
+                                  },
+                                }))
+                              }
+                              disabled={Boolean(feedbackMap[msg.id]?.loading)}
+                              className={`p-0.5 rounded transition-colors cursor-pointer ${
+                                feedbackMap[msg.id]?.verdict === 'wrong'
+                                  ? 'text-[var(--status-error)]'
+                                  : 'opacity-0 group-hover:opacity-100 text-[var(--text-muted)] hover:text-[var(--status-error)]'
+                              }`}
+                              title="Mark answer as Wrong (Ask Teacher or provide correction for Nullpk)"
+                            >
+                              <ThumbsDown size={11} />
+                            </button>
+                            {feedbackMap[msg.id]?.verdict === 'correct' && (
+                              <span className="text-[10px] font-mono text-[var(--status-success)]">Verified</span>
+                            )}
+                            {feedbackMap[msg.id]?.dpoRecorded && (
+                              <span className="text-[10px] font-mono text-[var(--accent-primary)]">Saved to Forge (DPO)</span>
+                            )}
+                          </div>
+                        )}
                       </div>
                     </div>
+
+                    {msg.role === 'assistant' && feedbackMap[msg.id]?.openCorrection && (
+                      <div className="mt-2 p-2.5 rounded-[var(--radius-md)] bg-[var(--bg-surface)] border border-[var(--border-strong)] space-y-2 text-[12px]">
+                        <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                          <span className="font-medium flex items-center gap-1.5">
+                            <GraduationCap size={13} className="text-[var(--accent-primary)]" />
+                            Teach Nullpk: Flag Wrong Answer
+                          </span>
+                          <button
+                            onClick={() =>
+                              setFeedbackMap((prev) => ({
+                                ...prev,
+                                [msg.id]: { ...prev[msg.id], openCorrection: false },
+                              }))
+                            }
+                            className="text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                          >
+                            <X size={12} />
+                          </button>
+                        </div>
+                        <textarea
+                          rows={2}
+                          value={feedbackMap[msg.id]?.note || ''}
+                          onChange={(e) =>
+                            setFeedbackMap((prev) => ({
+                              ...prev,
+                              [msg.id]: { ...prev[msg.id], note: e.target.value },
+                            }))
+                          }
+                          placeholder="Optional note for Teacher (or paste the right answer directly to save without API cost)..."
+                          className="w-full bg-[var(--bg-main)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] p-2 text-[12px] text-[var(--text-primary)] outline-none focus:border-[var(--accent-primary)] resize-y"
+                        />
+                        {feedbackMap[msg.id]?.error && (
+                          <div className="text-[11px] text-[var(--status-error)]">{feedbackMap[msg.id]?.error}</div>
+                        )}
+                        <div className="flex items-center gap-2 justify-end">
+                          <Button
+                            size="xs"
+                            variant="secondary"
+                            disabled={Boolean(feedbackMap[msg.id]?.loading)}
+                            onClick={() => handleSubmitWrongCorrection(msg, false)}
+                          >
+                            Save My Correction
+                          </Button>
+                          <Button
+                            size="xs"
+                            variant="primary"
+                            disabled={Boolean(feedbackMap[msg.id]?.loading)}
+                            onClick={() => handleSubmitWrongCorrection(msg, true)}
+                          >
+                            {feedbackMap[msg.id]?.loading ? 'Teacher Executing & Training...' : `Ask Teacher to Perform & Train (${teacherModel})`}
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+
+                    {msg.role === 'assistant' && feedbackMap[msg.id]?.correctedResponse && (
+                      <div className="mt-2 p-3 rounded-[var(--radius-md)] bg-[var(--accent-subtle)] border border-[var(--accent-border)] space-y-1.5 text-[12px]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[var(--accent-primary)]">
+                          <span className="flex items-center gap-1.5">
+                            <GraduationCap size={13} />
+                            Performed by {feedbackMap[msg.id]?.teacherModel}
+                            {(feedbackMap[msg.id]?.toolsUsedCount || 0) > 0 && (
+                              <span className="px-1.5 py-0.5 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[10px]">
+                                {feedbackMap[msg.id]?.toolsUsedCount} tool(s) executed
+                              </span>
+                            )}
+                          </span>
+                          <span className="text-[10px] text-[var(--status-success)]">
+                            {feedbackMap[msg.id]?.trainingStatus === 'queued'
+                              ? `Memory + DPO + Training Queued (${feedbackMap[msg.id]?.trainingJobId})`
+                              : feedbackMap[msg.id]?.compiledSkillId
+                              ? `Memory + DPO + Skill Compiled (${feedbackMap[msg.id]?.compiledSkillId})`
+                              : 'Memory + DPO + Trajectory Saved'}
+                          </span>
+                        </div>
+                        <div className="text-[var(--text-primary)] whitespace-pre-wrap">
+                          {feedbackMap[msg.id]?.correctedResponse}
+                        </div>
+                      </div>
+                    )}
+
+                    {msg.role === 'assistant' && !feedbackMap[msg.id]?.openCorrection && feedbackMap[msg.id]?.error && (
+                      <div className="mt-1.5 text-[11px] text-[var(--status-error)]">
+                        {feedbackMap[msg.id]?.error}
+                      </div>
+                    )}
                   </div>
 
                   {msg.role === 'user' && (
@@ -1563,10 +1790,12 @@ export function ChatView({
                         className="bg-[var(--accent-subtle)] border border-[var(--accent-border)] text-[10px] text-[var(--accent-primary)] font-mono rounded-r-full px-1.5 py-1 outline-none cursor-pointer"
                         title="Select Designated Teacher Model"
                       >
+                        <option value="gemini-4-hydrogen">Gemini 4 Hydrogen</option>
+                        <option value="gemini-4-neon">Gemini 4 Neon</option>
+                        <option value="gemini-4-carbon">Gemini 4 Carbon</option>
                         <option value="gemini-3.8-flash">Gemini 3.8 Flash</option>
                         <option value="gemini-3.5-flash-lite">Gemini 3.5 Lite</option>
-                        <option value="gemini-4-argon">Gemini 4 Argon</option>
-                        <option value="claude-3-5-sonnet-20241022">Claude 3.5 Sonnet</option>
+                        <option value="claude-sonnet-4-20250514">Claude Sonnet 4</option>
                         <option value="gpt-4o">GPT-4o</option>
                       </select>
                     )}

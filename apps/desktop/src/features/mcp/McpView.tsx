@@ -20,10 +20,15 @@ import { Modal } from '../../components/ui/Modal';
 import { api } from '../../services/api';
 
 interface McpServer {
-  id: string;
+  id?: string;
+  server_id?: string;
+  transport?: 'stdio' | 'http';
+  url?: string;
   command: string;
   args: string[];
-  status: 'CONNECTED' | 'DISCONNECTED' | 'RECONNECTING' | 'CONNECTING' | 'FAILED';
+  status?: 'CONNECTED' | 'DISCONNECTED' | 'RECONNECTING' | 'CONNECTING' | 'FAILED';
+  state?: 'CONNECTED' | 'DISCONNECTED' | 'RECONNECTING' | 'CONNECTING' | 'FAILED';
+  last_error?: string;
   tools: Array<{
     name: string;
     description: string;
@@ -35,9 +40,13 @@ export function McpView() {
   const [servers, setServers] = useState<McpServer[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isConnectModalOpen, setIsConnectModalOpen] = useState(false);
+  const [transport, setTransport] = useState<'stdio' | 'http'>('http');
   const [serverId, setServerId] = useState('');
+  const [serverUrl, setServerUrl] = useState('');
+  const [authToken, setAuthToken] = useState('');
   const [command, setCommand] = useState('');
   const [argsStr, setArgsStr] = useState('');
+  const [connectError, setConnectError] = useState<string | null>(null);
   const [expandedServer, setExpandedServer] = useState<string | null>(null);
 
   const fetchServers = async () => {
@@ -58,17 +67,32 @@ export function McpView() {
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!serverId.trim() || !command.trim()) return;
+    setConnectError(null);
+    if (!serverId.trim()) return;
+    if (transport === 'http' && !serverUrl.trim()) return;
+    if (transport === 'stdio' && !command.trim()) return;
     try {
-      const args = argsStr.trim() ? argsStr.split(' ') : [];
-      await api.connectMcp(serverId, command, args);
+      if (transport === 'http') {
+        const headers: Record<string, string> = {};
+        if (authToken.trim()) {
+          headers['Authorization'] = authToken.trim().startsWith('Bearer ')
+            ? authToken.trim()
+            : `Bearer ${authToken.trim()}`;
+        }
+        await api.connectMcp(serverId.trim(), '', [], { url: serverUrl.trim(), headers });
+      } else {
+        const args = argsStr.trim() ? argsStr.split(' ') : [];
+        await api.connectMcp(serverId.trim(), command.trim(), args);
+      }
       setServerId('');
+      setServerUrl('');
+      setAuthToken('');
       setCommand('');
       setArgsStr('');
       setIsConnectModalOpen(false);
       fetchServers();
-    } catch (e) {
-      console.error(e);
+    } catch (e: any) {
+      setConnectError(e?.message || 'Failed to connect MCP server.');
     }
   };
 
@@ -143,27 +167,34 @@ export function McpView() {
             </Card>
           ) : (
             <div className="space-y-3">
-              {servers.map((srv) => {
-                const isExpanded = expandedServer === srv.id;
+              {servers.map((srv, srvIdx) => {
+                const sid = srv.server_id || srv.id || `mcp-${srvIdx}`;
+                const srvStatus = srv.state || srv.status || 'DISCONNECTED';
+                const isExpanded = expandedServer === sid;
                 return (
-                  <Card key={srv.id} className="overflow-hidden">
+                  <Card key={sid} className="overflow-hidden">
                     <div className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-0">
                       <div className="flex items-center gap-3">
-                        <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-primary)] font-mono text-[11px]">
-                          RPC
+                        <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-primary)] font-mono text-[10px]">
+                          {srv.transport === 'http' ? 'HTTP' : 'RPC'}
                         </div>
                         <div>
                           <div className="flex items-center gap-2">
                             <h4 className="font-mono font-medium text-[13px] text-[var(--text-primary)]">
-                              {srv.id}
+                              {sid}
                             </h4>
-                            <Badge variant={srv.status === 'CONNECTED' ? 'success' : 'neutral'} size="sm">
-                              {srv.status}
+                            <Badge variant={srvStatus === 'CONNECTED' ? 'success' : srvStatus === 'FAILED' ? 'error' : 'neutral'} size="sm">
+                              {srvStatus}
                             </Badge>
                           </div>
                           <div className="text-[11px] text-[var(--text-muted)] font-mono mt-0.5">
-                            {srv.command} {srv.args?.join(' ')}
+                            {srv.url ? srv.url : `${srv.command} ${srv.args?.join(' ') || ''}`}
                           </div>
+                          {srv.last_error && (
+                            <div className="text-[11px] text-[var(--status-error)] mt-0.5">
+                              {srv.last_error}
+                            </div>
+                          )}
                         </div>
                       </div>
 
@@ -171,7 +202,7 @@ export function McpView() {
                         <Button
                           variant="ghost"
                           size="xs"
-                          onClick={() => setExpandedServer(isExpanded ? null : srv.id)}
+                          onClick={() => setExpandedServer(isExpanded ? null : sid)}
                           icon={isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
                         >
                           {srv.tools?.length || 0} Tools
@@ -180,7 +211,7 @@ export function McpView() {
                           variant="danger"
                           size="xs"
                           icon={<PowerOff size={11} />}
-                          onClick={() => handleDisconnect(srv.id)}
+                          onClick={() => handleDisconnect(sid)}
                         >
                           Disconnect
                         </Button>
@@ -218,11 +249,36 @@ export function McpView() {
       {/* Connect Modal */}
       <Modal
         isOpen={isConnectModalOpen}
-        onClose={() => setIsConnectModalOpen(false)}
+        onClose={() => { setIsConnectModalOpen(false); setConnectError(null); }}
         title="Connect MCP Server"
-        description="Launch an MCP server process over standard I/O."
+        description="Connect a remote HTTP MCP server or launch a local Stdio MCP process."
       >
         <form onSubmit={handleConnect} className="space-y-4">
+          <div className="flex items-center gap-2 p-1 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)]">
+            <button
+              type="button"
+              onClick={() => setTransport('http')}
+              className={`flex-1 py-1.5 text-[12px] font-medium rounded-[var(--radius-xs)] transition-colors cursor-pointer ${
+                transport === 'http'
+                  ? 'bg-[var(--accent-primary)] text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Remote HTTP URL
+            </button>
+            <button
+              type="button"
+              onClick={() => setTransport('stdio')}
+              className={`flex-1 py-1.5 text-[12px] font-medium rounded-[var(--radius-xs)] transition-colors cursor-pointer ${
+                transport === 'stdio'
+                  ? 'bg-[var(--accent-primary)] text-white'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Local Stdio Binary
+            </button>
+          </div>
+
           <div>
             <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
               Server Identifier
@@ -231,38 +287,74 @@ export function McpView() {
               type="text"
               value={serverId}
               onChange={(e) => setServerId(e.target.value)}
-              placeholder="e.g. filesystem, github, sqlite"
+              placeholder={transport === 'http' ? 'e.g. nullpk, remote-tools' : 'e.g. rhino, filesystem, github'}
               className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono"
               required
             />
           </div>
 
-          <div>
-            <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-              Command Binary
-            </label>
-            <input
-              type="text"
-              value={command}
-              onChange={(e) => setCommand(e.target.value)}
-              placeholder="e.g. npx, node, python"
-              className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono"
-              required
-            />
-          </div>
+          {transport === 'http' ? (
+            <>
+              <div>
+                <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  Remote Server URL
+                </label>
+                <input
+                  type="url"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                  placeholder="https://api.nullpk.com/mcp"
+                  className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono"
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  Bearer Token / API Key (Optional)
+                </label>
+                <input
+                  type="password"
+                  value={authToken}
+                  onChange={(e) => setAuthToken(e.target.value)}
+                  placeholder="Optional Authorization Bearer token"
+                  className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono"
+                />
+              </div>
+            </>
+          ) : (
+            <>
+              <div>
+                <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  Command Binary
+                </label>
+                <input
+                  type="text"
+                  value={command}
+                  onChange={(e) => setCommand(e.target.value)}
+                  placeholder="e.g. npx, node, python"
+                  className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono"
+                  required
+                />
+              </div>
 
-          <div>
-            <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
-              Arguments (Space-separated)
-            </label>
-            <input
-              type="text"
-              value={argsStr}
-              onChange={(e) => setArgsStr(e.target.value)}
-              placeholder="e.g. -y @modelcontextprotocol/server-filesystem C:\workspace"
-              className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono"
-            />
-          </div>
+              <div>
+                <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
+                  Arguments (Space-separated)
+                </label>
+                <input
+                  type="text"
+                  value={argsStr}
+                  onChange={(e) => setArgsStr(e.target.value)}
+                  placeholder="e.g. -y @modelcontextprotocol/server-filesystem C:\workspace"
+                  className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none font-mono"
+                />
+              </div>
+            </>
+          )}
+
+          {connectError && (
+            <div className="text-[12px] text-[var(--status-error)]">{connectError}</div>
+          )}
 
           <div className="flex justify-end gap-2 pt-2 border-t border-[var(--border-subtle)]">
             <Button variant="ghost" size="sm" type="button" onClick={() => setIsConnectModalOpen(false)}>
