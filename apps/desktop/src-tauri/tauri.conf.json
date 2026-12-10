@@ -1,8 +1,8 @@
 {
   "$schema": "../../../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "nexus-ai",
+  "productName": "Syntha",
   "version": "0.1.0",
-  "identifier": "com.tauri.dev",
+  "identifier": "com.syntha.app",
   "build": {
     "frontendDist": "../dist",
     "beforeDevCommand": "npm run dev",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Nexus AI",
+        "title": "Syntha",
         "width": 1000,
         "height": 700,
         "resizable": true,

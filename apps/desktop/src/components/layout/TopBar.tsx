@@ -86,7 +86,7 @@ export function TopBar({
         )}
         <div data-tauri-drag-region className="flex items-center gap-1.5 sm:gap-2 cursor-default">
           <span className="text-[10px] sm:text-[11px] font-mono font-semibold tracking-widest text-[var(--accent-primary)] uppercase hidden xs:inline">
-            Nexus
+            Syntha
           </span>
           <span className="text-[11px] text-[var(--border-strong)] hidden xs:inline">/</span>
           <h1 className="text-[12px] sm:text-[13px] font-semibold text-[var(--text-primary)] truncate max-w-[120px] sm:max-w-[180px]">

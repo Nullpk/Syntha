@@ -56,7 +56,7 @@ export function CommandPalette({
     // Navigation
     {
       id: 'nav-chat',
-      title: 'Go to Nexus Chat',
+      title: 'Go to Syntha Chat',
       category: 'Navigation',
       icon: MessageSquare,
       shortcut: '1',
@@ -112,7 +112,7 @@ export function CommandPalette({
     },
     {
       id: 'nav-browser',
-      title: 'Go to Nexus Browser (Autonomous Engine)',
+      title: 'Go to Syntha Browser (Autonomous Engine)',
       category: 'Navigation',
       icon: Globe,
       shortcut: '8',

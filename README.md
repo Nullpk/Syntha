@@ -1,4 +1,4 @@
-# 🌌 Nexus AI OS — Self-Learning Local AI Agent & Autonomous Desktop Operating System
+# 🌌 Syntha — Self-Learning Local AI Agent & Autonomous Desktop Operating System
 
 <div align="center">
 

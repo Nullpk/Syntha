@@ -121,12 +121,12 @@ export default function App() {
         id: 'welcome-1',
         role: 'assistant',
         content:
-          'Welcome to Nexus AI OS.\n\nAll intelligence models, agent memory, and trajectories are running in-process locally with zero third-party telemetry. You can ask questions, run autonomous tasks in Mission Control, or inspect self-distillation metrics in The Forge.',
+          'Welcome to Syntha.\n\nAll intelligence models, agent memory, and trajectories are running in-process locally with zero third-party telemetry. You can ask questions, run autonomous tasks in Mission Control, or inspect self-distillation metrics in The Forge.',
         model: 'nullpk-3b.gguf',
         timestamp: Date.now()
       }
     ];
-    let initialTitle = 'Welcome to Nexus';
+    let initialTitle = 'Welcome to Syntha';
     if (legacyHistory) {
       try {
         const parsed = JSON.parse(legacyHistory);
@@ -381,7 +381,7 @@ export default function App() {
     setConversations((prev) =>
       prev.map((conv) => {
         if (conv.id === targetConvId) {
-          const isDefaultTitle = conv.title === 'New Conversation' || conv.title === 'Welcome to Nexus';
+          const isDefaultTitle = conv.title === 'New Conversation' || conv.title === 'Welcome to Syntha' || conv.title === 'Welcome to Nexus';
           const newTitle = isDefaultTitle
             ? content.slice(0, 32).trim() + (content.length > 32 ? '...' : '')
             : conv.title;
@@ -460,7 +460,7 @@ export default function App() {
       fetchActiveStats();
     } catch (err: any) {
       if (err.name !== 'AbortError') {
-        const errorMsg = err.message || 'Communication error: Could not reach Nexus AI Core.';
+        const errorMsg = err.message || 'Communication error: Could not reach Syntha AI Core.';
         setConversations((prev) =>
           prev.map((conv) =>
             conv.id === targetConvId
@@ -472,7 +472,7 @@ export default function App() {
                     {
                       id: `asst-${Date.now()}`,
                       role: 'assistant',
-                      content: `Nexus AI Core notice: ${errorMsg}`,
+                      content: `Syntha Core notice: ${errorMsg}`,
                       model,
                       timestamp: Date.now()
                     }
@@ -658,7 +658,7 @@ export default function App() {
   const getViewTitle = () => {
     switch (activeView) {
       case 'chat':
-        return 'Nexus Chat';
+        return 'Syntha Chat';
       case 'agents':
         return 'Agent Mission Control';
       case 'forge':
@@ -674,7 +674,7 @@ export default function App() {
       case 'settings':
         return 'System Preferences';
       default:
-        return 'Nexus AI OS';
+        return 'Syntha';
     }
   };
 

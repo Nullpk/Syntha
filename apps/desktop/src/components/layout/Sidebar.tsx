@@ -68,13 +68,13 @@ export function Sidebar({
       title: 'WORKSPACE',
       items: [
         { key: 'projects', label: 'Projects & Files', icon: Folder },
-        { key: 'browser', label: 'Nexus Browser', icon: Globe, badge: 'Auto' },
+        { key: 'browser', label: 'Syntha Browser', icon: Globe, badge: 'Auto' },
       ]
     },
     {
       title: 'INTELLIGENCE',
       items: [
-        { key: 'chat', label: 'Nexus Chat', icon: MessageSquare, badge: 'Live' },
+        { key: 'chat', label: 'Syntha Chat', icon: MessageSquare, badge: 'Live' },
         { key: 'agents', label: 'Mission Control', icon: Activity, badge: 'Agent' },
         { key: 'forge', label: 'The Forge', icon: Cpu, badge: 'Lab' },
       ]
@@ -98,7 +98,7 @@ export function Sidebar({
           <button
             onClick={() => onSelectView('chat')}
             className="w-8 h-8 rounded-lg bg-[var(--bg-surface-elevated)] border border-[var(--border-strong)] hover:border-[var(--accent-primary)]/60 flex items-center justify-center text-[var(--text-primary)] transition-all cursor-pointer shadow-[0_0_12px_var(--accent-glow)] group"
-            title="Nexus AI OS"
+            title="Syntha — Self-Training AI OS"
           >
             <div className="w-2.5 h-2.5 rounded-full bg-[var(--accent-primary)] shadow-[0_0_8px_var(--accent-primary)] group-hover:scale-110 transition-transform" />
           </button>
@@ -158,9 +158,9 @@ export function Sidebar({
           {/* Workspace Identity Node */}
           <div
             className="w-7 h-7 rounded-full bg-[var(--bg-surface-elevated)] border border-[var(--border-strong)] flex items-center justify-center text-[10px] font-mono font-semibold text-[var(--text-primary)] relative cursor-pointer hover:border-[var(--accent-primary)]/60 transition-colors shadow-xs"
-            title={backendConnected ? 'Nexus Workspace (Connected)' : 'Nexus Workspace (Offline)'}
+            title={backendConnected ? 'Syntha Workspace (Connected)' : 'Syntha Workspace (Offline)'}
           >
-            NX
+            SY
             <span
               className={cn(
                 'absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-[var(--bg-rail)]',
@@ -181,7 +181,7 @@ export function Sidebar({
         {/* Workspace Dropdown Header */}
         <div className="h-12 border-b border-[var(--border-subtle)] px-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-1.5 cursor-pointer text-[var(--text-primary)] hover:text-[var(--text-on-active)] transition-colors group">
-            <span className="text-[13px] font-semibold tracking-tight">Nexus</span>
+            <span className="text-[13px] font-semibold tracking-tight">Syntha</span>
             <ChevronDown size={14} className="text-[var(--text-muted)] group-hover:text-[var(--text-primary)] transition-colors" />
           </div>
 
