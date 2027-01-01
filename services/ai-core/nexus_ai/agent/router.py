@@ -390,8 +390,9 @@ A date written after 'on' is the departure date. Do not list details already pre
                         ctx.clarification_question = "Could you provide " + ", ".join(details) + "?"
                         return UserIntent.CLARIFY
                 if history and getattr(ctx, 'resolved_request', None):
-                    user_details = [h.get('content', '') for h in history if h.get('role') == 'user']
-                    ctx.search_query = ' '.join(user_details + [user_message])
+                    if self._extract_search_query(user_message) or self._extract_search_query(ctx.resolved_request):
+                        user_details = [h.get('content', '') for h in history if h.get('role') == 'user']
+                        ctx.search_query = ' '.join(user_details + [user_message])
             return intent
         except (ValueError, TypeError, KeyError, AttributeError):
             logger.warning("Invalid semantic routing decision; keeping this turn conversational")
@@ -703,6 +704,80 @@ A date written after 'on' is the departure date. Do not list details already pre
                     )
                 except Exception as app_err:
                     logger.warning(f"Direct app launch notice: {app_err}")
+
+        # 4A-3. Direct MCP Server Connect / Status (e.g. "connect with blender mcp server", "mcp status")
+        if re.search(r'\bmcp\b', msg_lower) and re.search(r'\b(connect|status|check|list|enable|start|reconnect|attach|link)\b', msg_lower):
+            try:
+                from nexus_ai.mcp.manager import mcp_manager
+                from nexus_ai.tools.registry import tool_registry
+                t_start = time.perf_counter()
+                # Fuzzy-resolve common MCP server names & typos (e.g. "blener" -> "blender")
+                aliases = {
+                    "blender": ("blender", "blener", "blendr"),
+                    "rhino": ("rhino", "rhinoceros", "rhyno"),
+                    "fusion360": ("fusion360", "fusion 360", "fusion"),
+                    "sketchup": ("sketchup", "sketch up", "sketch"),
+                    "chrome-devtools": ("chrome-devtools", "chrome devtools", "devtools", "chrome"),
+                }
+                requested_server = None
+                for canonical, variants in aliases.items():
+                    if any(v in msg_lower for v in variants):
+                        requested_server = canonical
+                        break
+
+                servers = mcp_manager.get_servers_status()
+                if requested_server:
+                    srv = next((s for s in servers if s.get("id") == requested_server), None)
+                    if srv:
+                        if not srv.get("connected") and srv.get("command"):
+                            await mcp_manager.connect_server(
+                                server_id=requested_server,
+                                command=srv.get("command"),
+                                args=srv.get("args") or [],
+                                transport=srv.get("transport") or "stdio",
+                                url=srv.get("url"),
+                            )
+                            tool_registry.sync_mcp_tools(mcp_manager)
+                            servers = mcp_manager.get_servers_status()
+                            srv = next((s for s in servers if s.get("id") == requested_server), srv)
+                        tools_list = [t.get("name") for t in (srv.get("tools") or [])]
+                        is_ok = bool(srv.get("connected"))
+                        duration_ms = round((time.perf_counter() - t_start) * 1000, 2)
+                        if is_ok:
+                            tools_preview = ", ".join(f"`{t}`" for t in tools_list[:10])
+                            content = (
+                                f"🔌 **Connected to MCP Server:** `{requested_server}`\n\n"
+                                f"- **Status:** `CONNECTED` ({len(tools_list)} tools synced to Nullpk)\n"
+                                f"- **Available Tools:** {tools_preview or 'None'}\n\n"
+                                f"You can now ask me to inspect, build, or edit directly in **{requested_server}**!"
+                            )
+                        else:
+                            content = (
+                                f"⚠️ **MCP Server `{requested_server}` is not connected.**\n\n"
+                                f"- **Status:** `{srv.get('status', 'DISCONNECTED')}`\n"
+                                f"- **Details:** {srv.get('last_error') or 'Check that the target application/addon is running.'}"
+                            )
+                        return ChatResponse(
+                            content=content,
+                            model=f"{ctx.provider.name} (MCP Hub)",
+                            usage=self._estimate_usage(user_message, content),
+                            tools_used=[{"name": "mcp_status", "output": f"{requested_server}: {srv.get('status')} ({len(tools_list)} tools)", "success": is_ok, "duration_ms": duration_ms}]
+                        )
+                # General MCP status overview
+                lines = [
+                    f"- **`{s.get('id')}`**: `{s.get('status')}` ({len(s.get('tools') or [])} tools)"
+                    for s in servers
+                ]
+                duration_ms = round((time.perf_counter() - t_start) * 1000, 2)
+                content = "🔌 **Syntha MCP Hub Status**\n\n" + ("\n".join(lines) if lines else "No MCP servers configured.")
+                return ChatResponse(
+                    content=content,
+                    model=f"{ctx.provider.name} (MCP Hub)",
+                    usage=self._estimate_usage(user_message, content),
+                    tools_used=[{"name": "mcp_status", "output": f"{len(servers)} servers checked", "success": True, "duration_ms": duration_ms}]
+                )
+            except Exception as mcp_err:
+                logger.warning(f"Direct MCP connect/status error: {mcp_err}")
 
         # 4B. Direct Autonomous Browser Search (e.g. "search cinema 4d on nullpk.com", "search nullpk here")
         search_target_info = self._extract_search_query(user_message)
