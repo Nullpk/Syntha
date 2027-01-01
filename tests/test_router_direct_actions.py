@@ -59,7 +59,7 @@ async def test_process_message_open_url_direct_browser():
 
         resp = await router.process_message("open nullpk.com")
         mock_open.assert_awaited_once_with({"url": "https://nullpk.com"}, workspace_root=None)
-        assert "Nexus Browser Navigated" in resp.content
+        assert "Syntha Browser Navigated" in resp.content
         assert "https://nullpk.com" in resp.content
         assert len(resp.tools_used) == 1
         assert resp.tools_used[0]["name"] == "open_browser"

@@ -595,14 +595,28 @@ A date written after 'on' is the departure date. Do not list details already pre
             return ChatResponse(content=ctx.clarification_question, model=model or "nullpk-3b", needs_clarification=True,
                                 usage=self._estimate_usage(user_message, ctx.clarification_question))
 
-        # 4A. Direct Autonomous Browser Navigation (e.g. "open nullpk.com", "browse https://...", "navigate to ...")
-        target_url = self._extract_url_from_message(user_message)
-        is_browser_cmd = bool(target_url) and (
-            any(v in msg_lower for v in ("open", "browse", "go to", "goto", "navigate", "launch", "visit", "view", "load", "check", "take me", "website", "url", "page", "feed", "profile", "account"))
-            or msg_lower in ("facebook", "my facebook", "instagram", "my instagram", "linkedin", "my linkedin", "twitter", "my twitter", "youtube", "my youtube", "whatsapp", "gmail", "tiktok", "nullpk", "nullpk.com")
-            or (target_url.replace("https://", "").replace("http://", "").rstrip("/") in msg_lower)
+        # 4A. Direct Autonomous Browser Navigation (e.g. "open nullpk.com", "OpenNullPK.com", "browse https://...")
+        # Split glued voice transcripts like "OpenNullPK.com" -> "open NullPK.com"
+        norm_nav_msg = re.sub(
+            r'^(open|visit|browse|goto)([a-z0-9][a-z0-9-]*\.(?:com|org|net|io|ai|dev|app|co|pk))\b',
+            r'\1 \2',
+            user_message.strip(),
+            flags=re.IGNORECASE,
         )
-        if intent == UserIntent.DIRECT_ACTION and is_browser_cmd and not self._extract_search_query(user_message):
+        norm_nav_lower = norm_nav_msg.lower()
+        target_url = self._extract_url_from_message(norm_nav_msg)
+        is_browser_cmd = bool(target_url) and (
+            any(v in norm_nav_lower for v in ("open", "browse", "go to", "goto", "navigate", "launch", "visit", "view", "load", "check", "take me", "website", "url", "page", "feed", "profile", "account"))
+            or norm_nav_lower in ("facebook", "my facebook", "instagram", "my instagram", "linkedin", "my linkedin", "twitter", "my twitter", "youtube", "my youtube", "whatsapp", "gmail", "tiktok", "nullpk", "nullpk.com")
+            or (target_url.replace("https://", "").replace("http://", "").rstrip("/") in norm_nav_lower)
+        )
+        _is_explicit_nav_verb = bool(re.match(r'^(?:please\s+)?(?:open|browse|go\s+to|goto|navigate\s+to|visit|launch)\b', norm_nav_lower))
+        _is_question_about_site = bool(re.match(r'^(?:what|who|why|how|when|where|explain|tell me about|describe)\b', norm_nav_lower))
+        if (
+            (intent == UserIntent.DIRECT_ACTION or (_is_explicit_nav_verb and not _is_question_about_site and ctx.mode != "CHAT"))
+            and is_browser_cmd
+            and not self._extract_search_query(norm_nav_msg)
+        ):
             try:
                 from nexus_ai.tools.builtin.browser_tools import execute_open_browser
                 logger.info(f"[IntelligenceRouter] Direct autonomous browser navigation for URL: {target_url}")
@@ -616,11 +630,11 @@ A date written after 'on' is the departure date. Do not list details already pre
                 
                 if is_ok:
                     content = (
-                        f"### 🌐 Nexus Browser Navigated\n\n"
+                        f"### 🌐 Syntha Browser Navigated\n\n"
                         f"- **Target URL:** [{target_url}]({target_url})\n"
                         f"{title_line}"
-                        f"- **Status:** ✅ Successfully opened in the **Nexus Autonomous Browser**.\n"
-                        f"- **Interactive Viewport:** View live web rendering, take human control, or inspect DOM in the **Nexus Browser** panel on the right (<kbd>Ctrl+B</kbd>)."
+                        f"- **Status:** ✅ Successfully opened in the **Syntha Autonomous Browser**.\n"
+                        f"- **Interactive Viewport:** View live web rendering, take human control, or inspect DOM in the **Syntha Browser** panel on the right (<kbd>Ctrl+B</kbd>)."
                     )
                 else:
                     err_msg = str(b_res.get('error', 'Browser navigation issue'))
