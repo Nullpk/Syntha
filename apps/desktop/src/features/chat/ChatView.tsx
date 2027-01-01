@@ -1720,7 +1720,7 @@ export function ChatView({
               onKeyDown={handleKeyDown}
               placeholder={
                 isVoiceActive
-                  ? 'Listening... speak now, then click Mic again to transcribe into this box'
+                  ? 'Listening... speak now (auto-finishes when you pause)'
                   : 'Do anything... (Type / or click + to choose skills or plugins)'
               }
               rows={2}

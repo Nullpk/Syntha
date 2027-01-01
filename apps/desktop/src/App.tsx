@@ -45,6 +45,8 @@ export default function App() {
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const voiceStreamRef = useRef<MediaStream | null>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
+  const vadTimerRef = useRef<number | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
   const [isVisionActive, setIsVisionActive] = useState(false);
   const [activeTasksCount, setActiveTasksCount] = useState(0);
   const [isTrainingActive, setIsTrainingActive] = useState(false);
@@ -679,6 +681,14 @@ export default function App() {
 
       recorder.onstop = async () => {
         try {
+          if (vadTimerRef.current !== null) {
+            window.clearInterval(vadTimerRef.current);
+            vadTimerRef.current = null;
+          }
+          if (audioCtxRef.current) {
+            audioCtxRef.current.close().catch(() => {});
+            audioCtxRef.current = null;
+          }
           voiceStreamRef.current?.getTracks().forEach((t) => t.stop());
           voiceStreamRef.current = null;
           mediaRecorderRef.current = null;
@@ -703,6 +713,52 @@ export default function App() {
       mediaRecorderRef.current = recorder;
       recorder.start();
       setIsOmniVoiceActive(true);
+
+      // Hands-free Voice Activity Detection (auto-stop ~1.5s after user finishes speaking)
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        const audioCtx = new AudioCtx();
+        audioCtxRef.current = audioCtx;
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 512;
+        source.connect(analyser);
+        const data = new Uint8Array(analyser.fftSize);
+        let heardSpeech = false;
+        let silenceMs = 0;
+        let elapsedMs = 0;
+        const intervalMs = 120;
+
+        vadTimerRef.current = window.setInterval(() => {
+          if (!mediaRecorderRef.current || mediaRecorderRef.current.state !== 'recording') {
+            if (vadTimerRef.current !== null) {
+              window.clearInterval(vadTimerRef.current);
+              vadTimerRef.current = null;
+            }
+            return;
+          }
+          elapsedMs += intervalMs;
+          analyser.getByteTimeDomainData(data);
+          let sumSq = 0;
+          for (let i = 0; i < data.length; i++) {
+            const v = (data[i] - 128) / 128;
+            sumSq += v * v;
+          }
+          const rms = Math.sqrt(sumSq / data.length);
+          if (rms > 0.018) {
+            heardSpeech = true;
+            silenceMs = 0;
+          } else if (heardSpeech) {
+            silenceMs += intervalMs;
+          }
+          // Auto-stop after 1.5s of silence following speech, or 10s of initial silence, or 25s max
+          if ((heardSpeech && silenceMs >= 1500) || (!heardSpeech && elapsedMs >= 10000) || elapsedMs >= 25000) {
+            mediaRecorderRef.current.stop();
+          }
+        }, intervalMs);
+      } catch (vadErr) {
+        console.warn('VAD init fallback (manual stop still works):', vadErr);
+      }
     } catch (err: any) {
       console.error('Syntha microphone access error:', err);
       setIsOmniVoiceActive(false);
