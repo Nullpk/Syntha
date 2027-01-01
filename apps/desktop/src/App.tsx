@@ -41,6 +41,9 @@ export default function App() {
   const [activeModel, setActiveModel] = useState<string>('nullpk-7b.gguf');
   const [backendConnected, setBackendConnected] = useState(false);
   const [isOmniVoiceActive, setIsOmniVoiceActive] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const voiceStreamRef = useRef<MediaStream | null>(null);
+  const voiceChunksRef = useRef<Blob[]>([]);
   const [isVisionActive, setIsVisionActive] = useState(false);
   const [activeTasksCount, setActiveTasksCount] = useState(0);
   const [isTrainingActive, setIsTrainingActive] = useState(false);
@@ -638,9 +641,72 @@ export default function App() {
     }
   };
 
-  // Toggle Omni Voice
+  // Toggle Omni Voice (Click once to record, click again to transcribe via local Whisper & send)
   const handleToggleVoice = async () => {
-    setIsOmniVoiceActive((prev) => !prev);
+    // If currently recording, stop and transcribe
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+      mediaRecorderRef.current.stop();
+      setIsOmniVoiceActive(false);
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert('Microphone capture is not available in this WebView.');
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      voiceStreamRef.current = stream;
+      voiceChunksRef.current = [];
+
+      const preferredMime = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
+        ? 'audio/webm'
+        : '';
+
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
+      recorder.ondataavailable = (ev: BlobEvent) => {
+        if (ev.data && ev.data.size > 0) {
+          voiceChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = async () => {
+        try {
+          voiceStreamRef.current?.getTracks().forEach((t) => t.stop());
+          voiceStreamRef.current = null;
+          mediaRecorderRef.current = null;
+          setIsOmniVoiceActive(false);
+
+          const blob = new Blob(voiceChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+          voiceChunksRef.current = [];
+          if (blob.size < 256) return;
+
+          const res = await api.transcribeVoice(blob, 'voice_command.webm');
+          const transcript = (res?.text || '').trim();
+          if (transcript) {
+            setActiveView('chat');
+            await handleSendMessage(transcript, activeModel, 'AUTO');
+          }
+        } catch (err: any) {
+          console.error('Syntha voice transcription failed:', err);
+          alert(`Voice transcription error: ${err?.message || err}`);
+        }
+      };
+
+      mediaRecorderRef.current = recorder;
+      recorder.start();
+      setIsOmniVoiceActive(true);
+    } catch (err: any) {
+      console.error('Syntha microphone access error:', err);
+      setIsOmniVoiceActive(false);
+      alert(`Microphone access failed: ${err?.message || err}`);
+    }
   };
 
   // Toggle Vision

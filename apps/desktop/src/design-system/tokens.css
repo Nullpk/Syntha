@@ -67,50 +67,51 @@
 }
 
 [data-theme="dark"], body.dark {
-  --bg-main: #090a0d;
-  --bg-sidebar: #111318;
-  --bg-rail: #0d0f13;
-  --bg-surface: #15181e;
-  --bg-surface-elevated: #1b1f27;
-  --bg-card: #15181e;
-  --bg-app: #090a0d;
-  --bg-hover: rgba(255, 255, 255, 0.055);
-  --bg-active: #222631;
-  --bg-subtle: rgba(255, 255, 255, 0.04);
-  --bg-elevated: #1b1f27;
-  --bg-glass: rgba(15, 17, 23, 0.82);
-  --border-glass: rgba(255, 255, 255, 0.08);
-  --surface-highlight: rgba(255, 255, 255, 0.045);
-  --grid-line: rgba(255, 255, 255, 0.03);
-  
-  --border-subtle: #222631;
-  --border-strong: #2f3545;
-  
-  --text-primary: #f3f4f6;
-  --text-secondary: #9ca3af;
-  --text-muted: #6b7280;
-  --text-inverse: #090a0d;
+  /* Neutral Matte Obsidian Studio Palette (Zero AI-Slop Blue/Neon Cast) */
+  --bg-main: #0c0c0d;
+  --bg-sidebar: #111113;
+  --bg-rail: #0e0e10;
+  --bg-surface: #151517;
+  --bg-surface-elevated: #1b1b1e;
+  --bg-card: #151517;
+  --bg-app: #0c0c0d;
+  --bg-hover: rgba(255, 255, 255, 0.05);
+  --bg-active: #232327;
+  --bg-subtle: rgba(255, 255, 255, 0.035);
+  --bg-elevated: #1b1b1e;
+  --bg-glass: #111113;
+  --border-glass: #222226;
+  --surface-highlight: transparent;
+  --grid-line: transparent;
+
+  --border-subtle: #222226;
+  --border-strong: #323238;
+
+  --text-primary: #ececef;
+  --text-secondary: #9c9ca6;
+  --text-muted: #6c6c75;
+  --text-inverse: #0c0c0d;
   --text-on-active: #ffffff;
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.45);
-  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 6px 20px rgba(0, 0, 0, 0.65);
-  --shadow-lg: 0 16px 40px rgba(0, 0, 0, 0.8);
-  
-  --accent-primary: #3b82f6;
-  --accent-hover: #60a5fa;
-  --accent-subtle: rgba(59, 130, 246, 0.12);
-  --accent-border: rgba(59, 130, 246, 0.3);
-  --accent-glow: rgba(59, 130, 246, 0.22);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 12px 28px rgba(0, 0, 0, 0.55);
 
-  --status-success: #10b981;
-  --status-success-bg: rgba(16, 185, 129, 0.12);
-  --status-warning: #f59e0b;
-  --status-warning-bg: rgba(245, 158, 11, 0.12);
+  --accent-primary: #e4e4e7;
+  --accent-hover: #ffffff;
+  --accent-subtle: rgba(255, 255, 255, 0.07);
+  --accent-border: rgba(255, 255, 255, 0.16);
+  --accent-glow: transparent;
+
+  --status-success: #22c55e;
+  --status-success-bg: rgba(34, 197, 94, 0.1);
+  --status-warning: #eab308;
+  --status-warning-bg: rgba(234, 179, 8, 0.1);
   --status-error: #ef4444;
-  --status-error-bg: rgba(239, 68, 68, 0.12);
-  --status-info: #3b82f6;
-  --status-info-bg: rgba(59, 130, 246, 0.12);
+  --status-error-bg: rgba(239, 68, 68, 0.1);
+  --status-info: #a1a1aa;
+  --status-info-bg: rgba(161, 161, 170, 0.1);
 }
 
 /* Global resets & typography */
@@ -214,23 +215,18 @@ html, body, #app, #root {
   scrollbar-width: none;  /* Firefox */
 }
 
-/* High-Tech Precision Surfaces & Telemetry Utilities */
+/* Clean Minimalist Studio Surfaces */
 .nexus-tech-grid {
-  background-image:
-    linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
-  background-size: 24px 24px;
+  background-image: none;
 }
 
 .nexus-glass {
-  background: var(--bg-glass);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border-color: var(--border-glass);
+  background: var(--bg-sidebar);
+  border-color: var(--border-subtle);
 }
 
 .nexus-card-specular {
-  box-shadow: var(--shadow-sm), inset 0 1px 0 var(--surface-highlight);
+  box-shadow: none;
 }
 
 .tabular-nums {

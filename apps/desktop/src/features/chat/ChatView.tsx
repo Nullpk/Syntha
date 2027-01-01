@@ -934,7 +934,7 @@ export function ChatView({
 
         {/* Messages Scroll Area */}
         <div className="flex-1 overflow-y-auto px-4 py-6">
-          <div className="max-w-[860px] mx-auto space-y-6">
+          <div className="max-w-[1160px] mx-auto space-y-6">
             {messages.length === 0 ? (
               <div className="py-24 text-center space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-subtle)] mx-auto flex items-center justify-center text-[var(--text-muted)] shadow-xs">
@@ -979,7 +979,7 @@ export function ChatView({
                   )}
 
                   <div
-                    className={`group relative max-w-[85%] rounded-[var(--radius-md)] transition-all ${
+                    className={`group relative max-w-[92%] rounded-[var(--radius-md)] transition-all ${
                       msg.role === 'user'
                         ? 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-4 py-2.5 text-[var(--text-primary)] shadow-xs'
                         : 'text-[var(--text-primary)] px-1 py-1 w-full'
@@ -1157,7 +1157,7 @@ export function ChatView({
                       const isLoadingAction = !!actionLoading[effectiveTaskId];
 
                       return (
-                        <div className="my-3.5 rounded-[var(--radius-md)] border border-amber-500/50 bg-gradient-to-b from-amber-950/40 via-amber-900/20 to-black/40 p-4 shadow-lg backdrop-blur-sm animate-fadeIn">
+                        <div className="my-3 rounded-[var(--radius-md)] border border-[var(--border-strong)] bg-[var(--bg-surface)] p-4 animate-fadeIn">
                           {/* Card Header */}
                           <div className="flex items-center justify-between pb-3 border-b border-amber-500/20">
                             <div className="flex items-center gap-2.5">
@@ -1508,7 +1508,7 @@ export function ChatView({
         <div className="px-4 pb-4 pt-1 bg-[var(--bg-main)] shrink-0">
           {/* Pinned Action Authorization Bar (Claude / ChatGPT style) */}
           {allActiveApprovals.length > 0 && (
-            <div className="max-w-[860px] mx-auto mb-2.5 p-3.5 bg-gradient-to-r from-amber-950/90 via-amber-900/80 to-amber-950/90 border border-amber-500/60 rounded-[var(--radius-md)] flex items-center justify-between shadow-xl backdrop-blur-md animate-fadeIn">
+            <div className="max-w-[1160px] mx-auto mb-2.5 p-3.5 bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--radius-md)] flex items-center justify-between animate-fadeIn">
               <div className="flex items-center gap-3">
                 <div className="w-8 h-8 rounded-md bg-amber-500/20 border border-amber-500/40 flex items-center justify-center text-amber-400 shrink-0">
                   <ShieldAlert size={18} className="animate-pulse" />
@@ -1553,7 +1553,7 @@ export function ChatView({
             </div>
           )}
 
-          <div className="relative max-w-[780px] mx-auto bg-[var(--bg-surface-elevated)] border border-[var(--border-subtle)] rounded-2xl p-3 shadow-xl focus-within:border-[var(--border-strong)] transition-all">
+          <div className="relative max-w-[1160px] mx-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3 focus-within:border-[var(--border-strong)] transition-colors">
             {/* Quick Menu Popover for Skills & Plugins */}
             {showQuickMenu && (
               <div
@@ -1854,7 +1854,7 @@ export function ChatView({
             </div>
           </div>
 
-          <div className="max-w-[860px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between text-[10px] sm:text-[11px] text-[var(--text-muted)] pt-2 px-2 gap-1 sm:gap-0">
+          <div className="max-w-[1160px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between text-[10px] sm:text-[11px] text-[var(--text-muted)] pt-2 px-1 gap-1 sm:gap-0">
             <span className="truncate">Syntha • Zero-refusal local runtime</span>
             <span className="hidden sm:inline">Shift+Enter for newline • Ctrl+N for new chat</span>
           </div>

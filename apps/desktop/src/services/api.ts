@@ -654,6 +654,27 @@ class ApiClient {
   public async getBrowserActivity(): Promise<any> {
     return this.get('/browser/activity');
   }
+
+  // Offline Voice Transcription (Local Whisper STT)
+  public async transcribeVoice(audioBlob: Blob, filename: string = 'recording.webm'): Promise<{ text: string; engine?: string }> {
+    await this.initToken();
+    const form = new FormData();
+    form.append('file', audioBlob, filename);
+    const headers: Record<string, string> = {};
+    if (this.token) {
+      headers['X-Nexus-Token'] = this.token;
+    }
+    const resp = await fetch(`${this.baseUrl}/voice/transcribe`, {
+      method: 'POST',
+      headers,
+      body: form,
+    });
+    if (!resp.ok) {
+      const errText = await resp.text().catch(() => resp.statusText);
+      throw new Error(`Voice transcription failed (${resp.status}): ${errText}`);
+    }
+    return resp.json();
+  }
 }
 
 export const api = new ApiClient();
