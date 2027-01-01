@@ -430,6 +430,7 @@ export default function App() {
         model: model,
         mode: mode || 'AUTO',
         teacher_id: teacherModel,
+        training_mode: isTeacherModeActive || isTrainingModeActive,
         session_history: messages
           .filter((m) => {
             const c = m.content || '';

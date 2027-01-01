@@ -33,17 +33,19 @@ class GeminiProvider(LLMProvider):
         ]
 
     def _clean_model_name(self, model: str) -> str:
-        if not model or model in ("default", "nullpk", "openai", "claude", "gemini", "mock-gpt"):
-            return "gemini-4-hydrogen"
+        if not model or model in ("default", "nullpk", "openai", "claude", "gemini", "mock-gpt", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"):
+            return "gemini-2.5-flash"
+        if model in ("gemini-4-neon", "gemini-4-carbon"):
+            return "gemini-2.5-pro"
         if model.startswith("gpt-"):
-            return "gemini-4-hydrogen"
+            return "gemini-2.5-flash"
         return model
 
     def _get_candidate_cascade(self, primary_model: str) -> List[str]:
         cleaned = self._clean_model_name(primary_model)
         candidates = [cleaned]
-        # Always have reliable high-availability models in the fallback cascade
-        fallback_pool = ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
+        # Always have reliable high-availability real Gemini API models in the fallback cascade
+        fallback_pool = ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"]
         for fb in fallback_pool:
             if fb not in candidates:
                 candidates.append(fb)
