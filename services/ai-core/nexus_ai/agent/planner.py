@@ -75,6 +75,8 @@ When matching connected application tools exist, plan to use them directly; do n
 Prefer connected application tools for application work. Inspect existing state, perform the requested work,
 and inspect the result. Ask for essential missing information before irreversible work.
 For simple file creation use one step. Never invent unrelated prerequisites or inputs.
+For local file creation, reading, editing, or running Python/shell scripts, use write_file, read_file, patch_file, execute_code, or run_command directly—never use a web browser for local files.
+Never add a discover_tools step for built-in tools (write_file, read_file, patch_file, file_exists, list_directory, execute_code, run_command). Only attach file_exists or file_content_equals verification_rules to the step that actually writes that file.
 Return only a JSON array with step_name, description, required_tools, expected_artifacts,
 success_criteria, risk_level (LOW/MEDIUM/HIGH), verification_rules.
 Supported filesystem rule_type values: file_exists, file_content_equals, file_contains,

@@ -102,6 +102,7 @@ class CheckpointManager:
         pol = getattr(task, "policy", None)
         if pol:
             data["policy"] = {
+                "has_explicit_workspaces": getattr(pol, "has_explicit_workspaces", False),
                 "allowed_workspaces": getattr(pol, "allowed_workspaces", []),
                 "auto_approve_tiers": [t.value if hasattr(t, "value") else str(t) for t in getattr(pol, "auto_approve_tiers", [])]
             }
@@ -113,8 +114,9 @@ class CheckpointManager:
         if isinstance(pol_data, dict):
             from nexus_ai.security.policy import ExecutionPolicy, ActionTier
             tiers = [ActionTier.from_str(t) for t in pol_data.get("auto_approve_tiers", [])]
+            explicit_ws = pol_data.get("allowed_workspaces") if pol_data.get("has_explicit_workspaces", False) else None
             data["policy"] = ExecutionPolicy(
-                allowed_workspaces=pol_data.get("allowed_workspaces", []),
+                allowed_workspaces=explicit_ws,
                 auto_approve_tiers=tiers
             )
         return Task.model_validate(data) if hasattr(Task, 'model_validate') else Task.parse_obj(data)

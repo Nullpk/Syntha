@@ -21,7 +21,14 @@ class RecoveryManager:
 
     def categorize_error(self, error_message: str) -> ErrorCategory:
         err_lower = error_message.lower()
-        if "approval" in err_lower or "permission" in err_lower or "unauthorized" in err_lower:
+        if (
+            "approval" in err_lower
+            or "permission" in err_lower
+            or "unauthorized" in err_lower
+            or "access denied" in err_lower
+            or "escapes workspace boundary" in err_lower
+            or "is on a different drive" in err_lower
+        ):
             return ErrorCategory.PERMISSION_DENIED
         if "timed out" in err_lower or "timeout" in err_lower:
             return ErrorCategory.TIMEOUT

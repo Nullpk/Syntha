@@ -37,6 +37,7 @@ class SecurityPolicy:
         allowed_workspaces: Optional[List[str]] = None,
         auto_approve_tiers: Optional[List[ActionTier]] = None
     ):
+        self.has_explicit_workspaces: bool = bool(allowed_workspaces)
         self.allowed_workspaces: List[str] = [
             os.path.abspath(w) for w in (allowed_workspaces or [os.getcwd()])
         ]
@@ -137,6 +138,11 @@ class SecurityPolicy:
         Returns the resolved absolute path, or raises PermissionError on malicious escape.
         """
         root = os.path.realpath(workspace_root or os.getcwd())
+        # Normalize MSYS/POSIX-style Windows drive paths like '/C/Users/...' -> 'C:\Users\...'
+        if os.name == "nt" and isinstance(target_path, str):
+            m_drive = re.match(r"^/([A-Za-z])/(.*)$", target_path)
+            if m_drive:
+                target_path = f"{m_drive.group(1).upper()}:/{m_drive.group(2)}"
         raw_target = os.path.join(root, target_path) if not os.path.isabs(target_path) else target_path
         real_target = os.path.realpath(raw_target)
         try:

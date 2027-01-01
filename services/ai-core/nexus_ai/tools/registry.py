@@ -136,7 +136,16 @@ class ToolRegistry:
             return all_tools
 
         import re
-        core_names = {"discover_tools", "read_file", "write_file", "list_directory", "run_command"}
+        core_names = (
+            "discover_tools",
+            "read_file",
+            "write_file",
+            "patch_file",
+            "file_exists",
+            "list_directory",
+            "execute_code",
+            "run_command",
+        )
         selected: List[ToolDefinition] = []
         seen = set()
         for cname in core_names:
@@ -185,13 +194,8 @@ class ToolRegistry:
             raise ValueError('Tools unavailable: ' + ', '.join(missing))
         return {'tools': [self._tools[name].to_openai_schema() for name in dict.fromkeys(names)]}
 
-    def catalog(self, objective=""):
-        import re
-        words = set(re.findall(r'[a-z0-9]{3,}', objective.lower()))
-        tools = self.list_tools()
-        if words:
-            tools = sorted(tools, key=lambda tool: -len(words & set(re.findall(
-                r'[a-z0-9]{3,}', (tool.name + ' ' + tool.description).lower().replace('_', ' ')))))
+    def catalog(self, objective="", limit: int = 24):
+        tools = self.search_tools(objective, limit=limit)
         return '\n'.join(f'{tool.name}: {tool.description[:140]}' for tool in tools)
 
     def sync_mcp_tools(self, mcp_manager: Any):

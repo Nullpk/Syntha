@@ -106,7 +106,15 @@ class ToolDispatcher:
             )
 
         # 4. Check workspace boundaries for filesystem tools
-        effective_workspace = workspace_root or (exec_policy.allowed_workspaces[0] if exec_policy.allowed_workspaces else None)
+        effective_workspace = (
+            workspace_root
+            if workspace_root is not None
+            else (
+                exec_policy.allowed_workspaces[0]
+                if getattr(exec_policy, "has_explicit_workspaces", False) and exec_policy.allowed_workspaces
+                else None
+            )
+        )
         
         # 5. Execute handler
         try:
