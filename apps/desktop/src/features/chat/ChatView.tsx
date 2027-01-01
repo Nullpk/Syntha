@@ -1229,17 +1229,17 @@ export function ChatView({
                             <div className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
                               <Terminal size={14} className="text-amber-400 shrink-0" />
                               <span>Syntha wants to run tool:</span>
-                              <span className="font-mono font-semibold text-[var(--text-primary)] bg-black/40 px-2 py-0.5 rounded border border-white/10 text-[11px]">
+                              <span className="font-mono font-semibold text-[var(--text-primary)] bg-[var(--bg-main)] px-2 py-0.5 rounded border border-[var(--border-subtle)] text-[11px]">
                                 {toolName}
                               </span>
                             </div>
 
                             {command ? (
-                              <div className="p-3 rounded-md bg-black/50 border border-white/10 font-mono text-[12px] text-emerald-400 overflow-x-auto select-all leading-relaxed">
+                              <div className="p-3 rounded-md bg-[var(--bg-main)] border border-[var(--border-subtle)] font-mono text-[12px] text-[var(--text-primary)] overflow-x-auto select-all leading-relaxed">
                                 <code className="block">{command}</code>
                               </div>
                             ) : (
-                              <div className="p-3 rounded-md bg-black/40 border border-white/10 text-[12px] font-mono text-[var(--text-primary)]">
+                              <div className="p-3 rounded-md bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[12px] font-mono text-[var(--text-primary)]">
                                 {approvals?.[0]?.description || 'Action requiring user authorization'}
                               </div>
                             )}

@@ -247,13 +247,13 @@ export function CommandPalette({
                   }`}
                 >
                   <div className="flex items-center gap-2.5">
-                    <Icon size={15} className={isSelected ? 'text-white' : 'text-[var(--text-muted)]'} />
+                    <Icon size={15} className={isSelected ? 'text-[var(--text-inverse)]' : 'text-[var(--text-muted)]'} />
                     <span className="font-medium">{cmd.title}</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <span
                       className={`text-[10px] uppercase tracking-wider ${
-                        isSelected ? 'text-white/80' : 'text-[var(--text-muted)]'
+                        isSelected ? 'text-[var(--text-inverse)]/80' : 'text-[var(--text-muted)]'
                       }`}
                     >
                       {cmd.category}
@@ -261,7 +261,7 @@ export function CommandPalette({
                     {cmd.shortcut && (
                       <span
                         className={`text-[10px] font-mono px-1 rounded ${
-                          isSelected ? 'bg-white/20 text-white' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
+                          isSelected ? 'bg-[var(--text-inverse)]/15 text-[var(--text-inverse)]' : 'bg-[var(--bg-surface)] text-[var(--text-muted)]'
                         }`}
                       >
                         ⌘{cmd.shortcut}
