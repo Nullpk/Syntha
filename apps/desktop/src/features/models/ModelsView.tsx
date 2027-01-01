@@ -57,14 +57,14 @@ export function ModelsView({
   const defaultModels: ModelItem[] = [
     {
       id: 'nullpk-7b.gguf',
-      name: 'Nullpk 7B (Qwen 2.5 7B — High Intelligence GPU)',
+      name: 'Nullpk 7B (Qwen 2.5 Coder 7B Abliterated — 0-Refusal)',
       provider: 'nullpk',
       type: 'local',
-      size: '4.68 GB',
+      size: '4.36 GB',
       ramRequired: '6.0 GB VRAM',
       isLoaded: true,
       isDefault: true,
-      description: 'High-intelligence standalone local 7B LLM (Qwen 2.5 7B Instruct Q4_K_M) running 100% on RTX 4060 GPU.'
+      description: 'High-intelligence standalone local 7B Abliterated LLM (Qwen 2.5 Coder 7B Instruct Abliterated Q4_K_M) with zero refusal vectors, running 100% on RTX 4060 GPU.'
     },
     {
       id: 'nullpk-3b.gguf',
