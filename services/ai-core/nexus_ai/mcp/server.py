@@ -19,6 +19,7 @@ _AI_CORE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..
 if _AI_CORE_DIR not in sys.path:
     sys.path.insert(0, _AI_CORE_DIR)
 
+from nexus_ai.forge.auto_trainer import auto_learning_controller  # noqa: E402
 from nexus_ai.forge.skill_compiler import skill_compiler, skill_registry  # noqa: E402
 from nexus_ai.forge.trajectories import trajectory_recorder  # noqa: E402
 
@@ -105,6 +106,16 @@ TOOLS: List[Dict[str, Any]] = [
             },
         },
     },
+    {
+        "name": "nexus_get_training_curriculum",
+        "description": "Analyze Nullpk's failed/unverified trajectories and return priority learning gaps plus auto-training readiness.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "limit": {"type": "integer", "default": 8},
+            },
+        },
+    },
 ]
 
 
@@ -185,6 +196,13 @@ def _call_tool(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
                 }
                 for t in trajs
             ]
+        }
+
+    if name == "nexus_get_training_curriculum":
+        limit = int(arguments.get("limit", 8))
+        return {
+            "curriculum": auto_learning_controller.propose_curriculum(limit=limit),
+            "auto_train_readiness": auto_learning_controller.evaluate_readiness(),
         }
 
     raise ValueError(f"Unknown tool: {name}")

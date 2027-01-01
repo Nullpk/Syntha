@@ -13,7 +13,7 @@ def workflow_guidance(skill):
 
 
 def available_workflows(registry):
-    return [skill for skill in registry.list_skills()
+    return [skill for skill in registry.list_skills(reload=True)
             if skill.status == SkillStatus.ACTIVE and skill.skill_type == 'workflow'
             and skill.execution_steps and len(workflow_guidance(skill)) <= 6000
             and all(tool_registry.get_tool(name) for name in skill.required_tools)][:20]

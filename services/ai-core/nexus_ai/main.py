@@ -1208,7 +1208,7 @@ from nexus_ai.forge.hardware_planner import hardware_planner
 async def get_forge_stats():
     trajs = trajectory_recorder.list_trajectories()
     jobs = finetuning_trainer.list_jobs(limit=10)
-    skills = skill_registry.list_skills()
+    skills = skill_registry.list_skills(reload=True)
     
     verified_count = sum(1 for t in trajs if t.verification_passed)
     unverified_count = len(trajs) - verified_count
@@ -1246,6 +1246,42 @@ async def get_forge_stats():
         "fine_tuned_active": bool(model_promoter.active_adapter),
         "recent_activity": recent_activity
     }
+
+class AutoTrainPolicyRequest(BaseModel):
+    min_eligible_trajectories: Optional[int] = None
+    min_new_trajectories: Optional[int] = None
+    cooldown_seconds: Optional[int] = None
+    require_idle_runtime: Optional[bool] = None
+    auto_compile_dpo_pairs: Optional[bool] = None
+    base_model: Optional[str] = None
+
+class AutoTrainRunRequest(BaseModel):
+    force: bool = False
+    dry_run: bool = False
+
+@app.get("/forge/auto-train/status")
+async def get_auto_train_status(force: bool = False):
+    from nexus_ai.forge.auto_trainer import auto_learning_controller
+    return {
+        "readiness": auto_learning_controller.evaluate_readiness(force=force),
+        "curriculum": auto_learning_controller.propose_curriculum(limit=8),
+    }
+
+@app.post("/forge/auto-train/policy")
+async def update_auto_train_policy(req: AutoTrainPolicyRequest):
+    from nexus_ai.forge.auto_trainer import auto_learning_controller
+    updated = auto_learning_controller.update_policy(req.model_dump(exclude_none=True))
+    return {"status": "updated", "policy": updated.model_dump()}
+
+@app.post("/forge/auto-train/run")
+async def run_auto_train_cycle(req: AutoTrainRunRequest):
+    from nexus_ai.forge.auto_trainer import auto_learning_controller
+    return auto_learning_controller.run_cycle(force=req.force, dry_run=req.dry_run)
+
+@app.get("/forge/curriculum")
+async def get_forge_curriculum(limit: int = 8):
+    from nexus_ai.forge.auto_trainer import auto_learning_controller
+    return auto_learning_controller.propose_curriculum(limit=limit)
 
 @app.get("/forge/trajectories")
 async def get_forge_trajectories(status: Optional[str] = None, limit: int = 50):
@@ -1573,7 +1609,7 @@ async def review_forge_trajectory(trajectory_id: str, req: TrajectoryReviewReque
 
 @app.get("/forge/skills")
 async def get_forge_skills():
-    return {"skills": [s.dict() for s in skill_registry.list_skills()]}
+    return {"skills": [s.dict() for s in skill_registry.list_skills(reload=True)]}
 
 class SkillPackageRequest(BaseModel):
     content: str = Field(max_length=15728640)
@@ -1898,10 +1934,14 @@ async def list_v1_models():
     loaded_name = diagnostics.get("loaded_model", "")
 
     catalog_data = []
+    seen_model_ids = set()
     created_ts = int(time.time())
 
     for m in raw_models:
         m_id = m.get("id", "")
+        if not m_id or m_id in seen_model_ids:
+            continue
+        seen_model_ids.add(m_id)
         gguf_name = m_id if m_id.endswith(".gguf") else f"{m_id}.gguf"
         target_file = os.path.join(models_dir, gguf_name)
         is_installed = os.path.exists(target_file)
