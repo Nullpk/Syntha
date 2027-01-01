@@ -977,21 +977,15 @@ export function ChatView({
               messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`flex gap-3 text-[14px] ${
+                  className={`flex text-[14.5px] ${
                     msg.role === 'user' ? 'justify-end' : 'justify-start'
                   }`}
                 >
-                  {msg.role !== 'user' && (
-                    <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-primary)] shrink-0 mt-0.5 shadow-xs">
-                      <Bot size={15} />
-                    </div>
-                  )}
-
                   <div
-                    className={`group relative max-w-[92%] rounded-[var(--radius-md)] transition-all ${
+                    className={`group relative transition-all ${
                       msg.role === 'user'
-                        ? 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] px-4 py-2.5 text-[var(--text-primary)] shadow-xs'
-                        : 'text-[var(--text-primary)] px-1 py-1 w-full'
+                        ? 'max-w-[78%] rounded-2xl bg-[var(--bg-surface-elevated)] px-4 py-2.5 text-[var(--text-primary)]'
+                        : 'w-full text-[var(--text-primary)] py-1'
                     }`}
                   >
                     {/* Live Agent Task Execution & Control Card */}
@@ -1235,61 +1229,59 @@ export function ChatView({
                       );
                     })()}
 
-                    {/* Tool Invocations if any */}
+                    {/* Compact, Quiet Collapsible Tool Rows (Antigravity style) */}
                     {msg.toolsUsed && msg.toolsUsed.length > 0 && (
-                      <div className="mb-3 space-y-1.5">
+                      <div className="mb-3 space-y-1">
                         {msg.toolsUsed.map((tool, tIdx) => {
                           const key = `${msg.id}-tool-${tIdx}`;
                           const isExpanded = !!expandedTools[key];
+                          const ok = tool.success !== false;
                           return (
                             <div
                               key={key}
-                              className="bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-sm)] text-[12px] overflow-hidden"
+                              className="rounded-lg text-[12px] overflow-hidden"
                             >
-                              <div
+                              <button
+                                type="button"
                                 onClick={() => toggleToolExpanded(key)}
-                                className="px-3 py-1.5 flex items-center justify-between cursor-pointer hover:bg-[var(--bg-hover)] select-none text-[var(--text-secondary)]"
+                                className="inline-flex items-center gap-2 px-2 py-1 rounded-md text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer select-none"
                               >
-                                <div className="flex items-center gap-2">
-                                  <Terminal size={12} className="text-[var(--accent-primary)]" />
-                                  <span className="font-mono font-medium text-[var(--text-primary)]">
-                                    {tool.name}
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                    ok ? 'bg-[var(--status-success)]' : 'bg-[var(--status-error)]'
+                                  }`}
+                                />
+                                <span className="font-mono text-[12px]">{tool.name}</span>
+                                {tool.duration_ms !== undefined && (
+                                  <span className="text-[11px] text-[var(--text-muted)] font-mono">
+                                    · {tool.duration_ms}ms
                                   </span>
-                                  {tool.duration_ms && (
-                                    <span className="text-[10px] text-[var(--text-muted)] font-mono">
-                                      {tool.duration_ms}ms
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  {tool.success !== undefined && (
-                                    <Badge
-                                      variant={tool.success ? 'success' : 'error'}
-                                      size="sm"
-                                    >
-                                      {tool.success ? 'success' : 'failed'}
-                                    </Badge>
-                                  )}
-                                  {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                                </div>
-                              </div>
+                                )}
+                                {isExpanded ? (
+                                  <ChevronDown size={12} className="text-[var(--text-muted)]" />
+                                ) : (
+                                  <ChevronRight size={12} className="text-[var(--text-muted)]" />
+                                )}
+                              </button>
 
                               {isExpanded && (
-                                <div className="p-3 border-t border-[var(--border-subtle)] bg-[var(--bg-main)] space-y-2 font-mono text-[11px]">
-                                  <div>
-                                    <div className="text-[var(--text-muted)] text-[10px] uppercase tracking-wider mb-1">
-                                      Arguments
+                                <div className="mt-1 ml-2 p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] space-y-2 font-mono text-[11px]">
+                                  {tool.args && (
+                                    <div>
+                                      <div className="text-[var(--text-muted)] text-[10px] uppercase tracking-wider mb-1">
+                                        Arguments
+                                      </div>
+                                      <pre className="p-2 rounded bg-[var(--bg-main)] overflow-x-auto text-[var(--text-primary)]">
+                                        {JSON.stringify(tool.args, null, 2)}
+                                      </pre>
                                     </div>
-                                    <pre className="p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-x-auto text-[var(--text-primary)]">
-                                      {JSON.stringify(tool.args, null, 2)}
-                                    </pre>
-                                  </div>
+                                  )}
                                   {tool.output && (
                                     <div>
                                       <div className="text-[var(--text-muted)] text-[10px] uppercase tracking-wider mb-1">
                                         Output
                                       </div>
-                                      <pre className="p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] overflow-x-auto text-[var(--text-secondary)] whitespace-pre-wrap max-h-48">
+                                      <pre className="p-2 rounded bg-[var(--bg-main)] overflow-x-auto text-[var(--text-secondary)] whitespace-pre-wrap max-h-48">
                                         {tool.output}
                                       </pre>
                                     </div>
@@ -1314,36 +1306,26 @@ export function ChatView({
                       />
                     )}
 
-                    {/* Meta Bar */}
-                    <div
-                      className={`flex items-center gap-2 mt-1.5 text-[10px] font-mono text-[var(--text-muted)] ${
-                        msg.role === 'user' ? 'justify-end' : 'justify-between'
-                      }`}
-                    >
-                      {msg.role !== 'user' && msg.model && (
-                        <span
-                          className={`px-1.5 py-0.5 rounded-[var(--radius-xs)] text-[10px] flex items-center gap-1 ${
-                            msg.model.toLowerCase().includes('gpu')
-                              ? 'bg-[var(--status-success)]/10 text-[var(--status-success)] border border-[var(--status-success)]/30 font-medium'
-                              : 'bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-muted)]'
-                          }`}
-                        >
-                          {msg.model.toLowerCase().includes('gpu') && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-success)] inline-block" />
+                    {/* Whisper-Quiet Metadata Footer (Antigravity style) */}
+                    {msg.role !== 'user' && (
+                      <div className="flex items-center justify-between gap-2 mt-2.5 text-[11px] text-[var(--text-muted)]">
+                        <div className="flex items-center gap-2">
+                          {msg.model && (
+                            <span className="text-[11px] text-[var(--text-muted)]">
+                              {msg.model.replace(' (Native GPU Engine)', '')}
+                            </span>
                           )}
-                          {msg.model}
-                        </span>
-                      )}
+                          {msg.timestamp && (
+                            <span>
+                              · {new Date(msg.timestamp).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </span>
+                          )}
+                        </div>
 
-                      <div className="flex items-center gap-2">
-                        {msg.timestamp && (
-                          <span>
-                            {new Date(msg.timestamp).toLocaleTimeString([], {
-                              hour: '2-digit',
-                              minute: '2-digit'
-                            })}
-                          </span>
-                        )}
+                        <div className="flex items-center gap-1.5">
 
                         <button
                           onClick={() => copyToClipboard(msg.id, msg.content)}
@@ -1354,7 +1336,7 @@ export function ChatView({
                         </button>
 
                         {msg.role === 'assistant' && (
-                          <div className="flex items-center gap-1 ml-1">
+                          <div className="flex items-center gap-1 ml-0.5">
                             <button
                               onClick={() => handleMarkCorrect(msg)}
                               disabled={Boolean(feedbackMap[msg.id]?.loading)}
@@ -1398,6 +1380,7 @@ export function ChatView({
                         )}
                       </div>
                     </div>
+                    )}
 
                     {msg.role === 'assistant' && feedbackMap[msg.id]?.openCorrection && (
                       <div className="mt-2 p-2.5 rounded-[var(--radius-md)] bg-[var(--bg-surface)] border border-[var(--border-strong)] space-y-2 text-[12px]">
@@ -1486,26 +1469,15 @@ export function ChatView({
                       </div>
                     )}
                   </div>
-
-                  {msg.role === 'user' && (
-                    <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--accent-subtle)] border border-[var(--accent-border)] flex items-center justify-center text-[var(--accent-primary)] shrink-0 mt-0.5 shadow-xs">
-                      <User size={15} />
-                    </div>
-                  )}
                 </div>
               ))
             )}
 
-            {/* Loading Indicator */}
+            {/* Minimalist Loading Indicator */}
             {isLoading && (
-              <div className="flex gap-3 text-[14px] items-center text-[var(--text-muted)] animate-fadeIn">
-                <div className="w-7 h-7 rounded-[var(--radius-sm)] bg-[var(--bg-surface)] border border-[var(--border-subtle)] flex items-center justify-center text-[var(--accent-primary)] shrink-0 shadow-xs">
-                  <Bot size={15} />
-                </div>
-                <div className="flex items-center gap-2 bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-[var(--radius-md)] px-3 py-2 text-[12px]">
-                  <RefreshCw size={13} className="animate-spin text-[var(--accent-primary)]" />
-                  <span>Nullpk intelligence is generating...</span>
-                </div>
+              <div className="flex items-center gap-2 text-[13px] text-[var(--text-muted)] py-2 animate-fadeIn">
+                <RefreshCw size={13} className="animate-spin text-[var(--text-secondary)]" />
+                <span>Thinking...</span>
               </div>
             )}
 

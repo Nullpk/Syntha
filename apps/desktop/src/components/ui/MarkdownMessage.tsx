@@ -11,7 +11,7 @@ export function MarkdownMessage({ content, onNavigateBrowser }: MarkdownMessageP
   const parts = content.split(/(```[\s\S]*?```)/g);
 
   return (
-    <div className="markdown-body space-y-2 leading-relaxed text-[13px] sm:text-[14px] text-[var(--text-primary)]">
+    <div className="markdown-body space-y-3 leading-[1.7] text-[14px] sm:text-[14.5px] text-[var(--text-primary)]">
       {parts.map((part, index) => {
         if (!part) return null;
 
@@ -227,7 +227,7 @@ function renderInline(text: string, onNavigateBrowser?: (url: string) => void): 
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 mx-0.5 rounded bg-[var(--bg-card)] border border-[var(--border-subtle)] font-mono text-[12px] text-[var(--accent-primary)]"
+          className="px-1.5 py-0.5 mx-0.5 rounded bg-[var(--bg-hover)] font-mono text-[12.5px] text-[var(--text-primary)]"
         >
           {part.slice(1, -1)}
         </code>
