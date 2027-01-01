@@ -69,6 +69,7 @@ interface ChatViewProps {
   onSelectModel: (model: string) => void;
   isVoiceActive: boolean;
   onToggleVoice: () => void;
+  voiceDraft?: { text: string; seq: number } | null;
   availableModels: string[];
   isTeacherModeActive?: boolean;
   onToggleTeacherMode?: () => void;
@@ -115,6 +116,7 @@ export function ChatView({
   onSelectModel,
   isVoiceActive,
   onToggleVoice,
+  voiceDraft,
   availableModels,
   isTeacherModeActive = false,
   onToggleTeacherMode,
@@ -196,6 +198,13 @@ export function ChatView({
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [showQuickMenu]);
+
+  useEffect(() => {
+    if (voiceDraft?.text) {
+      setInput((prev) => (prev ? `${prev} ${voiceDraft.text}` : voiceDraft.text));
+      setTimeout(() => textareaRef.current?.focus(), 0);
+    }
+  }, [voiceDraft]);
 
   useEffect(() => {
     localStorage.setItem('nexus_chat_browser_open', String(isBrowserOpen));
@@ -1709,7 +1718,11 @@ export function ChatView({
               value={input}
               onChange={handleInputChange}
               onKeyDown={handleKeyDown}
-              placeholder="Do anything... (Type / or click + to choose skills or plugins)"
+              placeholder={
+                isVoiceActive
+                  ? 'Listening... speak now, then click Mic again to transcribe into this box'
+                  : 'Do anything... (Type / or click + to choose skills or plugins)'
+              }
               rows={2}
               className="w-full bg-transparent border-0 outline-none resize-none text-[14px] text-[var(--text-primary)] placeholder-[var(--text-muted)] px-1 py-1 max-h-48 leading-relaxed font-sans"
             />

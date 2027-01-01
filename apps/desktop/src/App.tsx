@@ -41,6 +41,7 @@ export default function App() {
   const [activeModel, setActiveModel] = useState<string>('nullpk-7b.gguf');
   const [backendConnected, setBackendConnected] = useState(false);
   const [isOmniVoiceActive, setIsOmniVoiceActive] = useState(false);
+  const [voiceDraft, setVoiceDraft] = useState<{ text: string; seq: number } | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const voiceStreamRef = useRef<MediaStream | null>(null);
   const voiceChunksRef = useRef<Blob[]>([]);
@@ -691,7 +692,7 @@ export default function App() {
           const transcript = (res?.text || '').trim();
           if (transcript) {
             setActiveView('chat');
-            await handleSendMessage(transcript, activeModel, 'AUTO');
+            setVoiceDraft({ text: transcript, seq: Date.now() });
           }
         } catch (err: any) {
           console.error('Syntha voice transcription failed:', err);
@@ -819,6 +820,7 @@ export default function App() {
               onSelectModel={(m) => setActiveModel(m)}
               isVoiceActive={isOmniVoiceActive}
               onToggleVoice={handleToggleVoice}
+              voiceDraft={voiceDraft}
               isTeacherModeActive={isTeacherModeActive}
               onToggleTeacherMode={toggleTeacherMode}
               isTrainingModeActive={isTrainingModeActive}
