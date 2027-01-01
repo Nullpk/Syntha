@@ -47,7 +47,7 @@ class NullpkProvider(LLMProvider):
     llama-cpp CUDA engine inside our own software.
     Dynamically loads and applies verified fine-tuned LoRA adapters with zero simulation.
     """
-    def __init__(self, models_dir: str = None, preferred_model: str = "nullpk-3b"):
+    def __init__(self, models_dir: str = None, preferred_model: str = None):
         global nullpk_provider_instance
         if models_dir is None:
             self.models_dir = os.environ.get("NEXUS_MODELS_DIR") or os.path.abspath(
@@ -57,9 +57,17 @@ class NullpkProvider(LLMProvider):
             self.models_dir = models_dir
 
         os.makedirs(self.models_dir, exist_ok=True)
+        candidate_7b = os.path.join(self.models_dir, "nullpk-7b.gguf")
         candidate_3b = os.path.join(self.models_dir, "nullpk-3b.gguf")
-        self.gguf_path = candidate_3b
-        self.preferred_model = preferred_model
+        if preferred_model:
+            self.preferred_model = preferred_model
+            self.gguf_path = self._get_target_path(preferred_model)
+        elif os.path.exists(candidate_7b):
+            self.preferred_model = "nullpk-7b"
+            self.gguf_path = candidate_7b
+        else:
+            self.preferred_model = "nullpk-3b"
+            self.gguf_path = candidate_3b
         self.llama_engine = None
         self._loaded_path = None
         self._loaded_adapter_path = None
@@ -304,6 +312,7 @@ class NullpkProvider(LLMProvider):
                     })
 
         models.extend([
+            {"id": "nullpk-7b", "name": "Nullpk 7B (Native GPU Engine)", "provider": self.id},
             {"id": "nullpk-3b", "name": "Nullpk 3B (Native GPU Engine)", "provider": self.id},
             {"id": "nullpk-1.5b", "name": "Nullpk 1.5B (Native GPU Foundation)", "provider": self.id}
         ])

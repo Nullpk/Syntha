@@ -38,7 +38,7 @@ export default function App() {
   const [activeView, setActiveView] = useState<NavItemKey>('chat');
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
-  const [activeModel, setActiveModel] = useState<string>('nullpk-3b.gguf');
+  const [activeModel, setActiveModel] = useState<string>('nullpk-7b.gguf');
   const [backendConnected, setBackendConnected] = useState(false);
   const [isOmniVoiceActive, setIsOmniVoiceActive] = useState(false);
   const [isVisionActive, setIsVisionActive] = useState(false);
@@ -122,7 +122,7 @@ export default function App() {
         role: 'assistant',
         content:
           'Welcome to Syntha.\n\nAll intelligence models, agent memory, and trajectories are running in-process locally with zero third-party telemetry. You can ask questions, run autonomous tasks in Mission Control, or inspect self-distillation metrics in The Forge.',
-        model: 'nullpk-3b.gguf',
+        model: 'nullpk-7b.gguf',
         timestamp: Date.now()
       }
     ];
@@ -146,7 +146,7 @@ export default function App() {
         createdAt: Date.now(),
         updatedAt: Date.now(),
         messages: initialMessages,
-        model: 'nullpk-3b.gguf'
+        model: 'nullpk-7b.gguf'
       }
     ];
   });
@@ -755,6 +755,7 @@ export default function App() {
               onTaskUpdate={updateConversationWithTask}
               onOpenBrowserFullView={() => setActiveView('browser')}
               availableModels={[
+                'nullpk-7b.gguf',
                 'nullpk-3b.gguf',
                 'nullpk-1.5b.gguf',
                 'nullpk-coder:latest',
