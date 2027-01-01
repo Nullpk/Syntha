@@ -314,7 +314,7 @@ export function ForgeView() {
                 onClick={() => setActiveTab(tab)}
                 className={`px-2 sm:px-2.5 py-0.5 rounded-[var(--radius-xs)] font-medium capitalize transition-colors whitespace-nowrap cursor-pointer ${
                   activeTab === tab
-                    ? 'bg-[var(--accent-primary)] text-white'
+                    ? 'bg-[var(--accent-primary)] text-[var(--text-inverse)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >

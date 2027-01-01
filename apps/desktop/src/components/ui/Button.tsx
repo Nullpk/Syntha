@@ -26,7 +26,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
 
     const variantClasses = {
       primary:
-        'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white shadow-[0_1px_2px_rgba(0,0,0,0.22),inset_0_1px_0_rgba(255,255,255,0.18)] border border-[rgba(255,255,255,0.12)] active:bg-[var(--accent-primary)] disabled:bg-[var(--bg-surface)] disabled:text-[var(--text-muted)] disabled:border-[var(--border-subtle)] disabled:shadow-none disabled:opacity-50',
+        'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--text-inverse)] border border-transparent active:bg-[var(--accent-primary)] disabled:bg-[var(--bg-surface)] disabled:text-[var(--text-muted)] disabled:border-[var(--border-subtle)] disabled:shadow-none disabled:opacity-50',
       secondary:
         'bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] shadow-[0_1px_2px_rgba(0,0,0,0.12)] active:bg-[var(--bg-active)]',
       ghost:

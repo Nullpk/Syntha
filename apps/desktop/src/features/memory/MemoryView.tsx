@@ -101,7 +101,7 @@ export function MemoryView() {
                 onClick={() => setActiveScope(scope)}
                 className={`px-1.5 sm:px-2 py-0.5 rounded-[var(--radius-xs)] font-medium capitalize transition-colors whitespace-nowrap ${
                   activeScope === scope
-                    ? 'bg-[var(--accent-primary)] text-white'
+                    ? 'bg-[var(--accent-primary)] text-[var(--text-inverse)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >

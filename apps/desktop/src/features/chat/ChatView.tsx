@@ -135,7 +135,7 @@ export function ChatView({
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(() => {
-    return localStorage.getItem('nexus_chat_drawer_open') !== 'false';
+    return localStorage.getItem('nexus_chat_drawer_open') === 'true';
   });
   const [isBrowserOpen, setIsBrowserOpen] = useState<boolean>(() => {
     return localStorage.getItem('nexus_chat_browser_open') === 'true';
@@ -1577,7 +1577,7 @@ export function ChatView({
                         }}
                         className={`px-2 py-0.5 rounded font-medium capitalize transition-colors cursor-pointer ${
                           quickMenuFilter === tab
-                            ? 'bg-[var(--accent-primary)] text-white'
+                            ? 'bg-[var(--accent-primary)] text-[var(--text-inverse)]'
                             : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                         }`}
                       >
@@ -1844,7 +1844,7 @@ export function ChatView({
                   <button
                     onClick={() => handleSubmit()}
                     disabled={!input.trim()}
-                    className="w-8 h-8 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center shadow-md active:scale-95 transition-all cursor-pointer"
+                    className="w-8 h-8 rounded-full bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--text-inverse)] disabled:opacity-40 disabled:pointer-events-none flex items-center justify-center active:scale-95 transition-all cursor-pointer"
                     title="Send message"
                   >
                     <Send size={13} className="ml-0.5" />

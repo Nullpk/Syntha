@@ -154,7 +154,7 @@ export function BrowserToolbar({
           className={`px-2.5 py-1 rounded text-xs font-medium flex items-center gap-1.5 transition ${
             isRunning
               ? 'bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20'
-              : 'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white shadow-sm'
+              : 'bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--text-inverse)]'
           }`}
           title={isRunning ? "Close Browser Session" : "Launch Autonomous Browser Engine"}
         >

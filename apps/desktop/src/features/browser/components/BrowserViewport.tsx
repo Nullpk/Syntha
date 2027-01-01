@@ -256,7 +256,7 @@ export function BrowserViewport({
           <button
             onClick={onLaunch}
             disabled={isLoading}
-            className="px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-medium flex items-center gap-1.5 shrink-0 shadow-xs transition cursor-pointer"
+            className="px-3 py-1.5 rounded-lg bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--text-inverse)] text-[11px] font-medium flex items-center gap-1.5 shrink-0 transition cursor-pointer"
           >
             {isLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5" />}
             <span>Launch</span>
@@ -394,7 +394,7 @@ export function BrowserViewport({
             <button
               type="submit"
               disabled={!typeInput.trim()}
-              className="h-7 px-2 rounded bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-white text-[11px] font-medium flex items-center gap-1 disabled:opacity-40 transition cursor-pointer"
+              className="h-7 px-2 rounded bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--text-inverse)] text-[11px] font-medium flex items-center gap-1 disabled:opacity-40 transition cursor-pointer"
               title="Send text and press Enter"
             >
               <span>Send</span>

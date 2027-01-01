@@ -215,7 +215,7 @@ export function ModelsView({
                 onClick={() => setFilterType(type)}
                 className={`px-2.5 py-0.5 rounded-[var(--radius-xs)] font-medium capitalize transition-colors cursor-pointer ${
                   filterType === type
-                    ? 'bg-[var(--accent-primary)] text-white'
+                    ? 'bg-[var(--accent-primary)] text-[var(--text-inverse)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >

@@ -260,7 +260,7 @@ export function McpView() {
               onClick={() => setTransport('http')}
               className={`flex-1 py-1.5 text-[12px] font-medium rounded-[var(--radius-xs)] transition-colors cursor-pointer ${
                 transport === 'http'
-                  ? 'bg-[var(--accent-primary)] text-white'
+                  ? 'bg-[var(--accent-primary)] text-[var(--text-inverse)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -271,7 +271,7 @@ export function McpView() {
               onClick={() => setTransport('stdio')}
               className={`flex-1 py-1.5 text-[12px] font-medium rounded-[var(--radius-xs)] transition-colors cursor-pointer ${
                 transport === 'stdio'
-                  ? 'bg-[var(--accent-primary)] text-white'
+                  ? 'bg-[var(--accent-primary)] text-[var(--text-inverse)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >

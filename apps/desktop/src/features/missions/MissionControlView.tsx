@@ -219,7 +219,7 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
                 onClick={() => setFilterStatus(st)}
                 className={`px-1.5 sm:px-2 py-0.5 rounded-[var(--radius-xs)] font-medium transition-colors whitespace-nowrap ${
                   filterStatus === st
-                    ? 'bg-[var(--accent-primary)] text-white'
+                    ? 'bg-[var(--accent-primary)] text-[var(--text-inverse)]'
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
