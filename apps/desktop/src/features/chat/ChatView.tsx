@@ -68,6 +68,7 @@ interface ChatViewProps {
   activeModel: string;
   onSelectModel: (model: string) => void;
   isVoiceActive: boolean;
+  isVoiceTranscribing?: boolean;
   onToggleVoice: () => void;
   voiceDraft?: { text: string; seq: number } | null;
   availableModels: string[];
@@ -115,6 +116,7 @@ export function ChatView({
   activeModel,
   onSelectModel,
   isVoiceActive,
+  isVoiceTranscribing = false,
   onToggleVoice,
   voiceDraft,
   availableModels,
@@ -1560,7 +1562,13 @@ export function ChatView({
             </div>
           )}
 
-          <div className="relative max-w-[1160px] mx-auto bg-[var(--bg-surface)] border border-[var(--border-subtle)] rounded-xl p-3 focus-within:border-[var(--border-strong)] transition-colors">
+          <div
+            className={`relative max-w-[1160px] mx-auto bg-[var(--bg-surface)] border rounded-xl p-3 transition-colors ${
+              isVoiceActive
+                ? 'border-red-500/60'
+                : 'border-[var(--border-subtle)] focus-within:border-[var(--border-strong)]'
+            }`}
+          >
             {/* Quick Menu Popover for Skills & Plugins */}
             {showQuickMenu && (
               <div
@@ -1830,6 +1838,20 @@ export function ChatView({
                   </select>
                   <ChevronDown size={11} className="text-[var(--text-muted)] pointer-events-none" />
                 </div>
+
+                {/* Live Voice Status Indicator (visible even when input has text) */}
+                {isVoiceActive && (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/35 text-[11px] font-medium text-red-400">
+                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-ping" />
+                    Listening
+                  </span>
+                )}
+                {!isVoiceActive && isVoiceTranscribing && (
+                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--bg-hover)] border border-[var(--border-subtle)] text-[11px] font-medium text-[var(--text-secondary)]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[var(--text-primary)] animate-pulse" />
+                    Transcribing...
+                  </span>
+                )}
 
                 {/* Voice mic toggle */}
                 <button

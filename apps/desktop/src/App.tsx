@@ -41,6 +41,7 @@ export default function App() {
   const [activeModel, setActiveModel] = useState<string>('nullpk-7b.gguf');
   const [backendConnected, setBackendConnected] = useState(false);
   const [isOmniVoiceActive, setIsOmniVoiceActive] = useState(false);
+  const [isVoiceTranscribing, setIsVoiceTranscribing] = useState(false);
   const [voiceDraft, setVoiceDraft] = useState<{ text: string; seq: number } | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const voiceStreamRef = useRef<MediaStream | null>(null);
@@ -698,11 +699,16 @@ export default function App() {
           voiceChunksRef.current = [];
           if (blob.size < 256) return;
 
-          const res = await api.transcribeVoice(blob, 'voice_command.webm');
-          const transcript = (res?.text || '').trim();
-          if (transcript) {
-            setActiveView('chat');
-            setVoiceDraft({ text: transcript, seq: Date.now() });
+          setIsVoiceTranscribing(true);
+          try {
+            const res = await api.transcribeVoice(blob, 'voice_command.webm');
+            const transcript = (res?.text || '').trim();
+            if (transcript) {
+              setActiveView('chat');
+              setVoiceDraft({ text: transcript, seq: Date.now() });
+            }
+          } finally {
+            setIsVoiceTranscribing(false);
           }
         } catch (err: any) {
           console.error('Syntha voice transcription failed:', err);
@@ -727,6 +733,7 @@ export default function App() {
         let heardSpeech = false;
         let silenceMs = 0;
         let elapsedMs = 0;
+        let noiseFloor = 0.01;
         const intervalMs = 120;
 
         vadTimerRef.current = window.setInterval(() => {
@@ -745,14 +752,19 @@ export default function App() {
             sumSq += v * v;
           }
           const rms = Math.sqrt(sumSq / data.length);
-          if (rms > 0.018) {
+          if (elapsedMs <= 360) {
+            noiseFloor = Math.max(noiseFloor, rms);
+          }
+          const speechThreshold = Math.max(0.025, noiseFloor * 2.2);
+          if (rms > speechThreshold) {
             heardSpeech = true;
             silenceMs = 0;
           } else if (heardSpeech) {
             silenceMs += intervalMs;
           }
-          // Auto-stop after 1.5s of silence following speech, or 10s of initial silence, or 25s max
-          if ((heardSpeech && silenceMs >= 1500) || (!heardSpeech && elapsedMs >= 10000) || elapsedMs >= 25000) {
+          // Auto-stop and turn off mic after 1.3s of silence following speech, 8s initial silence, or 25s max
+          if ((heardSpeech && silenceMs >= 1300) || (!heardSpeech && elapsedMs >= 8000) || elapsedMs >= 25000) {
+            setIsOmniVoiceActive(false);
             mediaRecorderRef.current.stop();
           }
         }, intervalMs);
@@ -875,6 +887,7 @@ export default function App() {
               activeModel={activeModel}
               onSelectModel={(m) => setActiveModel(m)}
               isVoiceActive={isOmniVoiceActive}
+              isVoiceTranscribing={isVoiceTranscribing}
               onToggleVoice={handleToggleVoice}
               voiceDraft={voiceDraft}
               isTeacherModeActive={isTeacherModeActive}
