@@ -1283,6 +1283,35 @@ async def get_forge_curriculum(limit: int = 8):
     from nexus_ai.forge.auto_trainer import auto_learning_controller
     return auto_learning_controller.propose_curriculum(limit=limit)
 
+class SelfPlayRunRequest(BaseModel):
+    domain: str = "python"
+    topic: str = "algorithms, parsing, and structured data utilities"
+    doc_urls: List[str] = Field(default_factory=list)
+    max_challenges: int = Field(default=3, ge=1, le=10)
+    rollouts_per_challenge: int = Field(default=3, ge=1, le=4)
+    model: str = "nullpk-7b"
+    compile_skills: bool = False
+    timeout_seconds: int = Field(default=8, ge=2, le=20)
+
+@app.get("/forge/self-play/status")
+async def get_self_play_status():
+    from nexus_ai.forge.self_play import self_play_explorer
+    return self_play_explorer.get_status()
+
+@app.post("/forge/self-play/run")
+async def run_self_play_session(req: SelfPlayRunRequest):
+    from nexus_ai.forge.self_play import self_play_explorer, SelfPlayConfig
+    nullpk = providers.get("nullpk")
+    if not nullpk:
+        raise HTTPException(status_code=503, detail="Nullpk local provider is not available")
+    cfg = SelfPlayConfig(**req.model_dump())
+    return await self_play_explorer.run_session(nullpk, cfg, memory_manager=memory_manager)
+
+@app.post("/forge/self-play/stop")
+async def stop_self_play_session():
+    from nexus_ai.forge.self_play import self_play_explorer
+    return self_play_explorer.stop()
+
 @app.get("/forge/trajectories")
 async def get_forge_trajectories(status: Optional[str] = None, limit: int = 50):
     st = None
