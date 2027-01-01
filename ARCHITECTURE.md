@@ -1,14 +1,14 @@
-# Nexus AI: The Self-Training Local Intelligence OS
+# Syntha: The Self-Training Local Intelligence OS
 
 ## A. System Architecture & Core Philosophy
 
-The true, ultimate purpose of Nexus AI is **Continuous Self-Training and AI Distillation**. 
+The true, ultimate purpose of Syntha is **Continuous Self-Training and AI Distillation**. 
 
-Nexus AI is designed to build and refine the **world's smallest, most powerful personalized Local LLM**. It does this through an automated feedback loop:
+Syntha is designed to build and refine the **world's smallest, most powerful personalized Local LLM**. It does this through an automated feedback loop:
 1. You interact with your Local LLM by default.
 2. When the Local LLM gets stuck, fails a task, or encounters a domain it doesn't understand, the system seamlessly falls back to a massive cloud model (GPT-4, Claude, or Gemini).
 3. The cloud model successfully reasons through the problem and executes the necessary commands/steps.
-4. Nexus AI silently captures this successful trajectory, strips out the bloat, and converts it into synthetic training data (Instruction-tuning / DPO pairs).
+4. Syntha silently captures this successful trajectory, strips out the bloat, and converts it into synthetic training data (Instruction-tuning / DPO pairs).
 5. The local LLM continuously trains itself on this data in the background.
 
 Over time, your Local LLM absorbs the specific operational capabilities of GPT/Claude without absorbing the bloated general knowledge of the internet.
@@ -70,7 +70,7 @@ graph TD
 ## B. Repository Architecture
 
 ```text
-nexus-ai/
+syntha/
 ├── apps/
 │   └── desktop/                 # Tauri application
 │       ├── src/                 # React frontend
@@ -172,9 +172,9 @@ Using a simple local vector store (e.g., LanceDB or SQLite Vector) integrated al
 
 ---
 
-## H. Nexus V4 — Ultimate Intelligence Engine & Model Research Laboratory
+## H. Syntha V4 — Ultimate Intelligence Engine & Model Research Laboratory
 
-Nexus V4 elevates Nexus AI from an agent desktop into an empirical AI research laboratory and autonomous self-training platform for developing compact, highly optimized local models (**Nullpk**).
+Syntha V4 elevates Syntha from an agent desktop into an empirical AI research laboratory and autonomous self-training platform for developing compact, highly optimized local models (**Nullpk**).
 
 ```mermaid
 graph TD
@@ -196,7 +196,7 @@ graph TD
         Decontam --> Snap[Immutable Dataset Snapshots]
     end
 
-    subgraph SystemA [System A: Nexus Research Engine]
+    subgraph SystemA [System A: Syntha Research Engine]
         Snap --> Trainer[SFT / QLoRA Pipeline]
         Snap --> DPO[Preference & Reward Learning]
         Trainer --> Cand[Candidate Model / Adapter]
@@ -215,7 +215,7 @@ graph TD
 
 ### Core Architecture Components
 
-1. **Nexus Model Research Laboratory (`nexus_ai/research/`)**:
+1. **Syntha Model Research Laboratory (`nexus_ai/research/`)**:
    - `model_registry.py`: Model lineage tracking (`base_architecture`, `base_model`, `tokenizer`, `parameter_count`, `quantization`, `license`, SHA-256 artifact hash).
    - `model_profiler.py`: Empirical measurement of active VRAM, system RAM, token generation latency, and throughput.
    - `benchmark_registry.py`: Frozen benchmark suites across `tool_use`, `coding`, `reasoning`, `mathematics`, `cad`, and `safety`.
@@ -259,7 +259,7 @@ graph TD
 ## I. External MCP Bridge, Performance & Intelligence Upgrades (V7.2)
 
 1. **External Forge MCP Server (`nexus_ai/mcp/server.py`) & HTTP Importer**:
-   - Exposes Nexus Forge over stdio JSON-RPC 2.0 (`python -m nexus_ai.mcp.server`) with `nexus_record_trajectory`, `nexus_compile_skill`, `nexus_list_skills`, and `nexus_list_trajectories` so external agents (Antigravity, Claude Desktop, Cursor) can feed verified workflows directly into Nullpk's learning pipeline.
+   - Exposes Syntha Forge over stdio JSON-RPC 2.0 (`python -m nexus_ai.mcp.server`) with `nexus_record_trajectory`, `nexus_compile_skill`, `nexus_list_skills`, and `nexus_list_trajectories` so external agents (Antigravity, Claude Desktop, Cursor) can feed verified workflows directly into Nullpk's learning pipeline.
    - Added `POST /forge/trajectories/import` in `main.py` and `api.importForgeTrajectory()` in the desktop client.
 2. **Inference & Runtime Speed Upgrades**:
    - `NullpkProvider` defaults to `n_ctx=8192` and `n_batch=512`, enables `flash_attn=True` on GPU-capable builds, and attaches a 256 MB `LlamaRAMCache` prefix cache.

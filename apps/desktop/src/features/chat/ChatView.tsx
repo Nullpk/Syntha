@@ -881,14 +881,14 @@ export function ChatView({
             )}
 
             <span className="font-medium text-[var(--text-primary)] truncate max-w-[240px] sm:max-w-md">
-              {activeConv?.title || 'Nexus Conversation'}
+              {activeConv?.title || 'Syntha Conversation'}
             </span>
             <span>•</span>
             <span className="text-[var(--text-muted)] shrink-0">{messages.length} messages</span>
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Toggle Nexus Browser Panel Button */}
+            {/* Toggle Syntha Browser Panel Button */}
             <Button
               variant={isBrowserOpen ? "secondary" : "ghost"}
               size="xs"
@@ -899,7 +899,7 @@ export function ChatView({
                 />
               }
               onClick={() => setIsBrowserOpen(!isBrowserOpen)}
-              title={isBrowserOpen ? "Collapse Nexus Browser Panel (Ctrl+B)" : "Open Nexus Browser Panel (Ctrl+B)"}
+              title={isBrowserOpen ? "Collapse Syntha Browser Panel (Ctrl+B)" : "Open Syntha Browser Panel (Ctrl+B)"}
               className="relative"
             >
               <span className="hidden xs:inline">Browser</span>
@@ -941,7 +941,7 @@ export function ChatView({
                   <Terminal size={22} strokeWidth={1.5} />
                 </div>
                 <h2 className="text-[22px] font-medium text-[var(--text-primary)] tracking-tight">
-                  What should we build in <span className="underline decoration-[var(--border-strong)] decoration-2 underline-offset-8 font-semibold">{activeConv?.title && activeConv.title !== 'New Conversation' ? activeConv.title : 'Nexus AI'}</span>?
+                  What should we build in <span className="underline decoration-[var(--border-strong)] decoration-2 underline-offset-8 font-semibold">{activeConv?.title && activeConv.title !== 'New Conversation' ? activeConv.title : 'Syntha'}</span>?
                 </h2>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-3 max-w-lg mx-auto">
                   <button
@@ -1182,7 +1182,7 @@ export function ChatView({
                           <div className="mt-3.5 space-y-2.5">
                             <div className="flex items-center gap-2 text-[12px] text-[var(--text-secondary)]">
                               <Terminal size={14} className="text-amber-400 shrink-0" />
-                              <span>Nexus wants to run tool:</span>
+                              <span>Syntha wants to run tool:</span>
                               <span className="font-mono font-semibold text-[var(--text-primary)] bg-black/40 px-2 py-0.5 rounded border border-white/10 text-[11px]">
                                 {toolName}
                               </span>
@@ -1855,13 +1855,13 @@ export function ChatView({
           </div>
 
           <div className="max-w-[860px] mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between text-[10px] sm:text-[11px] text-[var(--text-muted)] pt-2 px-2 gap-1 sm:gap-0">
-            <span className="truncate">Nexus AI OS • Zero-refusal local runtime</span>
+            <span className="truncate">Syntha • Zero-refusal local runtime</span>
             <span className="hidden sm:inline">Shift+Enter for newline • Ctrl+N for new chat</span>
           </div>
         </div>
       </div>
 
-      {/* Right Side Panel: Nexus Browser (Collapsible & Resizable) */}
+      {/* Right Side Panel: Syntha Browser (Collapsible & Resizable) */}
       {isBrowserOpen && (
         <aside
           style={{
@@ -1884,7 +1884,7 @@ export function ChatView({
           <div className="h-10 px-3 border-b border-[var(--border-subtle)] flex items-center justify-between text-[12px] bg-[var(--bg-card)] shrink-0 select-none">
             <div className="flex items-center gap-2 min-w-0">
               <span className={`w-2 h-2 rounded-full shrink-0 ${browserRunning ? 'bg-emerald-500 animate-pulse' : 'bg-[var(--text-muted)]'}`} />
-              <span className="font-semibold text-[var(--text-primary)] truncate">Nexus Browser</span>
+              <span className="font-semibold text-[var(--text-primary)] truncate">Syntha Browser</span>
               <span className="text-[10px] font-medium text-[var(--text-muted)] bg-[var(--bg-subtle)] px-1.5 py-0.5 rounded border border-[var(--border-subtle)] shrink-0">
                 {browserRunning ? 'Online' : 'Standby'}
               </span>
@@ -1910,7 +1910,7 @@ export function ChatView({
             </div>
           </div>
 
-          {/* Embedded Nexus Browser Component */}
+          {/* Embedded Syntha Browser Component */}
           <div className="flex-1 overflow-hidden flex flex-col min-h-0 bg-[var(--bg-app)]">
             <NexusBrowserView
               compact={browserPanelWidth < 680}

@@ -49,7 +49,7 @@ export function SkillInstaller({ skills, refresh }: { skills: any[]; refresh: ()
   return <div className="space-y-4 text-[12px]">
     <Card className="p-4 space-y-3">
       <h4 className="font-semibold">Import and install a skill</h4>
-      <p>Choose SKILL.md instructions, a Nexus workflow JSON file, or a Codex-style skill .zip archive. Skills install disabled. Enable when ready.</p>
+      <p>Choose SKILL.md instructions, a Syntha workflow JSON file, or a Codex-style skill .zip archive. Skills install disabled. Enable when ready.</p>
       <input aria-label="Import skill file" type="file" accept=".md,.json,.zip" disabled={busy} onChange={e => choose(e.target.files?.[0])} />
       {preview && <div className="space-y-2">
         <p className="font-semibold">{preview.skill.name} · {preview.skill.skill_type} · {preview.skill.version}</p>

@@ -71,7 +71,7 @@ export function WorkspaceView() {
             <div>
               <h3 className="nexus-h2 text-[14px] sm:text-[15px]">Index Workspace for Semantic Search</h3>
               <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
-                Embed your codebase or project documentation locally to give Nexus agents deep semantic context.
+                Embed your codebase or project documentation locally to give Syntha agents deep semantic context.
               </p>
             </div>
 
@@ -81,7 +81,7 @@ export function WorkspaceView() {
                   type="text"
                   value={directoryPath}
                   onChange={(e) => setDirectoryPath(e.target.value)}
-                  placeholder="e.g. C:\Users\naqas\Desktop\Programming\Nexus"
+                  placeholder="e.g. C:\Users\naqas\OneDrive\Desktop\Prog\Syntha"
                   className="flex-1 bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] px-3 py-2 outline-none font-mono focus:border-[var(--accent-primary)] placeholder-[var(--text-muted)]"
                 />
                 <Button

@@ -64,7 +64,7 @@ export function ModelsView({
       ramRequired: '3.0 GB RAM',
       isLoaded: true,
       isDefault: true,
-      description: 'Embedded standalone local LLM (Qwen 2.5 3B Abliterated) in Nexus with zero refusal vectors.'
+      description: 'Embedded standalone local LLM (Qwen 2.5 3B Abliterated) in Syntha with zero refusal vectors.'
     },
     {
       id: 'nullpk-1.5b.gguf',
@@ -174,7 +174,7 @@ export function ModelsView({
       ramRequired: '6.0 GB RAM',
       isLoaded: false,
       isDefault: false,
-      description: 'Native code LLM paired with OpenCode and Nexus autonomous coding execution engines.'
+      description: 'Native code LLM paired with OpenCode and Syntha autonomous coding execution engines.'
     }
   ];
 

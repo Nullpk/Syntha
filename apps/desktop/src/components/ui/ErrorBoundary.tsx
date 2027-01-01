@@ -19,7 +19,7 @@ export class ErrorBoundary extends React.Component<
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
-    console.error('Nexus UI ErrorBoundary caught:', error, info);
+    console.error('Syntha UI ErrorBoundary caught:', error, info);
   }
 
   render() {

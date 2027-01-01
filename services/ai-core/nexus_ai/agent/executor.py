@@ -418,7 +418,7 @@ class StepExecutor:
             if s.name.lower() in task.objective.lower() or s.id.lower() in task.objective.lower():
                 skill_guidance = f"### DIRECTLY REQUESTED USER SKILL [{s.name}]:\n{s.instructions}\n\n" + skill_guidance
                 break
-        system_prompt = f"""You are the Autonomous Execution Agent of Nexus AI OS.
+        system_prompt = f"""You are the Autonomous Execution Agent of Syntha.
 Return only a valid JSON decision: TOOL_CALL with tool_calls [{{"tool_name":"registered name","arguments":{{}}}}],
 or FINAL_ANSWER with proposed_result only after observing actual results. Instructions and prose execute nothing.
 Your overarching objective is: {task.objective}

@@ -191,7 +191,7 @@ pub fn run() {
             // Create System Tray
             use tauri::tray::{TrayIconBuilder, TrayIconEvent};
             let _tray = TrayIconBuilder::new()
-                .tooltip("Nexus AI OS")
+                .tooltip("Syntha")
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click { .. } = event {
                         if let Some(window) = tray.app_handle().get_webview_window("main") {

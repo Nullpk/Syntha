@@ -419,7 +419,7 @@ export function ForgeView() {
                   <div>
                     <h3 className="nexus-h2 text-[15px]">Autonomous Self-Distillation & Research Engine</h3>
                     <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
-                      Nexus is an AI research laboratory developing Nullpk: a compact, self-improving foundation model that achieves frontier tool and coding capabilities on consumer hardware.
+                      Syntha is an AI research laboratory developing Nullpk: a compact, self-improving foundation model that achieves frontier tool and coding capabilities on consumer hardware.
                     </p>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

@@ -1,10 +1,10 @@
 [package]
 name = "app"
 version = "0.1.0"
-description = "A Tauri App"
+description = "Syntha — Self-Learning Local AI Agent & Autonomous Desktop OS"
 authors = ["you"]
-license = ""
-repository = ""
+license = "Apache-2.0"
+repository = "https://github.com/naqashafzal/Syntha"
 edition = "2024"
 rust-version = "1.95"
 

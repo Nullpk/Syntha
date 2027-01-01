@@ -537,7 +537,7 @@ export function MissionControlView({ activeModel = "nullpk" }: { activeModel?: s
                 }}
                 className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2 outline-none"
               >
-                <option value="native">Nexus Native Agent</option>
+                <option value="native">Syntha Native Agent</option>
                 <option value="opencode">OpenCode Coding Agent</option>
               </select>
               {newEngine === "opencode" && (

@@ -281,7 +281,7 @@ export function BrowserViewport({
         <div className="relative inline-block shadow-2xl border border-[var(--border-subtle)] rounded overflow-hidden">
           <img
             src={`data:image/jpeg;base64,${screenshotBase64}`}
-            alt="Nexus Browser Live Viewport"
+            alt="Syntha Browser Live Viewport"
             onClick={handleImageClick}
             onMouseMove={handleMouseMove}
             onMouseLeave={() => setHoveredPos(null)}

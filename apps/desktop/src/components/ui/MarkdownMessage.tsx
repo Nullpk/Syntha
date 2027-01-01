@@ -213,7 +213,7 @@ function renderInline(text: string, onNavigateBrowser?: (url: string) => void): 
             }
           }}
           className="text-[var(--accent-primary)] hover:underline inline-flex items-center gap-1 font-medium bg-[var(--accent-subtle)]/40 hover:bg-[var(--accent-subtle)] px-1.5 py-0.5 rounded transition-colors cursor-pointer"
-          title={`Open in Nexus Browser: ${linkUrl}`}
+          title={`Open in Syntha Browser: ${linkUrl}`}
         >
           <Globe size={11} className="shrink-0 text-[var(--accent-primary)]" />
           <span>{linkText}</span>

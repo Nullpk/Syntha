@@ -1,4 +1,4 @@
-name: Nexus CI - Multi-Tier Verification
+name: Syntha CI - Multi-Tier Verification
 
 on:
   push:

@@ -150,7 +150,7 @@ export function McpView() {
                   Standardized Tool Dispatch Protocol
                 </div>
                 <p className="text-[var(--text-secondary)] mt-0.5">
-                  Nexus connects directly to MCP JSON-RPC subprocesses with native Windows `.cmd`/`.bat` path resolution, non-blocking stderr handling, and automatic permission policy sandboxing.
+                  Syntha connects directly to MCP JSON-RPC subprocesses with native Windows `.cmd`/`.bat` path resolution, non-blocking stderr handling, and automatic permission policy sandboxing.
                 </p>
               </div>
             </div>
@@ -162,7 +162,7 @@ export function McpView() {
               <Terminal size={28} className="mx-auto text-[var(--text-muted)] opacity-50" />
               <div className="font-medium text-[var(--text-secondary)]">No MCP servers registered</div>
               <p className="text-[12px] max-w-sm mx-auto">
-                Connect external CLI tools, database clients, or custom MCP servers to give Nexus autonomous execution abilities.
+                Connect external CLI tools, database clients, or custom MCP servers to give Syntha autonomous execution abilities.
               </p>
             </Card>
           ) : (

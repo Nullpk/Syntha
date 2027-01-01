@@ -192,7 +192,7 @@ export function MemoryView() {
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         title="Add Knowledge Memory"
-        description="Persist verified information into Nexus multi-tier memory."
+        description="Persist verified information into Syntha multi-tier memory."
       >
         <form onSubmit={handleAddMemory} className="space-y-4">
           <div>
@@ -203,7 +203,7 @@ export function MemoryView() {
               rows={3}
               value={newContent}
               onChange={(e) => setNewContent(e.target.value)}
-              placeholder="e.g. Nexus uses AES-128 Fernet with PBKDF2 for end-to-end memory encryption."
+              placeholder="e.g. Syntha uses AES-128 Fernet with PBKDF2 for end-to-end memory encryption."
               className="w-full bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[13px] text-[var(--text-primary)] rounded-[var(--radius-sm)] p-2.5 outline-none focus:border-[var(--accent-primary)] placeholder-[var(--text-muted)]"
               required
             />

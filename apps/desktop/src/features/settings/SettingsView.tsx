@@ -69,7 +69,7 @@ export function SettingsView({
           setProvidersStatus(data.providers);
         }
       } catch (err) {
-        console.warn('Nexus: Unable to fetch provider config status from backend', err);
+        console.warn('Syntha: Unable to fetch provider config status from backend', err);
       }
     };
     fetchSavedKeys();
@@ -314,7 +314,7 @@ export function SettingsView({
                   <span>Loopback Authentication Protocol Active</span>
                 </div>
                 <p className="text-[12px] text-[var(--text-secondary)]">
-                  Nexus desktop communicates with Python AI Core using authenticated tokens passed via <code className="font-mono text-[11px]">X-Nexus-Token</code> headers. External browsers and remote networks are strictly blocked.
+                  Syntha desktop communicates with Python AI Core using authenticated tokens passed via <code className="font-mono text-[11px]">X-Nexus-Token</code> headers. External browsers and remote networks are strictly blocked.
                 </p>
               </Card>
 
@@ -452,7 +452,7 @@ export function SettingsView({
               <div>
                 <h3 className="nexus-h2 text-[16px]">System Diagnostics</h3>
                 <p className="text-[12px] text-[var(--text-secondary)] mt-0.5">
-                  Live connection and runtime telemetry from Nexus AI OS.
+                  Live connection and runtime telemetry from Syntha.
                 </p>
               </div>
 
