@@ -769,6 +769,17 @@ export default function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         backendConnected={backendConnected}
+        conversations={conversations}
+        activeConversationId={currentConversation?.id}
+        onSelectConversation={(id) => {
+          handleSelectConversation(id);
+          setActiveView('chat');
+        }}
+        onNewConversation={() => {
+          handleNewConversation();
+          setActiveView('chat');
+        }}
+        onDeleteConversation={handleDeleteConversation}
       />
 
       {/* Main Content Column */}

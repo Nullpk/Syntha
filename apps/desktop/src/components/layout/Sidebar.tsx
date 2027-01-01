@@ -1,21 +1,21 @@
 import React from 'react';
-import { 
-  MessageSquare, 
-  Activity, 
-  Cpu, 
-  Layers, 
-  BrainCircuit, 
-  Wrench, 
-  Folder, 
-  Settings, 
-  Sun, 
-  Moon, 
+import {
+  MessageSquare,
+  Activity,
+  Cpu,
+  Layers,
+  BrainCircuit,
+  Wrench,
+  Folder,
+  Settings,
+  Sun,
+  Moon,
   ChevronLeft,
   Plus,
-  Globe
+  Globe,
+  Trash2
 } from 'lucide-react';
 import { cn } from '../ui/Button';
-import { Badge } from '../ui/Badge';
 
 export type NavItemKey = 'chat' | 'agents' | 'forge' | 'models' | 'memory' | 'mcp' | 'projects' | 'settings' | 'browser';
 
@@ -23,8 +23,12 @@ export interface NavItem {
   key: NavItemKey;
   label: string;
   icon: React.ElementType;
-  badge?: string;
-  subtext?: string;
+}
+
+export interface SidebarConversation {
+  id: string;
+  title: string;
+  messages?: any[];
 }
 
 interface SidebarProps {
@@ -36,6 +40,11 @@ interface SidebarProps {
   theme: 'dark' | 'light';
   onToggleTheme: () => void;
   backendConnected: boolean;
+  conversations?: SidebarConversation[];
+  activeConversationId?: string;
+  onSelectConversation?: (id: string) => void;
+  onNewConversation?: () => void;
+  onDeleteConversation?: (id: string) => void;
 }
 
 export function Sidebar({
@@ -46,41 +55,29 @@ export function Sidebar({
   activeModel,
   theme,
   onToggleTheme,
-  backendConnected
+  backendConnected,
+  conversations = [],
+  activeConversationId,
+  onSelectConversation,
+  onNewConversation,
+  onDeleteConversation
 }: SidebarProps) {
-  const navSections: Array<{ title: string; items: NavItem[] }> = [
-    {
-      title: 'WORKSPACE',
-      items: [
-        { key: 'projects', label: 'Projects & Files', icon: Folder },
-        { key: 'browser', label: 'Syntha Browser', icon: Globe, badge: 'Auto' },
-      ]
-    },
-    {
-      title: 'INTELLIGENCE',
-      items: [
-        { key: 'chat', label: 'Syntha Chat', icon: MessageSquare, badge: 'Live' },
-        { key: 'agents', label: 'Mission Control', icon: Activity, badge: 'Agent' },
-        { key: 'forge', label: 'The Forge', icon: Cpu, badge: 'Lab' },
-      ]
-    },
-    {
-      title: 'KNOWLEDGE & OS',
-      items: [
-        { key: 'models', label: 'Model Registry', icon: Layers },
-        { key: 'memory', label: 'Memory & KG', icon: BrainCircuit },
-        { key: 'mcp', label: 'Skills & MCP', icon: Wrench },
-      ]
-    }
+  const toolItems: NavItem[] = [
+    { key: 'agents', label: 'Mission Control', icon: Activity },
+    { key: 'forge', label: 'The Forge', icon: Cpu },
+    { key: 'browser', label: 'Browser', icon: Globe },
+    { key: 'projects', label: 'Projects & Files', icon: Folder },
+    { key: 'models', label: 'Models', icon: Layers },
+    { key: 'memory', label: 'Memory', icon: BrainCircuit },
+    { key: 'mcp', label: 'Skills & MCP', icon: Wrench },
   ];
 
   return (
     <div className="flex h-full shrink-0 select-none z-30">
-      {/* Unified Minimalist Left Sidebar */}
       <aside
         className={cn(
           'h-full bg-[var(--bg-sidebar)] border-r border-[var(--border-subtle)] flex flex-col shrink-0 transition-all duration-200 select-none overflow-hidden',
-          isOpen ? 'w-[232px]' : 'w-0 border-r-0'
+          isOpen ? 'w-[248px]' : 'w-0 border-r-0'
         )}
       >
         {/* Brand Header */}
@@ -108,61 +105,114 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* New Action Button */}
-        <div className="p-3 pb-2">
+        {/* Primary Action: + New Chat */}
+        <div className="p-3 pb-2 shrink-0">
           <button
-            onClick={() => onSelectView('chat')}
-            className="w-full flex items-center gap-2 px-3 py-2 bg-[var(--bg-surface)] hover:bg-[var(--bg-hover)] border border-[var(--border-subtle)] hover:border-[var(--border-strong)] rounded-lg text-[12px] font-medium text-[var(--text-primary)] transition-colors cursor-pointer"
+            onClick={() => {
+              if (onNewConversation) {
+                onNewConversation();
+              } else {
+                onSelectView('chat');
+              }
+            }}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-[var(--accent-primary)] hover:bg-[var(--accent-hover)] text-[var(--text-inverse)] rounded-lg text-[12px] font-medium transition-colors cursor-pointer"
           >
-            <Plus size={14} className="text-[var(--text-secondary)]" />
-            <span>New chat</span>
+            <Plus size={14} />
+            <span>New Chat</span>
           </button>
         </div>
 
-        {/* Navigation Sections & Items */}
-        <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-4">
-          {navSections.map((section, idx) => (
-            <div key={idx}>
-              <div className="px-2 pb-1.5 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
-                {section.title}
-              </div>
-              <div className="space-y-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const isActive = activeView === item.key;
+        {/* Scrollable Area: Chats (Primary) + Compact Workspace Tools */}
+        <div className="flex-1 overflow-y-auto px-2.5 py-2 space-y-5">
+          {/* Conversations List directly inside the single left sidebar */}
+          <div>
+            <div className="px-2 pb-1.5 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase flex items-center justify-between">
+              <span>Chats</span>
+              <span className="text-[10px] font-normal">{conversations.length}</span>
+            </div>
+            <div className="space-y-0.5 max-h-[42vh] overflow-y-auto">
+              {conversations.length === 0 ? (
+                <button
+                  onClick={() => onSelectView('chat')}
+                  className={cn(
+                    'w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors cursor-pointer',
+                    activeView === 'chat'
+                      ? 'bg-[var(--bg-active)] text-[var(--text-on-active)]'
+                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]'
+                  )}
+                >
+                  <MessageSquare size={13} className="shrink-0 text-[var(--text-muted)]" />
+                  <span className="truncate">New Conversation</span>
+                </button>
+              ) : (
+                conversations.slice(0, 20).map((conv) => {
+                  const isActive = activeView === 'chat' && activeConversationId === conv.id;
                   return (
-                    <button
-                      key={item.key}
-                      onClick={() => onSelectView(item.key)}
+                    <div
+                      key={conv.id}
+                      onClick={() => onSelectConversation?.(conv.id)}
                       className={cn(
-                        'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[13px] font-medium transition-colors duration-150 outline-none cursor-pointer',
+                        'group w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12.5px] transition-colors cursor-pointer',
                         isActive
-                          ? 'bg-[var(--bg-active)] text-[var(--text-on-active)]'
+                          ? 'bg-[var(--bg-active)] text-[var(--text-on-active)] font-medium'
                           : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
                       )}
                     >
-                      <Icon
-                        size={15}
-                        className={cn(
-                          'shrink-0',
-                          isActive ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
-                        )}
-                        strokeWidth={1.75}
-                      />
-                      <div className="flex-1 flex items-center justify-between truncate text-left">
-                        <span className="truncate">{item.label}</span>
-                        {item.badge && (
-                          <Badge variant={isActive ? 'accent' : 'neutral'} size="sm">
-                            {item.badge}
-                          </Badge>
-                        )}
-                      </div>
-                    </button>
+                      <MessageSquare size={13} className="shrink-0 text-[var(--text-muted)]" />
+                      <span className="flex-1 truncate">{conv.title || 'New Conversation'}</span>
+                      {onDeleteConversation && conversations.length > 1 && (
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteConversation(conv.id);
+                          }}
+                          className="opacity-0 group-hover:opacity-100 p-0.5 text-[var(--text-muted)] hover:text-[var(--status-error)] transition-opacity cursor-pointer"
+                          title="Delete conversation"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      )}
+                    </div>
                   );
-                })}
-              </div>
+                })
+              )}
             </div>
-          ))}
+          </div>
+
+          {/* Compact Workspace Tools */}
+          <div>
+            <div className="px-2 pb-1.5 text-[10px] font-semibold tracking-wider text-[var(--text-muted)] uppercase">
+              Workspace
+            </div>
+            <div className="space-y-0.5">
+              {toolItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeView === item.key;
+                return (
+                  <button
+                    key={item.key}
+                    onClick={() => onSelectView(item.key)}
+                    className={cn(
+                      'w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[12.5px] font-medium transition-colors duration-150 outline-none cursor-pointer',
+                      isActive
+                        ? 'bg-[var(--bg-active)] text-[var(--text-on-active)]'
+                        : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
+                    )}
+                  >
+                    <Icon
+                      size={14}
+                      className={cn(
+                        'shrink-0',
+                        isActive ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
+                      )}
+                      strokeWidth={1.75}
+                    />
+                    <span className="truncate text-left">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         {/* Footer: Settings, Theme & Active Model */}

@@ -134,9 +134,7 @@ export function ChatView({
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [expandedTools, setExpandedTools] = useState<Record<string, boolean>>({});
   const [searchQuery, setSearchQuery] = useState('');
-  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(() => {
-    return localStorage.getItem('nexus_chat_drawer_open') === 'true';
-  });
+  const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
   const [isBrowserOpen, setIsBrowserOpen] = useState<boolean>(() => {
     return localStorage.getItem('nexus_chat_browser_open') === 'true';
   });
