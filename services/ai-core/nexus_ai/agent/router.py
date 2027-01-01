@@ -776,8 +776,18 @@ A date written after 'on' is the departure date. Do not list details already pre
                     model=f"{ctx.provider.name} (Error)"
                 )
 
-        # 4C. Direct Desktop App Launch (e.g. "open rhino", "launch blender", "open notepad")
-        if intent == UserIntent.DIRECT_ACTION and any(msg_lower.startswith(k) for k in ("open ", "launch ", "start ")):
+        # 4C. Direct Desktop App Launch (e.g. "open rhino", "open cinema 4d 2027", "launch blender")
+        # Handle pure app-launch requests immediately even if the classifier chose COMPUTER_TASK/MULTI_STEP_TASK,
+        # while still sending compound tasks (e.g. "open blender and create a cube") to AgentRuntime.
+        _is_compound_task = bool(re.search(
+            r'\b(and|then|create|build|make|draw|model|write|edit|fix|generate|export|render|script|delete)\b',
+            msg_lower
+        ))
+        if (
+            intent in (UserIntent.DIRECT_ACTION, UserIntent.COMPUTER_TASK, UserIntent.MULTI_STEP_TASK)
+            and any(msg_lower.startswith(k) for k in ("open ", "launch ", "start "))
+            and not _is_compound_task
+        ):
             app_target = re.sub(r'^(open|launch|start)\s+(the\s+)?(app\s+|application\s+)?', '', user_message, flags=re.IGNORECASE).strip()
             if app_target and not target_url:
                 try:
