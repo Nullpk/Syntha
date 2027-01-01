@@ -148,6 +148,8 @@ export function ChatView({
   });
   const [isResizingBrowser, setIsResizingBrowser] = useState(false);
   const [browserRunning, setBrowserRunning] = useState(false);
+  const [thinkingSeconds, setThinkingSeconds] = useState(0);
+  const [liveTaskActivity, setLiveTaskActivity] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [taskApprovals, setTaskApprovals] = useState<Record<string, Array<any>>>({});
@@ -215,6 +217,47 @@ export function ChatView({
   useEffect(() => {
     localStorage.setItem('nexus_chat_browser_width', String(browserPanelWidth));
   }, [browserPanelWidth]);
+
+  // Live elapsed timer + active task step readout while generating so user always knows Syntha isn't stuck
+  useEffect(() => {
+    if (!isLoading) {
+      setThinkingSeconds(0);
+      setLiveTaskActivity(null);
+      return;
+    }
+    const start = Date.now();
+    const tick = window.setInterval(() => {
+      setThinkingSeconds(Math.floor((Date.now() - start) / 1000));
+    }, 1000);
+
+    let active = true;
+    const pollActivity = async () => {
+      try {
+        const res = await api.getTasks();
+        const tasks = res?.tasks || [];
+        const running = tasks.find((t: any) =>
+          ['RUNNING', 'PLANNING', 'EXECUTING_TOOL', 'REPLANNING', 'VERIFYING'].includes(t?.status)
+        );
+        if (!active) return;
+        if (running) {
+          const activeStep = (running.steps || []).find((s: any) => s.status === 'RUNNING' || s.status === 'PENDING');
+          const stepLabel = activeStep ? `${activeStep.name}` : running.status;
+          setLiveTaskActivity(`${running.status.toLowerCase()} · ${stepLabel}`);
+        } else {
+          setLiveTaskActivity(null);
+        }
+      } catch {
+        // silent
+      }
+    };
+    pollActivity();
+    const poller = window.setInterval(pollActivity, 2000);
+    return () => {
+      active = false;
+      window.clearInterval(tick);
+      window.clearInterval(poller);
+    };
+  }, [isLoading]);
 
   // Periodic poll for browser engine status indicator
   useEffect(() => {
@@ -1473,11 +1516,16 @@ export function ChatView({
               ))
             )}
 
-            {/* Minimalist Loading Indicator */}
+            {/* Minimalist Live Progress Indicator */}
             {isLoading && (
-              <div className="flex items-center gap-2 text-[13px] text-[var(--text-muted)] py-2 animate-fadeIn">
-                <RefreshCw size={13} className="animate-spin text-[var(--text-secondary)]" />
-                <span>Thinking...</span>
+              <div className="flex items-center gap-2.5 text-[13px] text-[var(--text-muted)] py-2 animate-fadeIn">
+                <RefreshCw size={13} className="animate-spin text-[var(--text-secondary)] shrink-0" />
+                <span className="text-[var(--text-secondary)]">
+                  {liveTaskActivity ? liveTaskActivity : 'Thinking...'}
+                </span>
+                <span className="text-[11px] font-mono text-[var(--text-muted)] tabular-nums">
+                  {thinkingSeconds}s
+                </span>
               </div>
             )}
 

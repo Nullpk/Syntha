@@ -186,13 +186,33 @@ class ToolRegistry:
         return [tool.to_openai_schema() for tool in self._tools.values()]
 
     async def discover_tools(self, args, workspace=None):
-        names = args.get('names')
-        if not isinstance(names, list) or not names or len(names) > 8 or any(not isinstance(n, str) for n in names):
+        raw_names = args.get('names')
+        if raw_names is None:
+            raw_names = args.get('tool_names') or args.get('tools')
+        if isinstance(raw_names, str) and raw_names.strip():
+            raw_names = [n.strip() for n in raw_names.split(',') if n.strip()]
+        if raw_names is None or (isinstance(raw_names, list) and len(raw_names) == 0):
+            # Gracefully return top relevant tools instead of trapping local models in retry loops
+            query = str(args.get('query') or '')
+            return {'tools': [t.to_openai_schema() for t in self.search_tools(query, limit=8)]}
+        if not isinstance(raw_names, list) or len(raw_names) > 8 or any(not isinstance(n, str) for n in raw_names):
             raise ValueError('Supply between one and eight exact tool names.')
-        missing = [name for name in names if name not in self._tools]
+
+        resolved = []
+        missing = []
+        for name in dict.fromkeys(raw_names):
+            if name in self._tools:
+                resolved.append(self._tools[name])
+                continue
+            # Allow short MCP tool names like 'execute_blender_code' -> 'mcp_blender_<hash>_execute_blender_code'
+            suffix_matches = [t for k, t in self._tools.items() if k.endswith(f'_{name}')]
+            if len(suffix_matches) == 1:
+                resolved.append(suffix_matches[0])
+            else:
+                missing.append(name)
         if missing:
             raise ValueError('Tools unavailable: ' + ', '.join(missing))
-        return {'tools': [self._tools[name].to_openai_schema() for name in dict.fromkeys(names)]}
+        return {'tools': [t.to_openai_schema() for t in resolved]}
 
     def catalog(self, objective="", limit: int = 24):
         tools = self.search_tools(objective, limit=limit)
