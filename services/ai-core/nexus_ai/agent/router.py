@@ -671,6 +671,39 @@ A date written after 'on' is the departure date. Do not list details already pre
                     model=f"{ctx.provider.name} (Error)"
                 )
 
+        # 4A-2. Direct Desktop App Launch (must run BEFORE web_search so "open blender" / "open cinema 4d 2027"
+        # is never hijacked by stale session_history search queries).
+        _is_compound_task = bool(re.search(
+            r'\b(and|then|create|build|make|draw|model|write|edit|fix|generate|export|render|script|delete|search|find|lookup)\b',
+            msg_lower
+        ))
+        if (
+            intent in (UserIntent.DIRECT_ACTION, UserIntent.COMPUTER_TASK, UserIntent.MULTI_STEP_TASK)
+            and any(msg_lower.startswith(k) for k in ("open ", "launch ", "start "))
+            and not _is_compound_task
+        ):
+            app_target = re.sub(r'^(open|launch|start)\s+(the\s+)?(app\s+|application\s+)?', '', user_message, flags=re.IGNORECASE).strip()
+            if app_target and not target_url:
+                try:
+                    from nexus_ai.tools.builtin.system_tools import execute_open_app
+                    logger.info(f"[IntelligenceRouter] Direct app launch for: {app_target}")
+                    t_start = time.perf_counter()
+                    app_res = await execute_open_app({"app_name": app_target}, workspace_root=ctx.workspace_root)
+                    duration_ms = round((time.perf_counter() - t_start) * 1000, 2)
+                    is_ok = app_res.get("status") == "success"
+                    if is_ok:
+                        content = f"🚀 **Launched Desktop Application:** `{app_target}`\n\n{app_res.get('message', 'Application started successfully.')}"
+                    else:
+                        content = f"⚠️ Could not launch `{app_target}`: {app_res.get('error', 'Application not found')}"
+                    return ChatResponse(
+                        content=content,
+                        model=f"{ctx.provider.name} (Computer Control)",
+                        usage=self._estimate_usage(user_message, content),
+                        tools_used=[{"name": "open_app", "output": str(app_res), "success": is_ok, "duration_ms": duration_ms}]
+                    )
+                except Exception as app_err:
+                    logger.warning(f"Direct app launch notice: {app_err}")
+
         # 4B. Direct Autonomous Browser Search (e.g. "search cinema 4d on nullpk.com", "search nullpk here")
         search_target_info = self._extract_search_query(user_message)
         if getattr(ctx, 'search_query', None):
@@ -775,41 +808,6 @@ A date written after 'on' is the departure date. Do not list details already pre
                     content=f"⚠️ Browser search notice: {s_err}",
                     model=f"{ctx.provider.name} (Error)"
                 )
-
-        # 4C. Direct Desktop App Launch (e.g. "open rhino", "open cinema 4d 2027", "launch blender")
-        # Handle pure app-launch requests immediately even if the classifier chose COMPUTER_TASK/MULTI_STEP_TASK,
-        # while still sending compound tasks (e.g. "open blender and create a cube") to AgentRuntime.
-        _is_compound_task = bool(re.search(
-            r'\b(and|then|create|build|make|draw|model|write|edit|fix|generate|export|render|script|delete)\b',
-            msg_lower
-        ))
-        if (
-            intent in (UserIntent.DIRECT_ACTION, UserIntent.COMPUTER_TASK, UserIntent.MULTI_STEP_TASK)
-            and any(msg_lower.startswith(k) for k in ("open ", "launch ", "start "))
-            and not _is_compound_task
-        ):
-            app_target = re.sub(r'^(open|launch|start)\s+(the\s+)?(app\s+|application\s+)?', '', user_message, flags=re.IGNORECASE).strip()
-            if app_target and not target_url:
-                try:
-                    from nexus_ai.tools.builtin.system_tools import execute_open_app
-                    logger.info(f"[IntelligenceRouter] Direct app launch for: {app_target}")
-                    t_start = time.perf_counter()
-                    app_res = await execute_open_app({"app_name": app_target}, workspace_root=ctx.workspace_root)
-                    duration_ms = round((time.perf_counter() - t_start) * 1000, 2)
-                    is_ok = app_res.get("status") == "success"
-                    if is_ok:
-                        content = f"🚀 **Launched Desktop Application:** `{app_target}`\n\n{app_res.get('message', 'Application started successfully.')}"
-                    else:
-                        content = f"⚠️ Could not launch `{app_target}`: {app_res.get('error', 'Application not found')}"
-                    
-                    return ChatResponse(
-                        content=content,
-                        model=f"{ctx.provider.name} (Computer Control)",
-                        usage=self._estimate_usage(user_message, content),
-                        tools_used=[{"name": "open_app", "output": str(app_res), "success": is_ok, "duration_ms": duration_ms}]
-                    )
-                except Exception as app_err:
-                    logger.warning(f"Direct app launch notice: {app_err}")
 
         # 4C. Continuous Autonomous Task Execution Path
         # If the request requires action (coding, CAD, multi-step, research, or AGENT mode),
