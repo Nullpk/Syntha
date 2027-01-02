@@ -65,6 +65,78 @@ export function ForgeView() {
 
   const [activeDeployment, setActiveDeployment] = useState<any | null>(null);
   const [isPromoting, setIsPromoting] = useState<string | null>(null);
+  const [autoTrainStatus, setAutoTrainStatus] = useState<any | null>(null);
+  const [selfPlayStatus, setSelfPlayStatus] = useState<any | null>(null);
+  const [selfPlayDomain, setSelfPlayDomain] = useState<'python' | 'cad_math' | 'json_tools'>('python');
+  const [selfPlayTopic, setSelfPlayTopic] = useState('algorithms, parsing, and structured data utilities');
+  const [selfPlayDocUrl, setSelfPlayDocUrl] = useState('');
+  const [selfPlayChallenges, setSelfPlayChallenges] = useState(2);
+  const [isRunningSelfPlay, setIsRunningSelfPlay] = useState(false);
+  const [isRunningAutoTrain, setIsRunningAutoTrain] = useState(false);
+
+  const fetchAutoAndSelfPlay = async () => {
+    try {
+      const [at, sp] = await Promise.all([
+        api.getAutoTrainStatus().catch(() => null),
+        api.getSelfPlayStatus().catch(() => null),
+      ]);
+      if (at) setAutoTrainStatus(at);
+      if (sp) setSelfPlayStatus(sp);
+    } catch {
+      // silent
+    }
+  };
+
+  useEffect(() => {
+    fetchAutoAndSelfPlay();
+  }, []);
+
+  const handleRunAutoTrain = async (dryRun: boolean) => {
+    setIsRunningAutoTrain(true);
+    setActionFeedback({ type: 'info', message: dryRun ? 'Curating dataset & checking auto-train gates...' : 'Running autonomous self-training cycle...' });
+    try {
+      const res = await api.runAutoTrainCycle(true, dryRun);
+      await fetchAutoAndSelfPlay();
+      await fetchStats();
+      setActionFeedback({
+        type: res?.status === 'blocked' ? 'error' : 'success',
+        message: dryRun
+          ? `Dry-run ready: snapshot ${res?.snapshot_id || 'n/a'} (${res?.train_count ?? 0} train, ${res?.dpo_pairs_count ?? 0} DPO pairs)`
+          : `Auto-train status: ${res?.status || 'done'} ${res?.job_id ? `(job ${res.job_id})` : res?.reason || ''}`,
+      });
+    } catch (err: any) {
+      setActionFeedback({ type: 'error', message: `Auto-train failed: ${err?.message || err}` });
+    } finally {
+      setIsRunningAutoTrain(false);
+    }
+  };
+
+  const handleRunSelfPlay = async () => {
+    setIsRunningSelfPlay(true);
+    setActionFeedback({ type: 'info', message: `Nullpk 7B running teacher-free Self-Play (${selfPlayDomain}) in AST sandbox...` });
+    try {
+      const docUrls = selfPlayDocUrl.trim() ? [selfPlayDocUrl.trim()] : [];
+      const res = await api.runSelfPlaySession({
+        domain: selfPlayDomain,
+        topic: selfPlayTopic.trim() || 'Python utilities',
+        doc_urls: docUrls,
+        max_challenges: selfPlayChallenges,
+        rollouts_per_challenge: 3,
+        model: 'nullpk-7b',
+        compile_skills: false,
+      });
+      await fetchAutoAndSelfPlay();
+      await fetchStats();
+      setActionFeedback({
+        type: 'success',
+        message: `Self-Play complete: ${res?.verified_wins ?? 0}/${res?.challenges_attempted ?? 0} verified wins, ${res?.dpo_pairs_generated ?? 0} DPO pairs (${res?.duration_seconds ?? 0}s)`,
+      });
+    } catch (err: any) {
+      setActionFeedback({ type: 'error', message: `Self-Play error: ${err?.message || err}` });
+    } finally {
+      setIsRunningSelfPlay(false);
+    }
+  };
 
   const fetchStats = async () => {
     try {
@@ -858,6 +930,128 @@ export function ForgeView() {
                   </div>
                 </div>
               </Card>
+
+              {/* Autonomous Self-Learning Controller + Teacher-Free Self-Play (RLVR) */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                <Card className="p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Sparkles size={15} className="text-[var(--text-primary)]" />
+                      <h4 className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        Auto-Learning Controller
+                      </h4>
+                    </div>
+                    <Badge
+                      variant={autoTrainStatus?.readiness?.ready_to_train ? 'success' : 'neutral'}
+                      size="sm"
+                    >
+                      {autoTrainStatus?.readiness?.state || 'CHECKING'}
+                    </Badge>
+                  </div>
+                  <p className="text-[12px] text-[var(--text-secondary)]">
+                    Automatically curates verified SFT snapshots + DPO failure-vs-success pairs with duplicate-snapshot and GPU idle guards.
+                  </p>
+                  <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
+                    <div className="p-2 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+                      <div className="text-[var(--text-muted)]">Eligible</div>
+                      <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                        {autoTrainStatus?.readiness?.eligible_trajectories ?? 0}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+                      <div className="text-[var(--text-muted)]">DPO Pairs</div>
+                      <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                        {(autoTrainStatus?.readiness?.dpo_pairs_available ?? 0) + (selfPlayStatus?.total_dpo_pairs_generated ?? 0)}
+                      </div>
+                    </div>
+                    <div className="p-2 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)]">
+                      <div className="text-[var(--text-muted)]">Skills</div>
+                      <div className="text-[14px] font-semibold text-[var(--text-primary)]">
+                        {autoTrainStatus?.readiness?.active_skills ?? skills.length}
+                      </div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      disabled={isRunningAutoTrain}
+                      onClick={() => handleRunAutoTrain(true)}
+                    >
+                      Curate & Dry-Run
+                    </Button>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      disabled={isRunningAutoTrain}
+                      onClick={() => handleRunAutoTrain(false)}
+                    >
+                      {isRunningAutoTrain ? 'Running...' : 'Run Auto-Train Cycle'}
+                    </Button>
+                  </div>
+                </Card>
+
+                <Card className="p-4 space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2">
+                      <Cpu size={15} className="text-[var(--text-primary)]" />
+                      <h4 className="text-[13px] font-semibold text-[var(--text-primary)]">
+                        Teacher-Free Self-Play (RLVR)
+                      </h4>
+                    </div>
+                    <Badge variant="neutral" size="sm">
+                      {selfPlayStatus?.total_verified_wins ?? 0} verified wins
+                    </Badge>
+                  </div>
+                  <p className="text-[12px] text-[var(--text-secondary)]">
+                    Nullpk 7B explores allowlisted official docs, generates verifiable challenges, and grades itself in an AST-checked sandbox (zero model collapse).
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <select
+                      value={selfPlayDomain}
+                      onChange={(e) => setSelfPlayDomain(e.target.value as any)}
+                      className="px-2.5 py-1.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] outline-none"
+                    >
+                      <option value="python">Python Algorithms</option>
+                      <option value="cad_math">3D CAD Geometry Math</option>
+                      <option value="json_tools">JSON Tool Calling</option>
+                    </select>
+                    <input
+                      value={selfPlayTopic}
+                      onChange={(e) => setSelfPlayTopic(e.target.value)}
+                      placeholder="Topic to practice..."
+                      className="sm:col-span-2 px-2.5 py-1.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] outline-none"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={selfPlayDocUrl}
+                      onChange={(e) => setSelfPlayDocUrl(e.target.value)}
+                      placeholder="Optional HTTPS doc URL (e.g. https://docs.python.org/3/library/json.html)"
+                      className="flex-1 min-w-[180px] px-2.5 py-1.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[11px] font-mono text-[var(--text-primary)] outline-none"
+                    />
+                    <select
+                      value={selfPlayChallenges}
+                      onChange={(e) => setSelfPlayChallenges(Number(e.target.value))}
+                      className="px-2 py-1.5 rounded bg-[var(--bg-main)] border border-[var(--border-subtle)] text-[12px] text-[var(--text-primary)] outline-none"
+                    >
+                      <option value={1}>1 task</option>
+                      <option value={2}>2 tasks</option>
+                      <option value={3}>3 tasks</option>
+                      <option value={5}>5 tasks</option>
+                    </select>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      icon={<Play size={12} />}
+                      disabled={isRunningSelfPlay}
+                      onClick={handleRunSelfPlay}
+                    >
+                      {isRunningSelfPlay ? 'Self-Playing...' : 'Run Self-Play'}
+                    </Button>
+                  </div>
+                </Card>
+              </div>
 
               <div className="flex items-center justify-between">
                 <h4 className="text-[13px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">

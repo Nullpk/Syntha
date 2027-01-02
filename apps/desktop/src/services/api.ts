@@ -426,6 +426,34 @@ class ApiClient {
     return this.get('/forge/stats');
   }
 
+  public async getAutoTrainStatus(): Promise<any> {
+    return this.get('/forge/auto-train/status');
+  }
+
+  public async runAutoTrainCycle(force: boolean = false, dryRun: boolean = false): Promise<any> {
+    return this.post('/forge/auto-train/run', { force, dry_run: dryRun });
+  }
+
+  public async getSelfPlayStatus(): Promise<any> {
+    return this.get('/forge/self-play/status');
+  }
+
+  public async runSelfPlaySession(payload: {
+    domain?: string;
+    topic?: string;
+    doc_urls?: string[];
+    max_challenges?: number;
+    rollouts_per_challenge?: number;
+    model?: string;
+    compile_skills?: boolean;
+  }): Promise<any> {
+    return this.post('/forge/self-play/run', payload);
+  }
+
+  public async stopSelfPlaySession(): Promise<any> {
+    return this.post('/forge/self-play/stop', {});
+  }
+
   public async getForgeTrajectories(): Promise<any> {
     return this.get('/forge/trajectories');
   }

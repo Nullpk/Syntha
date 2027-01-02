@@ -266,8 +266,15 @@ class SelfPlayExplorer:
         doc_context: str = "",
     ) -> List[Dict[str, str]]:
         """Ask Nullpk to propose concrete, self-verifiable challenges with pure-Python unit assertions."""
+        domain_hints = {
+            "python": "Focus on pure Python algorithms, parsing, data structures, and edge-case correctness.",
+            "cad_math": "Focus on 3D CAD / geometry math in pure Python (bounding boxes, cylinder/sphere/box volumes, mesh vertex transforms, mm-to-meter unit conversions, 2-manifold edge checks).",
+            "json_tools": "Focus on strict JSON tool-call payload builders, schema validators, and argument normalizers in pure Python using the json module.",
+        }
+        hint = domain_hints.get(config.domain, domain_hints["python"])
         prompt = (
             f"Generate {config.max_challenges} self-contained Python coding practice challenges on the topic: '{config.topic}' (domain: {config.domain}).\n"
+            f"Domain guidance: {hint}\n"
             "Rules:\n"
             "- Each challenge must require writing ONE pure Python function (no os, sys, subprocess, network, or file I/O).\n"
             "- Provide `objective` (clear specification with exact function signature) and `test_code` (3-5 strict `assert` statements testing normal + edge cases).\n"
