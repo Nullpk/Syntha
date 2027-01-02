@@ -212,8 +212,14 @@ class BrowserSession:
         tab = self.tabs[self.active_tab_id]
         tab.is_loading = True
         try:
-            # Navigate with DOMContentLoaded as baseline to handle heavy single-page apps
-            response = await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+            # Navigate with DOMContentLoaded first; fall back to 'commit' on slow sites so the browser panel still opens
+            try:
+                response = await page.goto(url, wait_until="domcontentloaded", timeout=15000)
+            except Exception as first_err:
+                if "timeout" in str(first_err).lower():
+                    response = await page.goto(url, wait_until="commit", timeout=15000)
+                else:
+                    raise
             status_code = response.status if response else 200
             await tab.update_info()
 

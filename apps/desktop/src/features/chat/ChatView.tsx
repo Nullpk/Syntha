@@ -210,6 +210,20 @@ export function ChatView({
     }
   }, [voiceDraft]);
 
+  // Auto-open the built-in Syntha Browser panel whenever the latest assistant reply uses a browser tool
+  const lastAutoOpenedMsgIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const last = messages[messages.length - 1];
+    if (!last || last.role === 'user' || last.id === lastAutoOpenedMsgIdRef.current) return;
+    const usedBrowserTool = (last.toolsUsed || []).some((t) =>
+      ['open_browser', 'browser_navigate', 'browser_search', 'browser_launch', 'browse_page'].includes(t.name)
+    );
+    if (usedBrowserTool) {
+      lastAutoOpenedMsgIdRef.current = last.id;
+      setIsBrowserOpen(true);
+    }
+  }, [messages]);
+
   useEffect(() => {
     localStorage.setItem('nexus_chat_browser_open', String(isBrowserOpen));
   }, [isBrowserOpen]);
