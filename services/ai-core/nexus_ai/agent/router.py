@@ -904,12 +904,14 @@ A date written after 'on' is the departure date. Do not list details already pre
         if intent in (UserIntent.MULTI_STEP_TASK, UserIntent.CODING_TASK, UserIntent.COMPUTER_TASK, UserIntent.RESEARCH_TASK):
             from nexus_ai.agent.runtime import agent_runtime
 
-            logger.info(f"[IntelligenceRouter] Launching continuous autonomous task for objective: '{effective_message}'")
+            full_objective = getattr(ctx, "resolved_request", None) or effective_message or user_message
+            run_mode = "autonomous_scoped" if (ctx.mode or "AUTO").upper() in ("AUTO", "AGENT", "FORCE_AGENT", "AUTONOMOUS", "FULL_ACCESS") else "supervised"
+            logger.info(f"[IntelligenceRouter] Launching continuous autonomous task ({run_mode}) for objective: '{full_objective}'")
             task = await agent_runtime.execute_continuous_task(
-                objective=effective_message or user_message,
+                objective=full_objective,
                 workspace_root=ctx.workspace_root,
-                model=model or "nullpk-3b",
-                mode="SUPERVISED",
+                model=model or "nullpk-7b",
+                mode=run_mode,
                 conversation_id=ctx.session_id,
                 provider=ctx.provider,
                 teacher_provider=ctx.teacher_provider, teacher_id=ctx.teacher_id,

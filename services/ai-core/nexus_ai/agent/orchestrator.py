@@ -86,16 +86,27 @@ class AgentOrchestrator:
         conversation_id: Optional[str] = None,
         agent_engine: Optional[str] = None
     ) -> Task:
-        from nexus_ai.security.policy import AgentExecutionMode
+        from nexus_ai.security.policy import AgentExecutionMode, SecurityPolicy, ActionTier
         from nexus_ai.agent.models import AgentEngine
-        exec_mode = AgentExecutionMode(mode) if mode in AgentExecutionMode._value2member_map_ else AgentExecutionMode.SUPERVISED
+        mode_norm = (mode or "supervised").lower()
+        exec_mode = AgentExecutionMode(mode_norm) if mode_norm in AgentExecutionMode._value2member_map_ else AgentExecutionMode.SUPERVISED
         
         parsed_engine = AgentEngine.OPENCODE if (agent_engine or "").lower() == "opencode" else AgentEngine.NATIVE
+        auto_tiers = (
+            [ActionTier.READ_ONLY, ActionTier.LOW_RISK_WRITE, ActionTier.SENSITIVE]
+            if exec_mode in (AgentExecutionMode.AUTONOMOUS_SCOPED, AgentExecutionMode.TRAINING_OBSERVATION)
+            else [ActionTier.READ_ONLY, ActionTier.LOW_RISK_WRITE]
+        )
+        task_policy = SecurityPolicy(
+            allowed_workspaces=[workspace_root] if workspace_root else None,
+            auto_approve_tiers=auto_tiers,
+        )
         task = Task(
             objective=objective,
             workspace_root=workspace_root,
             selected_model=model,
             mode=exec_mode,
+            policy=task_policy,
             status=TaskStatus.CREATED,
             conversation_id=conversation_id,
             agent_engine=parsed_engine
